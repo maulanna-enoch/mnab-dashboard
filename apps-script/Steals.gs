@@ -1,5 +1,5 @@
 /**
- * Steals.gs — Finances › Setup › "Steals from the Future…"
+ * Steals.gs — "Set Up Steals from the Future…"
  *
  * Tracks money borrowed from your future self: cash advances on a credit
  * card (penarikan dana CC), selling mutual funds (penarikan reksadana),
@@ -22,10 +22,6 @@
  *              redemption fee). Optional
  *   Reason     why it was needed
  *   Notes
- *   Due Date   optional: when this has to be rolled over or paid back.
- *              The dashboard pushes a reminder the evening before and the
- *              morning of (api/push.js, Debt Exit WS8). Steal rows only.
- *              Clear it, or move it to the next rollover, once handled.
  *   Month      formula, don't type here: the calendar month of Date
  *
  * `Steals Summary` (formulas only, rebuilt by this menu item)
@@ -58,24 +54,19 @@ const STEALS_CONFIG = {
   summarySheet: 'Steals Summary',
   directions: ['Steal', 'Payback'],
   types: [
+    'Penarikan RD/Tbgn',
     'Penarikan Dana CC',
-    'Penarikan Reksadana',
-    'Paylater',
     'Pinjaman',
-    'Tabungan / Dana Darurat',
     'Lainnya',
   ],
   // Types counted in Owed to Future: reserves you draw down and can refill
   // with a Payback. Must be names from `types`.
   reserveTypes: [
-    'Penarikan Reksadana',
-    'Pinjaman',
-    'Tabungan / Dana Darurat',
+    'Penarikan RD/Tbgn',
   ],
   // Log columns in the order a new tab gets them. An existing tab is matched
   // by header name, so reordering columns later is fine.
-  // Month must stay last: it's the formula column, set up separately.
-  logHeaders: ['Date', 'Direction', 'Type', 'Source', 'Amount', 'Fee', 'Reason', 'Notes', 'Due Date', 'Month'],
+  logHeaders: ['Date', 'Direction', 'Type', 'Source', 'Amount', 'Fee', 'Reason', 'Notes', 'Month'],
   moneyFormat: '#,##0',
   dateFormat: 'dd/mm/yyyy',
   monthFormat: 'mmm yyyy',
@@ -150,9 +141,6 @@ function steals_setupLog_(ss) {
   body('Fee').setNumberFormat(C.moneyFormat).setDataValidation(
     SpreadsheetApp.newDataValidation().requireNumberGreaterThanOrEqualTo(0).setAllowInvalid(false)
       .setHelpText('Optional: cash advance fee, interest, redemption fee.').build());
-  body('Due Date').setNumberFormat(C.dateFormat).setDataValidation(
-    SpreadsheetApp.newDataValidation().requireDate().setAllowInvalid(false)
-      .setHelpText('Optional: when to roll this over or pay it back. You get a push reminder.').build());
   body('Month').setNumberFormat(C.monthFormat).setFontColor('#888888');
   sheet.getRange(1, col['Month'] + 1).setNote('Filled in from Date. Don\'t type in this column.');
 
