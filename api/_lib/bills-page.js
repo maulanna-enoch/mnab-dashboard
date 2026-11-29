@@ -60,6 +60,7 @@ const STATUS_UPCOMING = 'upcoming';
 const STATUS_PAID_ITEM = 'paid';
 const STATUS_CHARGED = 'charged';
 const STATUS_EXPECTED = 'expected';
+const STATUS_INSERTED = 'inserted'; // a still-Pending auto-insert row is on the statement
 const STATUS_OPEN_STATEMENT = 'open';
 
 // How far the Cycle view can step back or ahead from the current pay cycle.
@@ -292,7 +293,12 @@ function statementContents(cardRows, month, ctx) {
     const item = withPayment(baseItem(r, chargeMonth), r, matchAround(ctx.txnsByBill, r, charge));
     delete item.payTxn; // charged to the card -- nothing to pay from here
     item.chargeDate = iso(charge);
-    item.status = item.paidAmount !== undefined ? STATUS_CHARGED : STATUS_EXPECTED;
+    // Charged: a confirmed row. Inserted: only a still-Pending row (usually
+    // InstallmentsBills.gs's auto-insert, dated ahead) -- it already counts
+    // in the statement's amount, so it must not be added again as expected.
+    if (item.paidAmount !== undefined) item.status = STATUS_CHARGED;
+    else if (item.awaitingConfirm) item.status = STATUS_INSERTED;
+    else item.status = STATUS_EXPECTED;
     items.push(item);
   });
   return items.sort((a, b) => a.chargeDate.localeCompare(b.chargeDate));
@@ -381,6 +387,8 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
       let estimated = false;
       let expectedAmount = 0;
       if (isOpen) {
+        // Only items with no row on the card yet: charged and inserted ones
+        // are already in s.amount.
         expectedAmount = contents.filter((i) => i.status === STATUS_EXPECTED).reduce((sum, i) => sum + i.amount, 0);
         amount = Math.round((Math.max(0, s.amount) + expectedAmount) * 100) / 100;
         estimated = true;

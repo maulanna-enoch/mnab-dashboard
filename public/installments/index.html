@@ -190,7 +190,7 @@
   .pill.s-paid, .pill.s-charged { background: #14532d; color: #86efac; }
   .pill.s-due-soon, .pill.s-billed { background: #422006; color: #fbbf24; }
   .pill.s-late { background: #450a0a; color: #fca5a5; }
-  .pill.s-upcoming, .pill.s-open, .pill.s-none, .pill.s-expected, .pill.s-unpaid { background: #1f2937; color: var(--muted); }
+  .pill.s-upcoming, .pill.s-open, .pill.s-none, .pill.s-expected, .pill.s-unpaid, .pill.s-inserted { background: #1f2937; color: var(--muted); }
   details.inside { margin-top: 8px; }
   details.inside > summary { font-size: 0.75rem; color: var(--muted); cursor: pointer; list-style: none; }
   details.inside > summary::-webkit-details-marker { display: none; }
@@ -296,7 +296,7 @@
     const STATUS_LABEL = {
       paid: 'Paid', 'due-soon': 'Due soon', late: 'Late', upcoming: 'Upcoming',
       open: 'Open', billed: 'Unpaid', none: 'Nothing owed', charged: 'Charged', expected: 'Expected',
-      estimate: 'Estimate', unpaid: 'Unpaid',
+      estimate: 'Estimate', unpaid: 'Unpaid', inserted: 'Inserted',
     };
     const TABS = ['cycle', 'commitments', 'outlook'];
 
