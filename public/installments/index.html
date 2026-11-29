@@ -187,10 +187,10 @@
   .rows > li.done { opacity: 0.45; }
   .divider { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 14px 0 2px; border-bottom: none !important; }
   .pill { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-top: 4px; }
-  .pill.paid, .pill.charged { background: #14532d; color: #86efac; }
-  .pill.due-soon, .pill.billed { background: #422006; color: #fbbf24; }
-  .pill.late { background: #450a0a; color: #fca5a5; }
-  .pill.upcoming, .pill.open, .pill.none, .pill.expected { background: #1f2937; color: var(--muted); }
+  .pill.s-paid, .pill.s-charged { background: #14532d; color: #86efac; }
+  .pill.s-due-soon, .pill.s-billed { background: #422006; color: #fbbf24; }
+  .pill.s-late { background: #450a0a; color: #fca5a5; }
+  .pill.s-upcoming, .pill.s-open, .pill.s-none, .pill.s-expected, .pill.s-unpaid { background: #1f2937; color: var(--muted); }
   details.inside { margin-top: 8px; }
   details.inside > summary { font-size: 0.75rem; color: var(--muted); cursor: pointer; list-style: none; }
   details.inside > summary::-webkit-details-marker { display: none; }
@@ -207,6 +207,16 @@
   .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; }
   .pay-btn { display: block; margin: 6px 0 0 auto; background: var(--accent); color: #052e16; border: none; border-radius: 999px; font: inherit; font-size: 0.75rem; font-weight: 700; padding: 4px 14px; cursor: pointer; }
   .pay-btn:active { opacity: 0.8; }
+  .pill.s-estimate { background: #1f2937; color: #93c5fd; }
+  .cycle-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px -8px 14px; }
+  .cycle-nav button { background: #2a2e37; border: none; color: var(--text); width: 36px; height: 36px; border-radius: 999px; font: inherit; font-size: 1.2rem; line-height: 1; cursor: pointer; flex: none; }
+  .cycle-nav button:disabled { opacity: 0.3; cursor: default; }
+  .cycle-nav .when { font-weight: 600; font-size: 0.95rem; }
+  .cycle-nav .dates { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+  .cycle-today { background: none; border: none; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 600; margin-top: 10px; cursor: pointer; }
+  .cycle-today[hidden] { display: none; }
+  .cycle-note { font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
+  .cycle-note:empty { display: none; }
 </style>
 </head>
 <body>
@@ -215,17 +225,26 @@
   <div id="notices" style="width:100%;display:flex;flex-direction:column;align-items:center"></div>
 
   <div class="tabs" role="tablist">
-    <button role="tab" data-tab="cycle" aria-selected="true">This cycle</button>
+    <button role="tab" data-tab="cycle" aria-selected="true">Cycle</button>
     <button role="tab" data-tab="commitments" aria-selected="false">Commitments</button>
     <button role="tab" data-tab="outlook" aria-selected="false">Outlook</button>
   </div>
 
-  <!-- This cycle: only money leaving a cash account before payroll. -->
+  <!-- Cycle: only money leaving a cash account in one pay cycle (25th to
+       25th). ‹ › step to past cycles (what was paid) and future ones (what's
+       coming). -->
   <section class="panel" id="panel-cycle">
     <div class="card">
+      <div class="cycle-nav">
+        <button type="button" id="cycle-prev" aria-label="Previous cycle">‹</button>
+        <div><div class="when" id="cycle-when">This cycle</div><div class="dates" id="cycle-dates"></div></div>
+        <button type="button" id="cycle-next" aria-label="Next cycle">›</button>
+      </div>
       <div class="label" id="hero-label">Left to pay before payroll</div>
       <div class="total" id="hero-total">Loading…</div>
       <div class="hero-due" id="hero-meta"></div>
+      <div class="cycle-note" id="cycle-note"></div>
+      <button type="button" class="cycle-today" id="cycle-today" hidden>Back to this cycle</button>
     </div>
     <div class="card wide">
       <div class="card-sub">Cash bills and card statements. Subscriptions and cicilan on a card are inside its statement.</div>
@@ -272,6 +291,7 @@
     const STATUS_LABEL = {
       paid: 'Paid', 'due-soon': 'Due soon', late: 'Late', upcoming: 'Upcoming',
       open: 'Open', billed: 'Unpaid', none: 'Nothing owed', charged: 'Charged', expected: 'Expected',
+      estimate: 'Estimate', unpaid: 'Unpaid',
     };
     const TABS = ['cycle', 'commitments', 'outlook'];
 
@@ -294,8 +314,10 @@
       const m = /^(\d{4})-(\d{2})$/.exec(ym || '');
       return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';
     }
+    // Classes are prefixed s-: a bare "open" class would read as an open
+    // sheet to the `.open` guards in shared/keyboard-nav.js and below.
     function pill(status) {
-      return `<span class="pill ${esc(status)}">${esc(STATUS_LABEL[status] || status)}</span>`;
+      return `<span class="pill s-${esc(status)}">${esc(STATUS_LABEL[status] || status)}</span>`;
     }
     function installmentMeta(i) {
       return i.installment ? `${i.installment}/${i.totalMonths || '?'}` : '';
@@ -323,6 +345,14 @@
         }).join('')}</ul></details>`;
     }
 
+    // A still-open card statement is an estimate; a bill left unpaid in a
+    // cycle that's over reads "Unpaid" rather than "Late".
+    function shownStatus(i) {
+      if (i.status === 'open' && i.estimated) return 'estimate';
+      if (i.status === 'late' && cycleWhen === 'past') return 'unpaid';
+      return i.status;
+    }
+
     function cycleRow(i) {
       const flags = [];
       let title;
@@ -332,6 +362,10 @@
         // Title is the card; subtitle is "<month> · due dd/mm", the due part left off when no due day is set.
         title = i.sof;
         meta = [monthLabel(i.statementMonth), i.dueDate ? `due ${dm(i.dueDate)}` : ''].filter(Boolean).join(' · ');
+        if (i.estimated) {
+          meta = [monthLabel(i.statementMonth), `closes ${dm(i.closeDate)}`, i.dueDate ? `due ${dm(i.dueDate)}` : ''].filter(Boolean).join(' · ');
+          flags.push(`${formatIDR(i.chargedSoFar)} charged so far + ${formatIDR(i.expectedAmount)} expected bills`);
+        }
         if (i.status !== 'paid' && i.paidAmount) flags.push(`${formatIDR(i.paidAmount)} of ${formatIDR(i.amount)} paid so far`);
         shown = i.status === 'paid' ? i.amount : i.remaining;
       } else {
@@ -343,7 +377,7 @@
       return `<li class="${i.status === 'paid' ? 'done' : ''}">
         <div class="row">
           <div><div class="name">${i.type === 'statement' ? '<span class="tag cc">CC</span>' : '<span class="tag cash">Cashbill</span>'}${esc(title)}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
-          <div class="right"><div class="amt">${formatIDR(shown)}</div>${pill(i.status)}${payButton(i)}</div>
+          <div class="right"><div class="amt">${i.estimated && i.status !== 'paid' ? '~' : ''}${formatIDR(shown)}</div>${pill(shownStatus(i))}${payButton(i)}</div>
         </div>
         ${i.type === 'statement' ? statementContents(i.contents) : ''}
       </li>`;
@@ -357,8 +391,9 @@
     // as covered. Otherwise Pay opens a new transaction linked to the bill.
     // Card statements are paid with Add Payment on the card's account page.
     let cycleItems = [];
+    let cycleWhen = 'current';
     function payButton(i) {
-      if (i.type !== 'bill' || i.status === 'paid') return '';
+      if (i.type !== 'bill' || i.status === 'paid' || cycleWhen !== 'current') return '';
       const idx = cycleItems.indexOf(i);
       return `<button type="button" class="pay-btn" data-pay="${idx}" aria-label="Pay ${esc(i.name)}">Pay</button>`;
     }
@@ -376,21 +411,104 @@
       if (i) payBill(i);
     });
 
+    function relativeCycle(offset) {
+      if (offset === 0) return 'This cycle';
+      if (offset === -1) return 'Last cycle';
+      if (offset === 1) return 'Next cycle';
+      return offset < 0 ? `${-offset} cycles ago` : `${offset} cycles ahead`;
+    }
+
     function renderCycle(c) {
       cycleItems = c.items || [];
-      document.getElementById('hero-label').textContent = `Left to pay before ${dayMonth(c.payroll)}`;
-      document.getElementById('hero-total').textContent = formatIDR(c.leftToPay);
-      const bits = [`${c.unpaidCount} to pay`];
-      if (c.lateCount) bits.push(`${c.lateCount} late`);
-      if (c.paidCount) bits.push(`${c.paidCount} paid`);
-      document.getElementById('hero-meta').textContent = `${bits.join(' · ')} · cycle ${dm(c.start)}–${dm(c.payroll)}`;
+      cycleWhen = c.when || 'current';
+      cycleOffset = c.offset || 0;
+      document.getElementById('cycle-when').textContent = relativeCycle(cycleOffset);
+      document.getElementById('cycle-dates').textContent = `${dayMonth(c.start)} – ${dayMonth(c.payroll)} ${c.payroll.slice(0, 4)}`;
+      document.getElementById('cycle-prev').disabled = cycleOffset <= c.minOffset;
+      document.getElementById('cycle-next').disabled = cycleOffset >= c.maxOffset;
+      document.getElementById('cycle-today').hidden = cycleOffset === 0;
+
+      const label = document.getElementById('hero-label');
+      const total = document.getElementById('hero-total');
+      const bits = [];
+      let note = '';
+      if (cycleWhen === 'past') {
+        label.textContent = 'Paid this cycle';
+        total.textContent = formatIDR(c.paidTotal);
+        if (c.paidCount) bits.push(`${c.paidCount} paid`);
+        if (c.unpaidCount) bits.push(`${c.unpaidCount} not marked paid (${formatIDR(c.leftToPay)})`);
+        if (c.unpaidCount) note = 'Not marked paid = no confirmed transaction linked to that bill around its due date.';
+      } else if (cycleWhen === 'future') {
+        label.textContent = `Expected before ${dayMonth(c.payroll)}`;
+        total.textContent = `${c.estimatedCount ? '~' : ''}${formatIDR(c.leftToPay)}`;
+        bits.push(`${c.unpaidCount} to pay`);
+        if (c.paidCount) bits.push(`${c.paidCount} paid early`);
+        if (c.estimatedCount) note = 'Card statements that haven’t closed yet are estimates: what’s charged so far plus bills expected on them. Other card spending will add to them.';
+      } else {
+        label.textContent = `Left to pay before ${dayMonth(c.payroll)}`;
+        total.textContent = `${c.estimatedCount ? '~' : ''}${formatIDR(c.leftToPay)}`;
+        bits.push(`${c.unpaidCount} to pay`);
+        if (c.lateCount) bits.push(`${c.lateCount} late`);
+        if (c.paidCount) bits.push(`${c.paidCount} paid`);
+        if (c.estimatedCount) note = 'Includes a card statement that hasn’t closed yet, as an estimate.';
+      }
+      document.getElementById('hero-meta').textContent = bits.join(' · ');
+      document.getElementById('cycle-note').textContent = note;
+
       const el = document.getElementById('cycle-list');
-      if (!c.items.length) { el.innerHTML = '<li class="empty">Nothing due this cycle.</li>'; return; }
+      if (!c.items.length) { el.innerHTML = `<li class="empty">${cycleWhen === 'past' ? 'Nothing was due this cycle.' : 'Nothing due this cycle.'}</li>`; return; }
       const open = c.items.filter((i) => i.status !== 'paid');
       const done = c.items.filter((i) => i.status === 'paid');
-      el.innerHTML = open.map(cycleRow).join('')
+      const openHeading = cycleWhen === 'past' && open.length ? '<li class="divider">Not marked paid</li>' : '';
+      el.innerHTML = openHeading + open.map(cycleRow).join('')
         + (done.length ? `<li class="divider">Paid</li>${done.map(cycleRow).join('')}` : '');
     }
+
+    // ── Stepping between cycles ────────────────────────────────────────────
+    // offset 0 comes with the page; others from ?action=cycle, kept until
+    // the next full load() so stepping back and forth is instant.
+    let cycleOffset = 0;
+    let cycleCache = new Map();
+    let cycleRequest = 0;
+    async function goToCycle(offset) {
+      const req = ++cycleRequest;
+      document.getElementById('cycle-when').textContent = relativeCycle(offset);
+      if (!cycleCache.has(offset)) {
+        document.getElementById('hero-total').textContent = 'Loading…';
+        document.getElementById('hero-meta').textContent = '';
+        document.getElementById('cycle-note').textContent = '';
+        document.getElementById('cycle-list').innerHTML = '<li class="empty">Loading…</li>';
+        try {
+          const r = await fetch(`/api/installments-summary?action=cycle&offset=${offset}`).then((x) => x.json());
+          if (r.error) throw new Error(r.error);
+          cycleCache.set(offset, r.cycle);
+        } catch (err) {
+          if (req !== cycleRequest) return;
+          document.getElementById('hero-total').textContent = '—';
+          document.getElementById('hero-meta').innerHTML = `<span class="error">${esc(err.message)}</span>`;
+          return;
+        }
+      }
+      if (req !== cycleRequest) return; // a later tap won
+      renderCycle(cycleCache.get(offset));
+    }
+    document.getElementById('cycle-prev').addEventListener('click', () => goToCycle(cycleOffset - 1));
+    document.getElementById('cycle-next').addEventListener('click', () => goToCycle(cycleOffset + 1));
+    document.getElementById('cycle-today').addEventListener('click', () => goToCycle(0));
+    // ← / → on a hardware keyboard, on the Cycle tab, when nothing's typed
+    // into and no sheet is open (same guards as shared/keyboard-nav.js).
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (document.getElementById('panel-cycle').hidden) return;
+      const t = e.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('.open')) return;
+      const btn = document.getElementById(e.key === 'ArrowLeft' ? 'cycle-prev' : 'cycle-next');
+      if (btn.disabled) return;
+      e.preventDefault();
+      btn.click();
+    });
 
     // ── Commitments ────────────────────────────────────────────────────────
     function commitmentRow(i) {
@@ -462,8 +580,10 @@
       heroTotalEl.textContent = 'Loading…';
       heroMetaEl.textContent = '';
       try {
-        const p = await fetch('/api/installments-summary?action=page').then((r) => r.json());
+        const p = await fetch(`/api/installments-summary?action=page${cycleOffset ? `&offset=${cycleOffset}` : ''}`).then((r) => r.json());
         if (p.error) throw new Error(p.error);
+        cycleCache = new Map([[p.cycle.offset, p.cycle]]);
+        cycleRequest += 1;
         renderNotices(p);
         renderCycle(p.cycle);
         renderCommitments(p.commitments);

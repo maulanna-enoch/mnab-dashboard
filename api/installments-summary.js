@@ -1,6 +1,6 @@
 const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, getSheetsClient } = require('./_lib/sheets');
 const { fetchAccountsForReconcile, todayWIBDate } = require('./_lib/reconcile');
-const { buildBillsPage } = require('./_lib/bills-page');
+const { buildBillsPage, buildCycle, MAX_CYCLE_OFFSET } = require('./_lib/bills-page');
 const { activeInMonth, committedInMonth, currentJakartaMonth, parseMonth, addMonths, monthOf, isOpenEndDate } = require('./_lib/bills');
 
 // Up to Dec 2030 from late 2026 is ~50 months; 72 leaves headroom.
@@ -64,8 +64,11 @@ async function actionCommitted(req, res) {
 // statements, each Paid / Due soon / Late), the per-kind sections, recent
 // card statements, the drop-off timeline and committed-as-%-of-salary.
 // Rules in api/_lib/bills-page.js. Lives here because the 12-function cap
-// is full.
-async function actionPage(res) {
+// is full. Optional &offset=N picks another pay cycle for the cycle view
+// (see cycleOffset below).
+async function actionPage(req, res) {
+  const offset = cycleOffset(req, res);
+  if (offset === null) return;
   const sheets = getSheetsClient();
   const [registry, txns, { accounts }, settings] = await Promise.all([
     fetchInstallmentRows(),
@@ -74,14 +77,45 @@ async function actionPage(res) {
     fetchSettings(sheets),
   ]);
   const salary = settings && settings.values ? settings.values.monthly_salary_rp : null;
-  const page = buildBillsPage({ registry, txns, accounts, salary, today: todayWIBDate() });
+  const page = buildBillsPage({ registry, txns, accounts, salary, today: todayWIBDate(), cycleOffset: offset });
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({ ...page, updatedAt: new Date().toISOString() });
 }
 
+// ?offset=N for the cycle view: 0 = the pay cycle today is in, -1 the one
+// before, +1 the one after (|N| up to MAX_CYCLE_OFFSET). Writes a 400 and
+// returns null when it's bad.
+function cycleOffset(req, res) {
+  const raw = req.query && req.query.offset;
+  if (raw === undefined || raw === '') return 0;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || Math.abs(n) > MAX_CYCLE_OFFSET) {
+    res.status(400).json({ error: `Bad "offset": a whole number from -${MAX_CYCLE_OFFSET} to ${MAX_CYCLE_OFFSET}` });
+    return null;
+  }
+  return n;
+}
+
+// GET ?action=cycle&offset=N -- just the cycle view for one pay cycle, for
+// stepping back and forth on the Bills page without rebuilding the rest.
+async function actionCycle(req, res) {
+  const offset = cycleOffset(req, res);
+  if (offset === null) return;
+  const sheets = getSheetsClient();
+  const [registry, txns, { accounts }] = await Promise.all([
+    fetchInstallmentRows(),
+    fetchTransactionRows(),
+    fetchAccountsForReconcile(sheets),
+  ]);
+  const cycle = buildCycle({ registry, txns, accounts, today: todayWIBDate(), offset });
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ cycle, updatedAt: new Date().toISOString() });
+}
+
 module.exports = async (req, res) => {
   try {
-    if (req.query && req.query.action === 'page') return await actionPage(res);
+    if (req.query && req.query.action === 'page') return await actionPage(req, res);
+    if (req.query && req.query.action === 'cycle') return await actionCycle(req, res);
     if (req.query && req.query.action === 'registry') return await actionRegistry(res);
     if (req.query && req.query.action === 'committed') return await actionCommitted(req, res);
 
