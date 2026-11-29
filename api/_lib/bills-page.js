@@ -44,7 +44,7 @@
 
 const { activeInMonth, inDateRange, committedInMonth, isOpenEndDate, monthOf, addMonths, totalMonths, installmentNumber,
   KIND_INSTALLMENT } = require('./bills');
-const { statementsFor, isCreditCardType, STATEMENT_CLOSE_DAY, STATUS_BILLED, STATUS_PAID } = require('./statements');
+const { statementsFor, isCreditCardType, STATEMENT_CLOSE_DAY, STATUS_OPEN, STATUS_BILLED, STATUS_PAID } = require('./statements');
 
 const PAYROLL_DAY = 25;
 const DUE_SOON_DAYS = 3;
@@ -60,6 +60,11 @@ const STATUS_UPCOMING = 'upcoming';
 const STATUS_PAID_ITEM = 'paid';
 const STATUS_CHARGED = 'charged';
 const STATUS_EXPECTED = 'expected';
+const STATUS_INSERTED = 'inserted'; // a still-Pending auto-insert row is on the statement
+const STATUS_OPEN_STATEMENT = 'open';
+
+// How far the Cycle view can step back or ahead from the current pay cycle.
+const MAX_CYCLE_OFFSET = 12;
 
 function utcDay(y, m0, d) {
   return new Date(Date.UTC(y, m0, d));
@@ -89,10 +94,11 @@ function sameName(a, b) {
   return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 }
 
-// The pay cycle `today` is in: [start, payroll).
-function payCycle(today) {
+// The pay cycle `today` is in: [start, payroll). `offset` steps whole
+// cycles back (negative) or ahead (positive) from it.
+function payCycle(today, offset = 0) {
   const y = today.getUTCFullYear();
-  const m0 = today.getUTCMonth();
+  const m0 = today.getUTCMonth() + (Number(offset) || 0);
   const start = today.getUTCDate() >= PAYROLL_DAY ? utcDay(y, m0, PAYROLL_DAY) : utcDay(y, m0 - 1, PAYROLL_DAY);
   const payroll = utcDay(start.getUTCFullYear(), start.getUTCMonth() + 1, PAYROLL_DAY);
   return { start, payroll };
@@ -134,16 +140,54 @@ function indexTxnsByBill(txns) {
   return byBill;
 }
 
-// A row's transactions around one due (or charge) date: after the previous
-// occurrence and before the next. { done: confirmed rows, pending: bool }.
+// Confirmed payments for one occurrence of a row. A payment can sit inside
+// two occurrences' windows (after the previous one and before the next):
+// paying on 30 Nov for a bill due 1 Dec is also within 1 Nov's window. So
+// payments are handed out in date order, each to the nearest occurrence
+// whose window holds it and that isn't covered yet (a tie goes to the
+// earlier one); only when every candidate is covered does it go to the
+// nearest anyway. That way each payment counts once, an early or a late
+// payment still lands on the due date it was for, and a bill paid in parts
+// collects all of them.
+const ASSIGN_SPAN = 3; // occurrences either side of `date` taken into account
+function assignedPayments(list, r, date) {
+  const y = date.getUTCFullYear();
+  const m0 = date.getUTCMonth();
+  const occ = [];
+  for (let k = -ASSIGN_SPAN; k <= ASSIGN_SPAN; k += 1) occ.push(clampedDay(y, m0 + k, r.dayOfMonth));
+  const paid = occ.map(() => 0);
+  const got = occ.map(() => []);
+  const lo = occ[1];
+  const hi = occ[occ.length - 2];
+  list
+    .filter((t) => !t.isPending && t.date > lo && t.date < hi)
+    .sort((a, b) => a.date - b.date)
+    .forEach((t) => {
+      const cands = [];
+      for (let i = 1; i < occ.length - 1; i += 1) {
+        if (t.date > occ[i - 1] && t.date < occ[i + 1]) cands.push(i);
+      }
+      if (!cands.length) return;
+      cands.sort((a, b) => Math.abs(t.date - occ[a]) - Math.abs(t.date - occ[b]) || a - b);
+      const open = cands.find((i) => paid[i] < r.amount - MISMATCH_TOLERANCE);
+      const i = open !== undefined ? open : cands[0];
+      paid[i] += Number(t.amount) || 0;
+      got[i].push(t);
+    });
+  return got[ASSIGN_SPAN];
+}
+
+// A row's transactions around one due (or charge) date. { done: confirmed
+// payments assigned to this occurrence (see assignedPayments), pending:
+// whether a still-Pending row sits after the previous occurrence and before
+// the next, pendingRows: those rows, newest first }.
 function matchAround(txnsByBill, r, date) {
   if (!r.id) return { done: [], pending: false };
   const list = txnsByBill.get(String(r.id).trim().toUpperCase()) || [];
   const prev = clampedDay(date.getUTCFullYear(), date.getUTCMonth() - 1, r.dayOfMonth);
   const next = clampedDay(date.getUTCFullYear(), date.getUTCMonth() + 1, r.dayOfMonth);
-  const around = list.filter((t) => t.date > prev && t.date < next);
-  const pendingRows = around.filter((t) => t.isPending).sort((a, b) => b.date - a.date);
-  return { done: around.filter((t) => !t.isPending), pending: pendingRows.length > 0, pendingRows };
+  const pendingRows = list.filter((t) => t.isPending && t.date > prev && t.date < next).sort((a, b) => b.date - a.date);
+  return { done: assignedPayments(list, r, date), pending: pendingRows.length > 0, pendingRows };
 }
 
 // A Pending row in the shape /api/transactions-list returns, so the page can
@@ -249,7 +293,12 @@ function statementContents(cardRows, month, ctx) {
     const item = withPayment(baseItem(r, chargeMonth), r, matchAround(ctx.txnsByBill, r, charge));
     delete item.payTxn; // charged to the card -- nothing to pay from here
     item.chargeDate = iso(charge);
-    item.status = item.paidAmount !== undefined ? STATUS_CHARGED : STATUS_EXPECTED;
+    // Charged: a confirmed row. Inserted: only a still-Pending row (usually
+    // InstallmentsBills.gs's auto-insert, dated ahead) -- it already counts
+    // in the statement's amount, so it must not be added again as expected.
+    if (item.paidAmount !== undefined) item.status = STATUS_CHARGED;
+    else if (item.awaitingConfirm) item.status = STATUS_INSERTED;
+    else item.status = STATUS_EXPECTED;
     items.push(item);
   });
   return items.sort((a, b) => a.chargeDate.localeCompare(b.chargeDate));
@@ -276,8 +325,122 @@ function needsAttention(active) {
   return out;
 }
 
-function buildBillsPage({ registry, txns, accounts, salary, today }) {
-  const cycle = payCycle(today);
+// One pay cycle's checklist. offset 0 is the cycle `today` is in; -1 the one
+// before, +1 the one after, and so on. The same rules apply to every cycle,
+// so a past cycle reads as what was paid (or missed) and a future one as
+// what's coming:
+//   - cash bills due in the cycle, from every registry row that counts in
+//     that month (countsInMonth: switched-off rows stay in the months they
+//     were still charged);
+//   - card statements due in the cycle (or closing in it, with no Statement
+//     Due Day). A statement still open (before its 12th close) is shown as
+//     an estimate: what's charged to it so far plus the registry items
+//     expected on it that haven't been charged yet -- day-to-day card
+//     spending still to come isn't in it;
+//   - only the current cycle also carries an earlier statement that is
+//     still unpaid, so a past cycle doesn't keep relisting it.
+// `paidTotal` is what was actually paid against the cycle's items.
+function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null }) {
+  const off = Math.max(-MAX_CYCLE_OFFSET, Math.min(MAX_CYCLE_OFFSET, Math.trunc(Number(offset) || 0)));
+  const cycle = payCycle(today, off);
+  const c = ctx || { txnsByBill: indexTxnsByBill(txns), today };
+  const cards = accounts.filter((a) => isCreditCardType(a.type));
+  const cardOf = (sof) => cards.find((k) => sameName(k.name, sof)) || null;
+  const cashRows = registry.filter((r) => !cardOf(r.sof));
+
+  // Statements due (or closing) in this cycle come from the payroll month
+  // or the one before; the current cycle also looks back two more for
+  // anything overdue.
+  const statements = statementsFor(statementRows(txns), accounts, { toMonth: monthOf(cycle.payroll), months: 4, today });
+
+  const pay = [];
+  cashRows.forEach((r) => {
+    const due = r.dayOfMonth ? dueDateInCycle(r.dayOfMonth, cycle) : null;
+    if (!due || !countsInMonth(r, monthOf(due), c)) return;
+    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(c.txnsByBill, r, due));
+    item.type = 'bill';
+    item.dueDate = iso(due);
+    item.status = dueStatus(due, today, item.paidAmount !== undefined);
+    if (off !== 0) delete item.payTxn; // Pay only from the current cycle
+    pay.push(item);
+  });
+  cards.forEach((card) => {
+    const cardRows = registry.filter((r) => sameName(r.sof, card.name));
+    statements.filter((s) => sameName(s.card, card.name)).forEach((s) => {
+      const isOpen = s.status === STATUS_OPEN;
+      if (!isOpen && s.status !== STATUS_BILLED && s.status !== STATUS_PAID) return;
+      // In the list when it's due in this cycle, or (current cycle only)
+      // overdue and unpaid. With no Statement Due Day: when it closes in
+      // this cycle, or (current cycle only) is still unpaid.
+      const due = parseIsoDay(s.dueDate);
+      const close = parseIsoDay(s.closeDate);
+      const closesInCycle = close >= cycle.start && close < cycle.payroll;
+      const inCycle = due
+        ? due >= cycle.start && due < cycle.payroll
+        : closesInCycle || (off === 0 && s.status === STATUS_BILLED);
+      const overdueUnpaid = off === 0 && !!due && due < cycle.start && s.status === STATUS_BILLED;
+      if (!inCycle && !overdueUnpaid) return;
+      // All rows on the card, switched-off ones included: statementContents
+      // decides which of those were still charged to this statement.
+      const contents = statementContents(cardRows, s.month, c);
+      let amount = s.amount;
+      let estimated = false;
+      let expectedAmount = 0;
+      if (isOpen) {
+        // Only items with no row on the card yet: charged and inserted ones
+        // are already in s.amount.
+        expectedAmount = contents.filter((i) => i.status === STATUS_EXPECTED).reduce((sum, i) => sum + i.amount, 0);
+        amount = Math.round((Math.max(0, s.amount) + expectedAmount) * 100) / 100;
+        estimated = true;
+      }
+      if (isOpen && amount <= 0.5 && !s.paid) return; // nothing on it yet, nothing expected
+      pay.push({
+        type: 'statement',
+        name: `${s.card} statement`,
+        sof: s.card,
+        statementMonth: s.month,
+        amount,
+        chargedSoFar: isOpen ? s.amount : undefined,
+        expectedAmount: isOpen ? expectedAmount : undefined,
+        estimated,
+        paidAmount: s.paid,
+        remaining: Math.max(0, Math.round((amount - s.paid) * 100) / 100),
+        dueDate: s.dueDate,
+        closeDate: s.closeDate,
+        status: s.status === STATUS_PAID ? STATUS_PAID_ITEM
+          : isOpen ? STATUS_OPEN_STATEMENT
+            : (due ? dueStatus(due, today, false) : STATUS_UPCOMING),
+        contents,
+      });
+    });
+  });
+  // Unpaid first (late, due soon, upcoming, still-open statements; then by
+  // due date), paid last.
+  const order = { [STATUS_LATE]: 0, [STATUS_DUE_SOON]: 1, [STATUS_UPCOMING]: 2, [STATUS_OPEN_STATEMENT]: 3, [STATUS_PAID_ITEM]: 4 };
+  pay.sort((a, b) => order[a.status] - order[b.status] || String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
+  const unpaid = pay.filter((i) => i.status !== STATUS_PAID_ITEM);
+  const leftToPay = unpaid.reduce((s, i) => s + (i.type === 'statement' ? i.remaining : i.amount), 0);
+  const paidTotal = pay.reduce((s, i) => s + (Number(i.paidAmount) || 0), 0);
+  const when = cycle.payroll <= today ? 'past' : cycle.start > today ? 'future' : 'current';
+
+  return {
+    offset: off,
+    minOffset: -MAX_CYCLE_OFFSET,
+    maxOffset: MAX_CYCLE_OFFSET,
+    when,
+    start: iso(cycle.start),
+    payroll: iso(cycle.payroll),
+    leftToPay,
+    paidTotal,
+    estimatedCount: pay.filter((i) => i.estimated && i.status !== STATUS_PAID_ITEM).length,
+    unpaidCount: unpaid.length,
+    lateCount: pay.filter((i) => i.status === STATUS_LATE).length,
+    paidCount: pay.length - unpaid.length,
+    items: pay,
+  };
+}
+
+function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset = 0 }) {
   const thisMonth = monthOf(today);
   const ctx = { txnsByBill: indexTxnsByBill(txns), today };
   const cards = accounts.filter((a) => isCreditCardType(a.type));
@@ -287,56 +450,13 @@ function buildBillsPage({ registry, txns, accounts, salary, today }) {
   const rowsOnCard = (card) => active.filter((r) => sameName(r.sof, card.name));
 
   // ---- statements per card: the open one and the two before it ----
-  // The open statement is this month's until the 12th closes it, then
-  // next month's.
+  // (for Commitments). The open statement is this month's until the 12th
+  // closes it, then next month's.
   const openMonth = today.getUTCDate() <= STATEMENT_CLOSE_DAY ? thisMonth : addMonths(thisMonth, 1);
   const statements = statementsFor(statementRows(txns), accounts, { toMonth: openMonth, months: STATEMENT_HISTORY, today });
 
   // ---- cycle: cash bills due before payroll + card statements ----
-  const pay = [];
-  cashRows.forEach((r) => {
-    const due = r.dayOfMonth ? dueDateInCycle(r.dayOfMonth, cycle) : null;
-    if (!due || !activeInMonth(r, monthOf(due))) return;
-    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(ctx.txnsByBill, r, due));
-    item.type = 'bill';
-    item.dueDate = iso(due);
-    item.status = dueStatus(due, today, item.paidAmount !== undefined);
-    pay.push(item);
-  });
-  cards.forEach((card) => {
-    statements.filter((s) => sameName(s.card, card.name)).forEach((s) => {
-      if (s.status !== STATUS_BILLED && s.status !== STATUS_PAID) return;
-      // In the list when it's due in this cycle, or overdue and unpaid.
-      // With no Statement Due Day: when it closed in this cycle, or is
-      // still unpaid.
-      const due = parseIsoDay(s.dueDate);
-      const close = parseIsoDay(s.closeDate);
-      const inCycle = due
-        ? due >= cycle.start && due < cycle.payroll
-        : (close >= cycle.start && close < cycle.payroll) || s.status === STATUS_BILLED;
-      const overdueUnpaid = !!due && due < cycle.start && s.status === STATUS_BILLED;
-      if (!inCycle && !overdueUnpaid) return;
-      pay.push({
-        type: 'statement',
-        name: `${s.card} statement`,
-        sof: s.card,
-        statementMonth: s.month,
-        amount: s.amount,
-        paidAmount: s.paid,
-        remaining: s.remaining,
-        dueDate: s.dueDate,
-        status: s.status === STATUS_PAID ? STATUS_PAID_ITEM : (due ? dueStatus(due, today, false) : STATUS_UPCOMING),
-        // All rows on the card, switched-off ones included: statementContents
-      // decides which of those were still charged to this statement.
-      contents: statementContents(registry.filter((r) => sameName(r.sof, card.name)), s.month, ctx),
-      });
-    });
-  });
-  // Unpaid first (late, due soon, upcoming; then by due date), paid last.
-  const order = { [STATUS_LATE]: 0, [STATUS_DUE_SOON]: 1, [STATUS_UPCOMING]: 2, [STATUS_PAID_ITEM]: 3 };
-  pay.sort((a, b) => order[a.status] - order[b.status] || String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
-  const unpaid = pay.filter((i) => i.status !== STATUS_PAID_ITEM);
-  const leftToPay = unpaid.reduce((s, i) => s + (i.type === 'statement' ? i.remaining : i.amount), 0);
+  const cycleView = buildCycle({ registry, txns, accounts, today, offset: cycleOffset, ctx });
 
   // ---- commitments: from cash, and on each card ----
   const runningNow = (r) => activeInMonth(r, thisMonth) || activeInMonth(r, addMonths(thisMonth, 1));
@@ -389,15 +509,7 @@ function buildBillsPage({ registry, txns, accounts, salary, today }) {
 
   return {
     today: iso(today),
-    cycle: {
-      start: iso(cycle.start),
-      payroll: iso(cycle.payroll),
-      leftToPay,
-      unpaidCount: unpaid.length,
-      lateCount: pay.filter((i) => i.status === STATUS_LATE).length,
-      paidCount: pay.length - unpaid.length,
-      items: pay,
-    },
+    cycle: cycleView,
     commitments: {
       fromCash,
       fromCashMonthly: fromCash.reduce((s, i) => s + i.amount, 0),
@@ -412,7 +524,9 @@ function buildBillsPage({ registry, txns, accounts, salary, today }) {
 
 module.exports = {
   PAYROLL_DAY,
+  MAX_CYCLE_OFFSET,
   payCycle,
+  buildCycle,
   dueDateInCycle,
   chargeDateForStatement,
   buildBillsPage,
