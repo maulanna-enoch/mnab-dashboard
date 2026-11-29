@@ -215,6 +215,10 @@
   .cycle-nav .dates { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
   .cycle-today { background: none; border: none; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 600; margin-top: 10px; cursor: pointer; }
   .cycle-today[hidden] { display: none; }
+  .cycle-total { font-size: 0.9rem; color: var(--text); margin-top: 10px; padding-top: 10px; border-top: 1px solid #2a2e37; }
+  .cycle-total[hidden] { display: none; }
+  .cycle-total .k { color: var(--muted); }
+  .cycle-total .b { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
   .cycle-note { font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
   .cycle-note:empty { display: none; }
 </style>
@@ -243,6 +247,7 @@
       <div class="label" id="hero-label">Left to pay before payroll</div>
       <div class="total" id="hero-total">Loading…</div>
       <div class="hero-due" id="hero-meta"></div>
+      <div class="cycle-total" id="cycle-total" hidden></div>
       <div class="cycle-note" id="cycle-note"></div>
       <button type="button" class="cycle-today" id="cycle-today" hidden>Back to this cycle</button>
     </div>
@@ -453,6 +458,16 @@
         if (c.estimatedCount) note = 'Includes a card statement that hasn’t closed yet, as an estimate.';
       }
       document.getElementById('hero-meta').textContent = bits.join(' · ');
+      // This cycle only: the whole cycle (paid + left), the figure to compare
+      // with a past cycle's "Paid" and a future cycle's "Expected".
+      const totalEl = document.getElementById('cycle-total');
+      totalEl.hidden = cycleWhen !== 'current';
+      if (cycleWhen === 'current') {
+        const whole = (c.paidTotal || 0) + (c.leftToPay || 0);
+        const tilde = c.estimatedCount ? '~' : '';
+        totalEl.innerHTML = `<span class="k">Total expected this cycle</span> <b>${tilde}${esc(formatIDR(whole))}</b>`
+          + `<div class="b">${esc(formatIDR(c.paidTotal || 0))} paid + ${tilde}${esc(formatIDR(c.leftToPay || 0))} left</div>`;
+      }
       document.getElementById('cycle-note').textContent = note;
 
       const el = document.getElementById('cycle-list');
