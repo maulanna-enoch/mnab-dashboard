@@ -13,8 +13,18 @@
 // DEFAULT_CATEGORIES below are used, and apps-script/Categories.gs
 // (Finances > Setup > Categories…) seeds the tab from the same list.
 //
-// The `Income` group is special: its categories are only for Income rows,
-// and every other group's only for Expense rows.
+// The `Income` group is special: its categories are only for Income rows.
+// Every other group's categories are for Expense rows -- and, picked by
+// hand, for Income rows too: a refund, a reimbursement or a friend paying
+// back their share is money coming back for something already spent.
+// Such a row "offsets" that category: classifyCategory() returns
+// offset: true, the row's Kind becomes Variable (api/_lib/kinds.js, rule
+// "offset"), and the weekly budget and Where it went count it as negative
+// spending (api/_lib/week.js). A category can then end a week or month
+// below zero. Only a hand-picked category does this; the automatic rules
+// (bill, payee rule, payee default, bank label) still only give an Income
+// row an Income-group category, so a payee's spending default never turns
+// that payee's income into an offset by itself.
 //
 // Rules, first match wins:
 //   1. Transfer flag             -> none        (rule "transfer")
@@ -223,15 +233,25 @@ function notesHaveLabel(notesKey, labelKey) {
 }
 
 function result(c, rule) {
-  return { category: c ? c.name : null, group: c ? c.group : null, rule };
+  return { category: c ? c.name : null, group: c ? c.group : null, rule, offset: false };
+}
+
+// Does a hand-picked `name` fit a row of `type`? Expense rows take any
+// non-Income category; Income rows take any category (a spending one makes
+// the row an offset).
+function categoryFitsManual(ctx, name, type) {
+  const c = ctx && ctx.byKey[normKey(name)];
+  if (!c) return false;
+  return type === 'Income' ? true : c.group !== INCOME_GROUP;
 }
 
 // fields: { type, isTransfer, billId, notes, payee, storedCategory,
 //           storedCategoryRule }
 // ctx: buildCategoryContext() output.
-// Returns { category, group, rule }. category/group are null for transfers
-// and for Income rows no rule matched; an Expense row no rule matched gets
-// "Uncategorised" (group null).
+// Returns { category, group, rule, offset }. category/group are null for
+// transfers and for Income rows no rule matched; an Expense row no rule
+// matched gets "Uncategorised" (group null). offset is true only for an
+// Income row with a hand-picked spending category (see the top).
 function classifyCategory(fields, ctx) {
   const f = fields || {};
   const c = ctx || buildCategoryContext(DEFAULT_CATEGORIES, [], {});
@@ -240,9 +260,11 @@ function classifyCategory(fields, ctx) {
   if (f.isTransfer) return result(null, 'transfer');
 
   const stored = f.storedCategory;
-  if (stored && normKey(stored) !== normKey(UNCATEGORISED)) {
+  if (stored && normKey(stored) !== normKey(UNCATEGORISED) && isManualRule(f.storedCategoryRule)) {
     const hit = resolveCategory(c, stored, type);
-    if (hit && isManualRule(f.storedCategoryRule)) return result(hit, 'manual');
+    if (hit) return result(hit, 'manual');
+    const offset = type === 'Income' ? resolveCategory(c, stored, 'Expense') : null;
+    if (offset) return { ...result(offset, 'manual'), offset: true };
   }
 
   const billId = String(f.billId == null ? '' : f.billId).trim().toUpperCase();
@@ -310,10 +332,11 @@ function categoryCells(result) {
 // Bulk "Set category" (shared/category-ui.js -> transactions-update
 // { action: 'setCategory' }). choice: a category name, or 'auto' to drop
 // a hand-set category and let the rules decide again. rows:
-// fetchTransactionRows() output. Transfers, and rows the named category
-// doesn't fit (an expense category on an Income row or the reverse), are
-// skipped and counted. Returns { writes: [{rowNumber, category, rule}],
-// skipped, missing }.
+// fetchTransactionRows() output. Transfers, and Expense rows given an
+// Income category, are skipped and counted. A spending category on an
+// Income row makes it an offset (offset: true on the write; the caller
+// rewrites that row's Kind). Returns { writes: [{rowNumber, category,
+// rule, offset, type}], skipped, missing }.
 function planBulkCategory(rows, rowNumbers, choice, ctx) {
   const auto = choice === 'auto';
   let picked = null;
@@ -339,7 +362,7 @@ function planBulkCategory(rows, rowNumbers, choice, ctx) {
     const request = auto ? { categoryManual: false } : { categoryManual: true, category: picked.name };
     const result = categoryForSave(fields, request, { storedCategory: r.storedCategory, storedCategoryRule: r.storedCategoryRule }, ctx);
     if (!auto && result.rule !== 'manual') { skipped.push(n); return; } // didn't fit the row's type
-    writes.push({ rowNumber: n, ...categoryCells(result) });
+    writes.push({ rowNumber: n, ...categoryCells(result), offset: !!result.offset, type: r.type });
   });
   return { writes, skipped, missing };
 }
@@ -375,6 +398,7 @@ module.exports = {
   classifyCategory,
   categoryForSave,
   categoryCells,
+  categoryFitsManual,
   planBulkCategory,
   sortCategories,
 };

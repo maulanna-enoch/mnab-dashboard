@@ -339,7 +339,7 @@
         `This week's spending (${txns.length} transaction${txns.length === 1 ? '' : 's'})`;
       document.getElementById('hm-week-txns').innerHTML = txns.map((t) => `
         <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span></span>
-        <span class="hm-txn-amt">${formatIDR(t.amount)}</span></li>`).join('');
+        <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></li>`).join('');
 
       renderStrip(data);
       // Colours come from the Categories tab; draw once they're in (the
@@ -412,7 +412,7 @@
       }
 
       const row = (name, amt, dotStyle) => `<li><span class="hw-dot${dotStyle ? '' : ' none'}"${dotStyle ? ` style="background:${escapeHtml(dotStyle)}"` : ''}></span>` +
-        `<span class="hw-name">${escapeHtml(name)}</span><span class="hw-pct">${Math.round((amt / total) * 100)}%</span>` +
+        `<span class="hw-name">${escapeHtml(name)}</span><span class="hw-pct">${total > 0 && amt > 0 ? Math.round((amt / total) * 100) + '%' : ''}</span>` +
         `<span class="hw-amt">${formatIDR(amt)}</span></li>`;
       const rows = top.map((c) => row(c.name, c.amount, colourOf(c.name)));
       if (restN > 0) rows.push(row(`${restN} other categor${restN === 1 ? 'y' : 'ies'}`, restAmt, '#4b5563'));
@@ -425,7 +425,7 @@
       body.innerHTML = `
         <div class="hw-total"><strong>${formatIDR(total)}</strong>${delta}</div>
         <div class="hw-stack" role="img" aria-label="Share of this week's spending by category">${
-          cats.map((c) => `<span style="flex:${c.amount} 1 0;background:${escapeHtml(fillOf(c.name))}"></span>`).join('')}</div>
+          cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${escapeHtml(fillOf(c.name))}"></span>`).join('')}</div>
         <ul class="hw-rows">${rows.join('')}</ul>
         ${foot.map((f) => `<div class="hw-foot">${f}</div>`).join('')}`;
       card.setAttribute('aria-label', `Where it went this week: ${formatIDR(total)}${top[0] ? `, most on ${top[0].name}` : ''}. Open the full breakdown.`);

@@ -806,19 +806,6 @@ function writeRow_(row, headerMap, dryRun) {
     values['Payment ID'] = row.paymentId || '';
   }
 
-  // Kinds.gs: Fixed / Variable / Transfer / Income, same rules as the
-  // dashboard. An imported row never has a Bill ID, so a bank email is
-  // Fixed only through a payee override on the Payees tab.
-  var kind = kinds_classify_({
-    type: row.type || 'Expense',
-    isTransfer: Boolean(row.transfer),
-    billId: '',
-    notes: row.notes,
-    payee: row.payee
-  }, kinds_payeeKinds_());
-  values['Kind'] = kind.kind;
-  values['Kind Rule'] = kind.rule;
-
   // Categories.gs: what the money was for, same rules as the dashboard. A
   // payee rule's Set Category comes in as row.category with Category Rule
   // "rule #n"; otherwise the payee's default or a bank label decides.
@@ -833,6 +820,22 @@ function writeRow_(row, headerMap, dryRun) {
   });
   values['Category'] = cat.category;
   values['Category Rule'] = cat.rule;
+
+  // Kinds.gs: Fixed / Variable / Transfer / Income, same rules as the
+  // dashboard. An imported row never has a Bill ID, so a bank email is
+  // Fixed only through a payee override on the Payees tab. Decided after
+  // Category: a spending category on an Income row makes it Variable (an
+  // offset).
+  var kind = kinds_classify_({
+    type: row.type || 'Expense',
+    isTransfer: Boolean(row.transfer),
+    billId: '',
+    notes: row.notes,
+    payee: row.payee,
+    offset: cat.offset
+  }, kinds_payeeKinds_());
+  values['Kind'] = kind.kind;
+  values['Kind Rule'] = kind.rule;
 
   if (dryRun) {
     Logger.log('[DRY RUN] Would append row: ' + JSON.stringify(values));

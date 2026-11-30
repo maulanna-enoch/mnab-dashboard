@@ -9,7 +9,13 @@
  *
  * Two levels: each category belongs to one Group. A row has one category
  * (no split transactions). The `Income` group's categories are only for
- * Income rows; every other group's only for Expense rows.
+ * Income rows. Every other group's are for Expense rows -- and, typed in
+ * by hand (Category Rule blank or "manual"), for Income rows too: a
+ * refund or reimbursement "offsets" that category. The result then has
+ * offset: true, Kinds.gs makes the row Variable (Kind Rule "offset") and
+ * the dashboard counts it as negative spending in its week and category.
+ * The automatic rules (bill, payee rule, payee default, bank label) never
+ * give an Income row a spending category.
  *
  * RULES, first match wins:
  *   1. Transfer = TRUE                 -> none        (Category Rule "transfer")
@@ -238,12 +244,12 @@ function categories_notesHaveLabel_(notesKey, labelKey) {
 }
 
 function categories_result_(c, rule) {
-  return { category: c ? c.name : null, group: c ? c.group : null, rule: rule };
+  return { category: c ? c.name : null, group: c ? c.group : null, rule: rule, offset: false };
 }
 
 /**
  * f: {type, isTransfer, billId, notes, payee, storedCategory, storedCategoryRule}
- * Returns {category, group, rule}. Pure — mirrors classifyCategory() in
+ * Returns {category, group, rule, offset}. Pure — mirrors classifyCategory() in
  * api/_lib/categories.js.
  */
 function categories_classify_(f, ctx) {
@@ -256,9 +262,11 @@ function categories_classify_(f, ctx) {
 
   var stored = f.storedCategory;
   var storedRule = categories_key_(f.storedCategoryRule);
-  if (stored && categories_key_(stored) !== categories_key_(CATEGORY_UNCATEGORISED)) {
+  if (stored && categories_key_(stored) !== categories_key_(CATEGORY_UNCATEGORISED) && (storedRule === '' || storedRule === 'manual')) {
     hit = categories_resolve_(c, stored, type);
-    if (hit && (storedRule === '' || storedRule === 'manual')) return categories_result_(hit, 'manual');
+    if (hit) return categories_result_(hit, 'manual');
+    var off = type === 'Income' ? categories_resolve_(c, stored, 'Expense') : null;
+    if (off) { var r = categories_result_(off, 'manual'); r.offset = true; return r; }
   }
 
   var billId = String(f.billId === null || f.billId === undefined ? '' : f.billId).trim().toUpperCase();
@@ -351,11 +359,12 @@ function categories_billCategories_(ss) {
 /**
  * The Category / Category Rule cells to write for a new row, from the
  * rules above. f is what categories_classify_ takes. A transfer, or an
- * Income row nothing matched, gets blank cells.
+ * Income row nothing matched, gets blank cells. offset: true when it's an
+ * Income row with a spending category -- pass it on to kinds_classify_.
  */
 function categories_cellsFor_(f, ss) {
   var c = categories_classify_(f, categories_context_(ss));
-  return { category: c.category || '', rule: c.category ? c.rule : (c.rule === 'transfer' ? 'transfer' : '') };
+  return { category: c.category || '', rule: c.category ? c.rule : (c.rule === 'transfer' ? 'transfer' : ''), offset: !!c.offset };
 }
 
 /**
@@ -608,10 +617,11 @@ function categories_plan_(sheet, ss) {
     }
 
     // Coverage counts Variable spending only: what the categories are for.
-    if (type !== 'Expense' || isTransfer) return;
+    // An offset (income with a spending category) counts as negative.
+    if (isTransfer || (type !== 'Expense' && !res.offset)) return;
     var kind = hasKindFn ? kinds_classify_({
       type: type, isTransfer: isTransfer, billId: f.billId, notes: f.notes, payee: payee,
-      storedKind: get(r, 'Kind'), storedRule: get(r, 'Kind Rule')
+      storedKind: get(r, 'Kind'), storedRule: get(r, 'Kind Rule'), offset: res.offset
     }, payeeKinds).kind : 'Variable';
     if (kind !== 'Variable') return;
     var month = get(r, 'Month');
@@ -619,7 +629,7 @@ function categories_plan_(sheet, ss) {
     var key = month.getFullYear() + '-' + ('0' + (month.getMonth() + 1)).slice(-2);
     var m = plan.byMonth[key];
     if (!m) { m = plan.byMonth[key] = { total: 0, done: 0 }; monthKeys.push(key); }
-    var spend = Math.abs(amount);
+    var spend = (res.offset ? -1 : 1) * Math.abs(amount);
     m.total += spend;
     if (cat && cat !== CATEGORY_UNCATEGORISED) m.done += spend;
     else {

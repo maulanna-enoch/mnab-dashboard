@@ -56,10 +56,13 @@ module.exports = async (req, res) => {
       requestBody: { values: [row] },
     });
 
-    // WS1: Kind / Kind Rule and the Bill ID (Source ID) -- see
-    // api/_lib/kinds.js. Best-effort like the payee upsert below: readers
-    // recompute Kind anyway, so a failure here can only lose a hand-set
-    // Kind or bill link, never the transaction itself.
+    // Category system C3: Category / Category Rule -- see
+    // api/_lib/categories.js. categoryManual true + category = picked in
+    // the form; otherwise the rules decide (bill, payee default, bank
+    // label). Decided BEFORE Kind: a spending category picked on an Income
+    // row makes it Variable (an offset, api/_lib/kinds.js). Best-effort:
+    // readers recompute both anyway, so a failure here can only lose a
+    // hand-set choice or bill link, never the transaction itself.
     let kindResult = null;
     let categoryResult = null;
     let rowNumber = null;
@@ -70,23 +73,10 @@ module.exports = async (req, res) => {
       const m = updatedRange.match(/![A-Z]+(\d+)/);
       if (!m) throw new Error(`Couldn't read the new row number from "${updatedRange}"`);
       rowNumber = Number(m[1]);
-      const payeeKinds = payeeKindMap(await fetchPayeeRows(sheets));
-      kindResult = kindForSave(
-        { type: row[1], isTransfer: false, billId: link, notes: row[10], payee },
-        { kind, kindManual },
-        null,
-        payeeKinds,
-      );
-      headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
-      await writeTransactionKind(sheets, headerMap, rowNumber, { ...kindResult, billId: link ? link : undefined });
-    } catch (kindErr) {
-      console.error('Kind write failed (non-fatal):', kindErr);
+    } catch (rowErr) {
+      console.error('Kind/category write skipped (non-fatal):', rowErr);
     }
 
-    // Category system C3: Category / Category Rule -- see
-    // api/_lib/categories.js. categoryManual true + category = picked in
-    // the form; otherwise the rules decide (bill, payee default, bank
-    // label). Best-effort like Kind: readers recompute it anyway.
     if (rowNumber) {
       try {
         const ctx = await fetchCategoryContext(sheets);
@@ -96,10 +86,25 @@ module.exports = async (req, res) => {
           null,
           ctx,
         );
-        if (!headerMap) headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
+        headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
         await writeTransactionCategory(sheets, headerMap, rowNumber, categoryCells(categoryResult));
       } catch (catErr) {
         console.error('Category write failed (non-fatal):', catErr);
+      }
+
+      // WS1: Kind / Kind Rule and the Bill ID (Source ID).
+      try {
+        const payeeKinds = payeeKindMap(await fetchPayeeRows(sheets));
+        kindResult = kindForSave(
+          { type: row[1], isTransfer: false, billId: link, notes: row[10], payee, offset: !!(categoryResult && categoryResult.offset) },
+          { kind, kindManual },
+          null,
+          payeeKinds,
+        );
+        if (!headerMap) headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
+        await writeTransactionKind(sheets, headerMap, rowNumber, { ...kindResult, billId: link ? link : undefined });
+      } catch (kindErr) {
+        console.error('Kind write failed (non-fatal):', kindErr);
       }
     }
 

@@ -37,6 +37,7 @@
     default: 'automatic',
     transfer: 'marked as a transfer',
     income: 'income',
+    offset: 'income with a spending category, taken off spending',
   };
 
   function escapeHtml(s) {
@@ -65,7 +66,8 @@
   function badge(txn) {
     const d = describe(txn);
     if (!d) return '';
-    const title = `${d.kind}${d.why ? ' · ' + d.why : ''} · ${d.counts ? 'counts toward' : 'not counted in'} the weekly allowance`;
+    const counted = d.rule === 'offset' ? 'gives back to' : (d.counts ? 'counts toward' : 'not counted in');
+    const title = `${d.kind}${d.why ? ' · ' + d.why : ''} · ${counted} the weekly allowance`;
     const mark = d.manual ? '<span class="knd-manual" aria-hidden="true">✎</span>' : '';
     return `<span class="knd-badge knd-${d.kind.toLowerCase()}" title="${escapeHtml(title)}">${d.kind}${mark}</span>`;
   }

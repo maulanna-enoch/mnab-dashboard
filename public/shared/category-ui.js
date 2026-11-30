@@ -15,7 +15,14 @@
  *                                   Promise of a category name, 'auto', or
  *                                   null if closed. opts: { title, current,
  *                                   type: 'Expense' | 'Income' | 'any',
- *                                   allowAuto, autoLabel }
+ *                                   allowAuto, autoLabel }. For 'Income'
+ *                                   the Income group comes first, then every
+ *                                   spending category: picking one makes the
+ *                                   row an offset (see isOffset)
+ *   CategoryUI.isOffset(name, type) -> true when `name` is a spending
+ *                                   category and type is 'Income': the row
+ *                                   then takes its amount off that
+ *                                   category's (and the week's) spending
  *   CategoryUI.fillFilter(sel, value)
  *                                -> fills a <select> with All / Uncategorised
  *                                   / each group and category
@@ -69,6 +76,12 @@
       })
       .catch((err) => { loading = null; throw err; });
     return loading;
+  }
+
+  function isOffset(name, type) {
+    if (type !== 'Income' || !name) return false;
+    const c = lookup(name);
+    return !!(c && c.group !== INCOME_GROUP);
   }
 
   function lookup(name) {
@@ -184,11 +197,15 @@
       el.querySelector('.ctg-title').textContent = o.title || 'Category';
       const type = o.type || 'any';
       const current = o.current ? String(o.current).toLowerCase() : '';
-      const usable = data.categories.filter((c) => {
+      let usable = data.categories.filter((c) => {
         if (type === 'Expense' && c.group === INCOME_GROUP) return false;
-        if (type === 'Income' && c.group !== INCOME_GROUP) return false;
         return c.active || c.name.toLowerCase() === current;
       });
+      // Income: its own group first, then the spending categories it can
+      // offset (a refund, a reimbursement, a friend paying their share).
+      if (type === 'Income') {
+        usable = usable.filter((c) => c.group === INCOME_GROUP).concat(usable.filter((c) => c.group !== INCOME_GROUP));
+      }
 
       function render() {
         const q = search.value.trim().toLowerCase();
@@ -198,7 +215,12 @@
           html += `<button type="button" class="ctg-option ctg-auto" data-value="auto" role="option">${escapeHtml(o.autoLabel || 'Automatic')}</button>`;
         }
         let group = null;
+        let offsetNoted = false;
         hits.forEach((c) => {
+          if (type === 'Income' && c.group !== INCOME_GROUP && !offsetNoted) {
+            offsetNoted = true;
+            html += '<div class="ctg-offset-note">Refund or reimbursement? Pick what it was for: it’s taken off that category’s spending and this week’s.</div>';
+          }
           if (c.group !== group) {
             group = c.group;
             html += `<div class="ctg-group">${escapeHtml(group)}</div>`;
@@ -276,7 +298,7 @@
     const updated = (result && result.updated) || 0;
     const skipped = (result && result.skipped) || 0;
     if (!skipped) return null;
-    return `${updated} updated. ${skipped} skipped: transfers have no category, and income and spending categories don’t mix.`;
+    return `${updated} updated. ${skipped} skipped: transfers have no category, and spending can’t take an income category.`;
   }
 
   // The type the picker should offer for a selection of rows.
@@ -302,6 +324,7 @@
     UNCATEGORISED,
     load,
     lookup,
+    isOffset,
     colourFor,
     describe,
     chip,

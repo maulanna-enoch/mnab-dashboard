@@ -761,8 +761,11 @@ async function actionStatements(query, res) {
 // running-balance stats, for the Accounts > account detail screen. Folded
 // in here (rather than its own api/accounts-detail.js) for the same
 // Serverless Function count reason as the reconcile-* actions above.
-function kindFields(r, payeeKinds) {
+function kindFields(r, payeeKinds, categoryCtx) {
+  // A spending category on an Income row makes it Variable (offset).
+  const offset = !!(categoryCtx && classifyTransactionCategory(r, categoryCtx).offset);
   const { kind, rule } = classifyKind({
+    offset,
     type: r.type,
     isTransfer: r.isTransfer,
     billId: r.billId,
@@ -861,7 +864,7 @@ async function actionDetail(query, res) {
       matchId: r.matchId,
       matchStatus: r.matchStatus,
       // Same effective Kind as /api/transactions-list (see api/_lib/kinds.js).
-      ...kindFields(r, payeeKinds),
+      ...kindFields(r, payeeKinds, categoryCtx),
       // Same effective Category as /api/transactions-list.
       ...categoryFields(r, categoryCtx),
     })),

@@ -307,9 +307,12 @@ async function fetchTransactionRows() {
 }
 
 // Adds the effective `kind` / `kindRule` to rows from fetchTransactionRows()
-// (see api/_lib/kinds.js). `payeeKinds` comes from payeeKindMap().
-function classifyTransactionRow(r, payeeKinds) {
+// (see api/_lib/kinds.js). `payeeKinds` comes from payeeKindMap(). `offset`:
+// the row's category result had offset: true (an Income row with a
+// spending category -> Variable); pass it whenever the category is known.
+function classifyTransactionRow(r, payeeKinds, offset) {
   return classifyKind({
+    offset: !!offset,
     type: r.type,
     isTransfer: r.isTransfer,
     billId: r.billId,
@@ -361,13 +364,16 @@ async function fetchClassifiedTransactionRows() {
   const payeeKinds = payeeKindMap(payees);
   const ctx = buildCategoryContext(cats.categories, payees, billCategoryMap(bills));
   rows.forEach((r) => {
-    const { kind, rule } = classifyTransactionRow(r, payeeKinds);
-    r.kind = kind;
-    r.kindRule = rule;
+    // Category first: a spending category on an Income row makes it
+    // Variable (an offset).
     const cat = classifyTransactionCategory(r, ctx);
     r.category = cat.category;
     r.categoryGroup = cat.group;
     r.categoryRule = cat.rule;
+    r.offset = !!cat.offset;
+    const { kind, rule } = classifyTransactionRow(r, payeeKinds, cat.offset);
+    r.kind = kind;
+    r.kindRule = rule;
   });
   return rows;
 }

@@ -70,9 +70,10 @@ async function setKindBulk(body) {
 
 // Bulk "Set category" (shared/category-ui.js): { action: 'setCategory',
 // rowNumbers, category: '<name>' | 'auto' }. Touches only Category /
-// Category Rule -- no other cell, no Pending flip. Transfers and rows the
-// category doesn't fit (an expense category on income) are skipped and
-// counted, see planBulkCategory().
+// Category Rule (plus Kind / Kind Rule on Income rows, whose Kind follows
+// the category) -- no other cell, no Pending flip. Transfers and Expense
+// rows given an Income category are skipped and counted, see
+// planBulkCategory().
 async function setCategoryBulk(body) {
   const rowNumbers = Array.isArray(body.rowNumbers) ? body.rowNumbers : [];
   if (!rowNumbers.length) {
@@ -95,13 +96,22 @@ async function setCategoryBulk(body) {
     throw e;
   }
   if (plan.writes.length) {
-    const map = await ensureTransactionsColumns(sheets, headerMap, [CATEGORY_COLUMN, CATEGORY_RULE_COLUMN]);
+    // Income rows' Kind follows their category (a spending one = Variable
+    // offset), so their Kind cells are rewritten in the same batch.
+    const incomeWrites = plan.writes.filter((w) => w.type === 'Income');
+    const cols = [CATEGORY_COLUMN, CATEGORY_RULE_COLUMN].concat(incomeWrites.length ? [KIND_COLUMN, KIND_RULE_COLUMN] : []);
+    const map = await ensureTransactionsColumns(sheets, headerMap, cols);
     const catCol = columnLetter(map[CATEGORY_COLUMN]);
     const ruleCol = columnLetter(map[CATEGORY_RULE_COLUMN]);
     const data = [];
     plan.writes.forEach((w) => {
       data.push({ range: `transactions!${catCol}${w.rowNumber}`, values: [[w.category]] });
       data.push({ range: `transactions!${ruleCol}${w.rowNumber}`, values: [[w.rule]] });
+    });
+    incomeWrites.forEach((w) => {
+      const k = w.offset ? { kind: 'Variable', rule: 'offset' } : { kind: 'Income', rule: 'income' };
+      data.push({ range: `transactions!${columnLetter(map[KIND_COLUMN])}${w.rowNumber}`, values: [[k.kind]] });
+      data.push({ range: `transactions!${columnLetter(map[KIND_RULE_COLUMN])}${w.rowNumber}`, values: [[k.rule]] });
     });
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId,
@@ -163,7 +173,11 @@ async function rewriteCategory(sheets, spreadsheetId, headerMap, rowNumber, row,
 // row's current Transfer / Kind / Source ID first, so a hand-set Kind or a
 // bill link survives the many edit paths that never mention them (inline
 // cell edits, swipe-to-clear, bulk actions).
-async function rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, body) {
+// categoryResult: rewriteCategory()'s result for the same save, if it ran
+// -- its offset flag makes an Income row Variable. Without it (it failed,
+// or the path never touches category) the row's category is re-derived
+// here, so the stored Kind still matches what readers compute.
+async function rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, body, categoryResult) {
   const resp = await sheets.spreadsheets.values.get({
     spreadsheetId,
     range: `transactions!A${rowNumber}:AZ${rowNumber}`,
@@ -180,8 +194,22 @@ async function rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, bod
   const linkRequested = Object.prototype.hasOwnProperty.call(body, 'billId');
   const billId = linkRequested ? (normalizeBillId(body.billId) || '') : String(cell(BILL_ID_COLUMN)).trim();
   const payeeKinds = payeeKindMap(await fetchPayeeRows(sheets));
+  let offset = false;
+  if (row[1] === 'Income' && !isTransfer) {
+    if (categoryResult) {
+      offset = !!categoryResult.offset;
+    } else {
+      const ctx = await fetchCategoryContext(sheets);
+      offset = !!categoryForSave(
+        { type: row[1], isTransfer, billId, notes: row[10], payee: row[0] },
+        {},
+        { storedCategory: String(cell(CATEGORY_COLUMN)).trim(), storedCategoryRule: String(cell(CATEGORY_RULE_COLUMN)).trim() },
+        ctx,
+      ).offset;
+    }
+  }
   const result = kindForSave(
-    { type: row[1], isTransfer, billId, notes: row[10], payee: row[0] },
+    { type: row[1], isTransfer, billId, notes: row[10], payee: row[0], offset },
     { kind: body.kind, kindManual: body.kindManual },
     { storedKind: String(cell(KIND_COLUMN)).trim(), storedRule: String(cell(KIND_RULE_COLUMN)).trim() },
     payeeKinds,
@@ -573,17 +601,20 @@ module.exports = async (req, res) => {
     }
 
     // WS1 Kind and C3 Category -- best-effort, same as the payee upsert
-    // above; the two are independent, so they run side by side.
+    // above. Category first: a spending category on an Income row makes
+    // its Kind Variable (an offset).
     let kindResult = null;
     let categoryResult = null;
-    await Promise.all([
-      rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {})
-        .then((r) => { kindResult = r; })
-        .catch((kindErr) => console.error('Kind write failed (non-fatal):', kindErr)),
-      rewriteCategory(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {})
-        .then((r) => { categoryResult = r; })
-        .catch((catErr) => console.error('Category write failed (non-fatal):', catErr)),
-    ]);
+    try {
+      categoryResult = await rewriteCategory(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {});
+    } catch (catErr) {
+      console.error('Category write failed (non-fatal):', catErr);
+    }
+    try {
+      kindResult = await rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {}, categoryResult);
+    } catch (kindErr) {
+      console.error('Kind write failed (non-fatal):', kindErr);
+    }
 
     res.status(200).json({
       ok: true,
