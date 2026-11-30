@@ -377,6 +377,7 @@
         title = i.name;
         meta = [i.sof, `due ${dm(i.dueDate)}`, installmentMeta(i)].filter(Boolean).join(' · ');
         if (i.mismatch) flags.push(`Paid ${formatIDR(i.paidAmount)}, registry says ${formatIDR(i.amount)}`);
+        if (i.scheduledDate) flags.push(`Payment scheduled ${dm(i.scheduledDate)}`);
         shown = i.amount;
       }
       return `<li class="${i.status === 'paid' ? 'done' : ''}">

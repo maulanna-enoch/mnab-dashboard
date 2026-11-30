@@ -180,14 +180,24 @@ function assignedPayments(list, r, date) {
 // A row's transactions around one due (or charge) date. { done: confirmed
 // payments assigned to this occurrence (see assignedPayments), pending:
 // whether a still-Pending row sits after the previous occurrence and before
-// the next, pendingRows: those rows, newest first }.
-function matchAround(txnsByBill, r, date) {
-  if (!r.id) return { done: [], pending: false };
+// the next, pendingRows: those rows, newest first, scheduled: confirmed
+// payments dated after `today`, newest first }.
+//
+// `today` is given only for cash bills: a confirmed payment dated ahead
+// (an auto-insert moved to the day you mean to pay) hasn't happened yet,
+// so it's `scheduled`, not `done`, and the bill isn't Paid until that day.
+// Card items leave it out: a row on the card counts as charged whatever
+// its date, because it's already in the statement's amount.
+function matchAround(txnsByBill, r, date, today = null) {
+  if (!r.id) return { done: [], pending: false, scheduled: [] };
   const list = txnsByBill.get(String(r.id).trim().toUpperCase()) || [];
   const prev = clampedDay(date.getUTCFullYear(), date.getUTCMonth() - 1, r.dayOfMonth);
   const next = clampedDay(date.getUTCFullYear(), date.getUTCMonth() + 1, r.dayOfMonth);
   const pendingRows = list.filter((t) => t.isPending && t.date > prev && t.date < next).sort((a, b) => b.date - a.date);
-  return { done: assignedPayments(list, r, date), pending: pendingRows.length > 0, pendingRows };
+  const assigned = assignedPayments(list, r, date);
+  const done = today ? assigned.filter((t) => t.date <= today) : assigned;
+  const scheduled = today ? assigned.filter((t) => t.date > today).sort((a, b) => b.date - a.date) : [];
+  return { done, pending: pendingRows.length > 0, pendingRows, scheduled };
 }
 
 // A Pending row in the shape /api/transactions-list returns, so the page can
@@ -244,6 +254,14 @@ function withPayment(item, r, match) {
   } else {
     item.awaitingConfirm = match.pending;
     if (match.pendingRows && match.pendingRows.length) item.payTxn = editableTxn(match.pendingRows[0]);
+    if (match.scheduled && match.scheduled.length) {
+      // Dated ahead: Pay opens that row (dated today) rather than adding a
+      // second payment; a still-Pending row, if any, takes precedence.
+      const s = match.scheduled[0];
+      item.scheduledDate = iso(s.date);
+      item.scheduledAmount = match.scheduled.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+      if (!item.payTxn) item.payTxn = { ...editableTxn(s), pending: false };
+    }
   }
   return item;
 }
@@ -357,7 +375,7 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
   cashRows.forEach((r) => {
     const due = r.dayOfMonth ? dueDateInCycle(r.dayOfMonth, cycle) : null;
     if (!due || !countsInMonth(r, monthOf(due), c)) return;
-    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(c.txnsByBill, r, due));
+    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(c.txnsByBill, r, due, c.today));
     item.type = 'bill';
     item.dueDate = iso(due);
     item.status = dueStatus(due, today, item.paidAmount !== undefined);
