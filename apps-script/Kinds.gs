@@ -5,7 +5,10 @@
  * Every transaction gets one Kind:
  *   Transfer  money moving between your own accounts (Transfer = TRUE),
  *             incl. both legs of a card statement payment
- *   Income    any other Income row
+ *   Income    any other Income row -- unless its Category is a spending
+ *             category typed in by hand (a refund, a reimbursement; see
+ *             Categories.gs): then it's Variable, Kind Rule "offset", and
+ *             the dashboard takes its amount off that week's spending
  *   Fixed     a bill or installment (has a Bill ID, or was auto-inserted
  *             by InstallmentsBills.gs)
  *   Variable  everything else: day-to-day spending, card swipes included
@@ -14,6 +17,7 @@
  * RULES, first match wins:
  *   1. Transfer = TRUE              -> Transfer   (Kind Rule "transfer")
  *   2. Income                       -> Income     ("income")
+ *      with a spending category     -> Variable   ("offset")
  *   3. Kind set by hand             -> as set     ("manual")
  *   4. Has a Bill ID (Source ID)    -> Fixed      ("bill")
  *      or Notes start "Auto-insert"              ("auto-insert")
@@ -93,14 +97,16 @@ function kinds_isManual_(storedKind, storedRule) {
 }
 
 /**
- * f: {type, isTransfer, billId, notes, payee, storedKind, storedRule}
+ * f: {type, isTransfer, billId, notes, payee, storedKind, storedRule, offset}
+ * offset: the row's categories_classify_() result had offset: true. Callers
+ *   that don't know the category leave it out (Income stays Income).
  * payeeKinds: {lowercasedPayee: 'Fixed'|'Variable'}
  * Returns {kind, rule}. Pure — mirrors classifyKind() in api/_lib/kinds.js.
  */
 function kinds_classify_(f, payeeKinds) {
   f = f || {};
   if (f.isTransfer) return { kind: 'Transfer', rule: 'transfer' };
-  if (f.type === 'Income') return { kind: 'Income', rule: 'income' };
+  if (f.type === 'Income') return f.offset ? { kind: 'Variable', rule: 'offset' } : { kind: 'Income', rule: 'income' };
   if (kinds_isManual_(f.storedKind, f.storedRule)) {
     return { kind: kinds_normalize_(f.storedKind, KINDS_SPENDING), rule: 'manual' };
   }
@@ -169,6 +175,7 @@ function classifyTransactionHistory() {
     if (!sheet) throw new Error('transactions tab not found.');
     ensureKindColumns_(sheet);
     resetKindsCache_();
+    if (typeof resetCategoriesCache_ === 'function') resetCategoriesCache_();
 
     var plan = kinds_plan_(sheet, kinds_payeeKinds_(ss));
     var msg = kinds_describePlan_(plan);
@@ -214,6 +221,8 @@ function kinds_plan_(sheet, payeeKinds) {
   if (lastRow < 2) return plan;
   var values = sheet.getRange(2, 1, lastRow - 1, sheet.getLastColumn()).getValues();
   function get(r, h) { return h && h in col ? r[col[h]] : ''; }
+  // Income rows need their category: a spending one makes them Variable.
+  var catCtx = typeof categories_classify_ === 'function' && 'Category' in col ? categories_context_() : null;
 
   values.forEach(function (r, i) {
     var storedKind = r[kindCol];
@@ -226,14 +235,20 @@ function kinds_plan_(sheet, payeeKinds) {
       return;
     }
     var type = String(get(r, 'Income/Expense')).trim() === 'Income' ? 'Income' : 'Expense';
+    var isTransfer = kinds_truthy_(get(r, 'Transfer'));
+    var offset = !!(catCtx && type === 'Income' && !isTransfer && categories_classify_({
+      type: type, isTransfer: false, billId: get(r, BILL_ID_COLUMN_NAME), notes: get(r, 'Notes'), payee: payee,
+      storedCategory: get(r, 'Category'), storedCategoryRule: get(r, 'Category Rule')
+    }, catCtx).offset);
     var res = kinds_classify_({
       type: type,
-      isTransfer: kinds_truthy_(get(r, 'Transfer')),
+      isTransfer: isTransfer,
       billId: get(r, BILL_ID_COLUMN_NAME),
       notes: get(r, 'Notes'),
       payee: payee,
       storedKind: storedKind,
-      storedRule: storedRule
+      storedRule: storedRule,
+      offset: offset
     }, payeeKinds);
     plan.kindValues.push([res.kind]);
     plan.ruleValues.push([res.rule]);
@@ -246,7 +261,7 @@ function kinds_plan_(sheet, payeeKinds) {
     if (month && typeof month.getFullYear === 'function' && !isNaN(month.getTime())) {
       var key = month.getFullYear() + '-' + ('0' + (month.getMonth() + 1)).slice(-2);
       var m = plan.byMonth[key] || (plan.byMonth[key] = { Fixed: 0, Variable: 0, Transfer: 0, Income: 0 });
-      m[res.kind] += amount;
+      m[res.kind] += offset ? -amount : amount;
     }
     if (res.kind === 'Variable' && KINDS_SUSPECT_PAYEE_RE.test(payee + ' ' + String(get(r, 'Notes') || ''))) {
       plan.suspects.push('Row ' + (i + 2) + ': ' + payee);

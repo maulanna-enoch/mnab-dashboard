@@ -320,19 +320,22 @@ function inbox_import_(ui) {
     set('Total', expense - income);
     set('Notes', t.notes);
     if (t.transfer) set('Transfer', true);
-    const kind = kinds_classify_({
-      type: t.type, isTransfer: t.transfer, billId: t.billId, notes: t.notes, payee: t.payee,
-      storedKind: t.kind, storedRule: '', // a Kind staged in the inbox counts as hand-set
-    }, payeeKinds);
-    set(KIND_COLUMN_NAME, kind.kind);
-    set(KIND_RULE_COLUMN_NAME, kind.rule);
-    if (kinds_billId_(t.billId)) set(BILL_ID_COLUMN_NAME, kinds_billId_(t.billId));
+    // Category first: a spending category staged on an Income row makes
+    // it Variable (an offset, see Kinds.gs).
     const cat = categories_cellsFor_({
       type: t.type, isTransfer: t.transfer, billId: t.billId, notes: t.notes, payee: t.payee,
       storedCategory: t.category, storedCategoryRule: '', // a Category staged in the inbox counts as hand-set
     }, ss);
     set(CATEGORY_COLUMN_NAME, cat.category);
     set(CATEGORY_RULE_COLUMN_NAME, cat.rule);
+    const kind = kinds_classify_({
+      type: t.type, isTransfer: t.transfer, billId: t.billId, notes: t.notes, payee: t.payee,
+      storedKind: t.kind, storedRule: '', // a Kind staged in the inbox counts as hand-set
+      offset: cat.offset,
+    }, payeeKinds);
+    set(KIND_COLUMN_NAME, kind.kind);
+    set(KIND_RULE_COLUMN_NAME, kind.rule);
+    if (kinds_billId_(t.billId)) set(BILL_ID_COLUMN_NAME, kinds_billId_(t.billId));
     row[idCol] = w.id;
     return row;
   });

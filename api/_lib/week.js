@@ -11,6 +11,11 @@
 //     date in Jakarta (UTC+7, no DST), never the server's local date.
 //   - A transaction counts in the week of its Date -- the day of the swipe
 //     for cards, not the statement month. Pending and uncleared rows count.
+//   - An Income row with a hand-picked spending category (a refund, a
+//     reimbursement) is Variable too, with rule "offset" (api/_lib/kinds.js):
+//     its line amount is NEGATIVE, so it takes money off the week's spent
+//     -- and off its category in Where it went. A week's spent, or a
+//     category's total, can therefore end below zero.
 //   - Proposed email-import duplicates (issue #51): while an imported row
 //     and a manual row are waiting for the user to Confirm/Decline the
 //     match, both are in the sheet. The imported (Pending) leg is left out
@@ -103,7 +108,9 @@ function variableLines(rows) {
       date: isoFromDay(day),
       payee: r.payee,
       sof: r.sof,
-      amount: Math.round(Number(r.amount) || 0),
+      // Offsets (Income rows that are Variable) count as negative spending.
+      amount: (r.type === 'Income' ? -1 : 1) * Math.round(Number(r.amount) || 0),
+      offset: r.type === 'Income',
       isPending: !!r.isPending,
       isCleared: !!r.isCleared,
       kindRule: r.kindRule || null,

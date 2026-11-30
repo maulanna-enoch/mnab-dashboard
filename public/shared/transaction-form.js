@@ -707,6 +707,8 @@
   // read-only, so every open sheet answers "does this count toward the
   // weekly allowance?". A row that's already a transfer leg (Transfer flag)
   // reads Transfer even though its type toggle says Expense or Income.
+  // Income with a spending category picked (a refund, a reimbursement)
+  // reads Variable: it takes its amount off the week's spending.
   function staticKind() {
     const mode = getToggle('txf-type-toggle', 'type');
     if (mode === 'Transfer') {
@@ -716,7 +718,13 @@
     if (txn && txn.transfer) {
       return { kind: 'Transfer', why: 'This row is one leg of a transfer (its Transfer flag is on), so it’s never spending.' };
     }
-    if (mode === 'Income') return { kind: 'Income', why: '' };
+    if (mode === 'Income') {
+      const cat = effectiveCategory();
+      if (cat.category && global.CategoryUI && global.CategoryUI.isOffset(cat.category, 'Income')) {
+        return { kind: 'Variable', offset: true, why: `Income with a spending category: it takes this amount off ${cat.category} and this week’s spending.` };
+      }
+      return { kind: 'Income', why: '' };
+    }
     return null;
   }
 
@@ -731,7 +739,9 @@
       setHtml(state.kindStaticEl, `<span class="txf-kind-pill txf-kind-pill-${fixedKind.kind.toLowerCase()}">${fixedKind.kind}</span>`);
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
-      setHtml(state.kindHintEl, `${fixedKind.why ? fixedKind.why + ' ' : ''}Not counted in the weekly allowance.`);
+      setHtml(state.kindHintEl, fixedKind.offset
+        ? escapeHtml(fixedKind.why)
+        : `${fixedKind.why ? fixedKind.why + ' ' : ''}Not counted in the weekly allowance.`);
       return;
     }
     const eff = effectiveKind();
@@ -836,10 +846,20 @@
     return getToggle('txf-type-toggle', 'type') === 'Income' ? 'Income' : 'Expense';
   }
 
+  // What the automatic rules may give this row: Income-group categories
+  // for income, the rest for expenses (same as resolveCategory() server-side).
   function fitsType(name) {
     const c = global.CategoryUI && global.CategoryUI.lookup(name);
     if (!c) return false;
     return (c.group === 'Income') === (categoryType() === 'Income');
+  }
+
+  // What a person may pick: income takes any category (a spending one makes
+  // it an offset), expenses any but Income's. Same as categoryFitsManual().
+  function fitsManual(name) {
+    const c = global.CategoryUI && global.CategoryUI.lookup(name);
+    if (!c) return false;
+    return categoryType() === 'Income' ? true : c.group !== 'Income';
   }
 
   function autoCategory() {
@@ -856,7 +876,7 @@
   }
 
   function effectiveCategory() {
-    if (state.catManual && state.catChoice && fitsType(state.catChoice)) return { category: state.catChoice, rule: 'manual' };
+    if (state.catManual && state.catChoice && fitsManual(state.catChoice)) return { category: state.catChoice, rule: 'manual' };
     return autoCategory();
   }
 
@@ -888,7 +908,10 @@
     // doesn't already default to.
     const p = payeeEntry();
     const payee = state.payeeEl.value.trim();
-    const offer = eff.rule === 'manual' && payee && !(p && p.category && p.category.toLowerCase() === eff.category.toLowerCase());
+    // Not for an offset: a payee's default is for its spending, and a
+    // refund's category shouldn't become one by accident.
+    const isOffsetPick = CUI.isOffset(eff.category, categoryType());
+    const offer = eff.rule === 'manual' && payee && !isOffsetPick && !(p && p.category && p.category.toLowerCase() === eff.category.toLowerCase());
     state.catRememberEl.style.display = offer ? '' : 'none';
     if (offer) {
       state.catRememberText.textContent = `Always use ${eff.category} for ${payee}`;
@@ -922,7 +945,7 @@
       state.catManual = true;
       state.catChoice = value;
     }
-    renderCategory();
+    renderKind(); // re-renders the category too; an income offset changes Kind
   }
 
   function onCategoryHintClick(e) {
@@ -930,14 +953,14 @@
     state.catManual = false;
     state.catChoice = '';
     state.catTouched = true;
-    renderCategory();
+    renderKind();
   }
 
   // Adds category / categoryManual to a save payload -- only when the
   // person picked or reset it. Transfers never carry one.
   function addCategoryToPayload(payload) {
     if (!state.catTouched || payload.type === 'Transfer') return;
-    const manual = !!(state.catManual && state.catChoice && fitsType(state.catChoice));
+    const manual = !!(state.catManual && state.catChoice && fitsManual(state.catChoice));
     payload.categoryManual = manual;
     if (manual) payload.category = state.catChoice;
   }
@@ -1770,7 +1793,7 @@
     // Category names and colours for the button; re-render once they land.
     if (global.CategoryUI) {
       global.CategoryUI.load().then(() => {
-        if (state.overlay.classList.contains('open')) renderCategory();
+        if (state.overlay.classList.contains('open')) renderKind(); // Kind too: an income offset depends on the category list
       }).catch(() => {});
     }
     // The preview depends on payee (override, bill match), amount (bill

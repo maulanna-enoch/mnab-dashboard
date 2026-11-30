@@ -130,6 +130,8 @@
   .txn-day { width: 40px; text-align: center; flex: none; }
   .txn-day div:first-child { font-size: 0.7rem; color: var(--muted); }
   .txn-day div:last-child { font-size: 1rem; font-weight: 600; }
+  .row-amt.neg { color: var(--accent); }
+  .tag-offset { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .tag-pending { border: 1px solid var(--up); color: var(--up); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .set-btn {
     flex: none; background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent);
@@ -189,7 +191,14 @@
   // ---- formatting -------------------------------------------------------
   const app = document.getElementById('app');
   const UNCAT = 'Uncategorised';
-  const rp = (n) => 'Rp ' + Math.round(n || 0).toLocaleString('id-ID');
+  // Negative = refunds and reimbursements outweighed spending (an Income
+  // row with a spending category takes its amount off; api/_lib/week.js).
+  const rp = (n) => {
+    const v = Math.round(n || 0);
+    return (v < 0 ? '−Rp ' : 'Rp ') + Math.abs(v).toLocaleString('id-ID');
+  };
+  // Bar length for a share: nothing for zero or below.
+  const barPct = (amt, max) => (amt > 0 ? Math.max(2, Math.round((amt / max) * 100)) : 0);
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
@@ -245,6 +254,13 @@
     const what = d.period === 'month' ? 'month' : 'week';
     const vs = short ? '' : (d.compare.partial ? ` vs same point last ${what}` : ` vs last ${what}`);
     if (!prev && !cur) return '';
+    // A refund (an Income row with a spending category) can push either
+    // side to zero or below, where a % change means nothing: show rupiah.
+    if (cur < 0 || prev < 0) {
+      const diff = cur - prev;
+      if (!diff) return `<span class="delta">Same${vs}</span>`;
+      return `<span class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '▲' : '▼'} ${rp(Math.abs(diff))}${vs}</span>`;
+    }
     if (!prev) return `<span class="delta up">New${vs ? ' this ' + what : ''}</span>`;
     const pct = Math.round(((cur - prev) / prev) * 100);
     if (pct === 0) return `<span class="delta">Same${vs}</span>`;
@@ -296,18 +312,22 @@
     const total = d.total || 0;
     const maxCat = cats.reduce((m, c) => Math.max(m, c.amount), 0) || 1;
     const used = d.allowance ? Math.round((total / d.allowance) * 100) : null;
-    const allowanceLine = d.allowance
-      ? `${used}% of the ${rp(d.allowance)} allowance${d.period === 'month' ? ' for the month' : ''}`
-      : `${txns(d.count)}`;
+    // Shares are of what was spent before refunds, so they stay 0-100%.
+    const gross = cats.reduce((s, c) => s + Math.max(0, c.amount), 0);
+    const allowanceLine = total < 0
+      ? `Refunds outweigh spending${d.inProgress ? ' so far' : ''}`
+      : d.allowance
+        ? `${used}% of the ${rp(d.allowance)} allowance${d.period === 'month' ? ' for the month' : ''}`
+        : `${txns(d.count)}`;
     const uncat = cats.find((c) => c.name === UNCAT);
 
     const stack = total
-      ? cats.map((c) => `<span style="flex:${c.amount} 1 0;background:${esc(fill(c.name))}" title="${esc(c.name)} ${esc(rp(c.amount))}"></span>`).join('')
+      ? cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${esc(fill(c.name))}" title="${esc(c.name)} ${esc(rp(c.amount))}"></span>`).join('')
       : '';
     const legend = cats.slice(0, 8).map((c) => `<span>${dot(c.name)}${esc(c.name)}</span>`).join('');
 
     const catRows = cats.map((c) => {
-      const pct = total ? Math.round((c.amount / total) * 100) : 0;
+      const pct = gross && c.amount > 0 ? Math.round((c.amount / gross) * 100) : null;
       const delta = c.name === UNCAT
         ? '<span>Needs a category</span>'
         : deltaHtml(c.amount, c.compareAmount, d, true);
@@ -315,9 +335,9 @@
         <a class="row" href="${esc(urlFor(Object.assign({}, state, { category: c.name })))}" data-cat="${esc(c.name)}">
           ${tile(c.name)}
           <div class="row-main">
-            <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num">${esc(rp(c.amount))}</span></div>
-            <div class="bar"><span style="width:${Math.max(2, Math.round((c.amount / maxCat) * 100))}%;background:${esc(fill(c.name))}"></span></div>
-            <div class="row-meta"><span>${txns(c.count)} · ${pct}%</span>${delta}</div>
+            <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num${c.amount < 0 ? ' neg' : ''}">${esc(rp(c.amount))}</span></div>
+            <div class="bar"><span style="width:${barPct(c.amount, maxCat)}%;background:${esc(fill(c.name))}"></span></div>
+            <div class="row-meta"><span>${txns(c.count)}${pct === null ? (c.amount < 0 ? ' · refunds' : '') : ' · ' + pct + '%'}</span>${delta}</div>
           </div>
           ${ICON.chev}
         </a>`;
@@ -329,8 +349,8 @@
       <div class="row static">
         <span class="rank num">${i + 1}</span>
         <div class="row-main">
-          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num">${esc(rp(p.amount))}</span></div>
-          <div class="bar"><span style="width:${Math.max(2, Math.round((p.amount / maxP) * 100))}%;background:${esc(fill(p.category))}"></span></div>
+          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
+          <div class="bar"><span style="width:${barPct(p.amount, maxP)}%;background:${esc(fill(p.category))}"></span></div>
           <div class="row-meta"><span class="lhs">${dot(p.category)}<span>${esc(p.category || UNCAT)} · ${txns(p.count)}</span></span></div>
         </div>
       </div>`).join('');
@@ -397,13 +417,14 @@
     const word = periodWord(d);
     const isUncat = x.name === UNCAT;
     const col = fill(x.name);
-    const share = d.total ? Math.round((x.amount / d.total) * 100) : 0;
+    const grossAll = (d.categories || []).reduce((s, c) => s + Math.max(0, c.amount), 0);
+    const share = grossAll && x.amount > 0 ? Math.round((x.amount / grossAll) * 100) : null;
     const hist = x.history || [];
     const maxH = hist.reduce((m, h) => Math.max(m, h.amount), 0) || 1;
     const avg = hist.length > 1 ? hist.slice(0, -1).reduce((s, h) => s + h.amount, 0) / (hist.length - 1) : 0;
     const bars = hist.map((h) => {
       const label = (d.period === 'month' ? fmt(h.start, { month: 'short', year: 'numeric' }) : 'Week of ' + fmt(h.start, { day: 'numeric', month: 'short' })) + ': ' + rp(h.amount);
-      return `<span class="${h.current ? 'cur' : ''}" style="height:${Math.max(2, Math.round((h.amount / maxH) * 84))}px;background:${esc(col)}" title="${esc(label)}"></span>`;
+      return `<span class="${h.current ? 'cur' : ''}" style="height:${h.amount > 0 ? Math.max(2, Math.round((h.amount / maxH) * 84)) : 2}px;background:${esc(col)}" title="${esc(label)}"></span>`;
     }).join('');
     const firstLabel = hist.length ? (d.period === 'month' ? fmt(hist[0].start, { month: 'short' }) : fmt(hist[0].start, { day: 'numeric', month: 'short' })) : '';
 
@@ -412,9 +433,9 @@
     const payRows = pays.map((p) => `
       <div class="row static">
         <div class="row-main">
-          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num">${esc(rp(p.amount))}</span></div>
-          <div class="bar"><span style="width:${Math.max(2, Math.round((p.amount / maxP) * 100))}%;background:${esc(col)}"></span></div>
-          <div class="row-meta"><span>${txns(p.count)} · ${x.amount ? Math.round((p.amount / x.amount) * 100) : 0}% of category</span></div>
+          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
+          <div class="bar"><span style="width:${barPct(p.amount, maxP)}%;background:${esc(col)}"></span></div>
+          <div class="row-meta"><span>${txns(p.count)}${x.amount > 0 && p.amount > 0 ? ' · ' + Math.round((p.amount / x.amount) * 100) + '% of category' : (p.amount < 0 ? ' · refund' : '')}</span></div>
         </div>
         ${isUncat && p.name !== '(no payee)' ? `<button class="set-btn" data-payee="${esc(p.name)}">Set category</button>` : ''}
       </div>`).join('');
@@ -422,13 +443,13 @@
     const SHOW = 8;
     const list = x.transactions || [];
     const txRows = list.slice(0, SHOW).map((t) => `
-      <button class="row" data-row="${t.rowNumber}" data-payee-name="${esc(t.payee || '')}" aria-label="Move ${esc(t.payee || 'transaction')} to another category">
+      <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="Move ${esc(t.payee || 'transaction')} to another category">
         <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
         <div class="row-main">
           <div class="row-name">${esc(t.payee || '(no payee)')}</div>
-          <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}</span></div>
+          <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}</span></div>
         </div>
-        <span class="row-amt num" style="font-weight:500">${esc(rp(t.amount))}</span>
+        <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
       </button>`).join('');
     const txLink = `/transactions/?category=${encodeURIComponent(isUncat ? '__uncat' : x.name)}`;
     const txMore = list.length > SHOW
@@ -441,7 +462,7 @@
       <div class="two-col">
         <section class="panel" aria-label="Summary">
           <div class="big-row" style="margin-top:0"><span class="big num" style="font-size:2rem">${esc(rp(x.amount))}</span>${deltaHtml(x.amount, x.compareAmount, d)}</div>
-          <div class="line2">${share}% of this ${word}'s Variable spending · ${txns(x.count)}</div>
+          <div class="line2">${share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s Variable spending`} · ${txns(x.count)}</div>
           <div class="hist-head"><span class="eyebrow" style="font-size:0.75rem">Last ${hist.length} ${word}s</span><span>avg ${esc(rp(avg))}</span></div>
           <div class="hist" role="img" aria-label="${esc(x.name)} spending over the last ${hist.length} ${word}s">
             ${avg ? `<div class="avg" style="bottom:${Math.round((avg / maxH) * 84)}px"></div>` : ''}
@@ -473,7 +494,7 @@
       const choice = await CategoryUI.pick({
         title: `Category for ${b.dataset.payeeName || 'this transaction'}`,
         current: d.detail.name === UNCAT ? '' : d.detail.name,
-        type: 'Expense',
+        type: b.dataset.offset ? 'Income' : 'Expense',
         allowAuto: true,
         autoLabel: 'Automatic (drop what you set)',
       });

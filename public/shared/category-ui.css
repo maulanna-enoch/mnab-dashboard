@@ -123,3 +123,14 @@
 .ctg-check { margin-left: auto; color: var(--accent, #22c55e); }
 .ctg-auto { color: var(--muted, #9ca3af); font-style: italic; }
 .ctg-empty { color: var(--muted, #9ca3af); font-size: 13px; padding: 16px 4px; }
+
+/* Income picker: note above the spending categories an income row can offset. */
+.ctg-offset-note {
+  margin: 12px 4px 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(74, 222, 128, 0.08);
+  color: var(--muted, #9ca3af);
+  font-size: 12px;
+  line-height: 1.4;
+}

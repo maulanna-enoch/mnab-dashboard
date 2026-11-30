@@ -3,7 +3,10 @@
 // Every transaction has one Kind:
 //   Transfer  money moving between your own accounts (Transfer flag TRUE),
 //             incl. both legs of a card statement payment
-//   Income    any other Income row
+//   Income    any other Income row -- unless it has a hand-picked
+//             spending category (a refund, a reimbursement): then it's
+//             Variable and takes its amount off that week's spending
+//             (rule "offset", see api/_lib/categories.js)
 //   Fixed     a bill or installment: linked to an installmentsbills row by
 //             its IB-n code, or a row InstallmentsBills.gs auto-inserted
 //   Variable  everything else -- day-to-day spending, card swipes included
@@ -13,6 +16,7 @@
 // Rules, first match wins:
 //   1. Transfer flag             -> Transfer   (rule "transfer")
 //   2. Income                    -> Income     (rule "income")
+//      with a spending category  -> Variable   (rule "offset")
 //   3. Kind set by hand          -> as set     (rule "manual")
 //   4. Has a Bill ID             -> Fixed      (rule "bill")
 //      or Notes start "Auto-insert"           (rule "auto-insert")
@@ -78,13 +82,17 @@ function normalizePayeeKey(name) {
   return String(name || '').trim().toLowerCase();
 }
 
-// fields: { type, isTransfer, billId, notes, payee, storedKind, storedRule }
+// fields: { type, isTransfer, billId, notes, payee, storedKind, storedRule,
+//           offset }
+// offset: the row's classifyCategory() result had offset: true (an Income
+//   row with a spending category). Callers that don't know the category
+//   leave it out and an Income row reads Income, as before.
 // payeeKinds: { lowercasedPayee: 'Fixed' | 'Variable' } (optional)
 // Returns { kind, rule }.
 function classifyKind(fields, payeeKinds) {
   const f = fields || {};
   if (f.isTransfer) return { kind: 'Transfer', rule: 'transfer' };
-  if (f.type === 'Income') return { kind: 'Income', rule: 'income' };
+  if (f.type === 'Income') return f.offset ? { kind: 'Variable', rule: 'offset' } : { kind: 'Income', rule: 'income' };
   if (isManualKind(f.storedKind, f.storedRule)) {
     return { kind: normalizeSpendingKind(f.storedKind), rule: 'manual' };
   }
