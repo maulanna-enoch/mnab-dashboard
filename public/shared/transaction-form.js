@@ -131,6 +131,21 @@
           </label>
         </div>
 
+        <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
+          <label class="txf-spread-toggle">
+            <input type="checkbox" id="txf-spread-cb" />
+            <span>Add to weekly budget</span>
+          </label>
+          <div class="txf-spread-row" id="txf-spread-row">
+            <span>Spread over</span>
+            <button type="button" class="txf-step-btn" data-spread-step="-1" aria-label="Fewer weeks">&minus;</button>
+            <span class="txf-spread-n" id="txf-spread-n" aria-live="polite">4</span>
+            <button type="button" class="txf-step-btn" data-spread-step="1" aria-label="More weeks">+</button>
+            <span id="txf-spread-unit">weeks</span>
+          </div>
+          <div class="txf-kind-hint" id="txf-spread-hint"></div>
+        </div>
+
         <label class="txf-field-label">Notes (optional)</label>
         <input id="txf-f-notes" class="txf-field" type="text" placeholder="e.g. Aolion Knight Joycon" />
 
@@ -728,9 +743,112 @@
     return null;
   }
 
+  // ── Spread income (Debt Exit: api/_lib/week.js) ─────────────────────────
+  // A plain Income row can be spread over N budget weeks, starting with the
+  // week of its date: floor(amount / N) a week, the last week taking the
+  // remainder. Shown only for plain Income -- not a transfer, not an offset
+  // (income with a spending category), which the server ignores anyway.
+  // On Edit, spreadWeeks is only sent when it differs from what the row had,
+  // so pages whose rows don't carry the field never clear it.
+  const SPREAD_MAX = 52;
+  const SPREAD_DEFAULT = 4;
+  let spreadWeekStartIndex = 3; // Wednesday until Settings says otherwise
+  let spreadSettingsRequested = false;
+  function loadSpreadWeekStart() {
+    if (spreadSettingsRequested) return;
+    spreadSettingsRequested = true;
+    fetch('/api/cashflow-summary?action=settings')
+      .then((r) => r.json())
+      .then((d) => {
+        const i = d && d.settings && d.settings.week_start_index;
+        if (Number.isInteger(i) && i >= 0 && i <= 6) {
+          spreadWeekStartIndex = i;
+          if (state.overlay.classList.contains('open')) renderSpread();
+        }
+      })
+      .catch(() => { spreadSettingsRequested = false; });
+  }
+
+  function isPlainIncome() {
+    const k = staticKind();
+    return !!(k && k.kind === 'Income');
+  }
+
+  const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function shortDate(d) { return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`; }
+
+  // { first, last, per, lastPart } for the current date / amount / N, or null.
+  function spreadPlan() {
+    const amount = Number(digitsOnly(state.amountInput.value)) || 0;
+    const n = state.spreadN;
+    const dateStr = state.dateInput.value;
+    if (!dateStr || !n) return null;
+    const d = new Date(dateStr + 'T00:00:00'); // local date parts only
+    if (Number.isNaN(d.getTime())) return null;
+    const back = (d.getDay() - spreadWeekStartIndex + 7) % 7;
+    const first = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+    const last = new Date(first.getFullYear(), first.getMonth(), first.getDate() + n * 7 - 1);
+    const per = Math.floor(amount / n);
+    return { first, last, per, lastPart: amount - per * (n - 1), amount };
+  }
+
+  function renderSpread() {
+    if (!state || !state.spreadGroup) return;
+    const show = isPlainIncome();
+    state.spreadGroup.style.display = show ? '' : 'none';
+    if (!show) return;
+    loadSpreadWeekStart();
+    state.spreadCb.checked = state.spreadOn;
+    state.spreadRow.style.display = state.spreadOn ? '' : 'none';
+    state.spreadNEl.textContent = String(state.spreadN);
+    state.spreadUnitEl.textContent = state.spreadN === 1 ? 'week' : 'weeks';
+    state.spreadRow.querySelector('[data-spread-step="-1"]').disabled = state.spreadN <= 1;
+    state.spreadRow.querySelector('[data-spread-step="1"]').disabled = state.spreadN >= SPREAD_MAX;
+    if (!state.spreadOn) {
+      setHtml(state.spreadHintEl, 'Off: this income doesn’t change Left this week.');
+      return;
+    }
+    const plan = spreadPlan();
+    if (!plan || !plan.amount) {
+      setHtml(state.spreadHintEl, 'Enter an amount and date to see the weekly split.');
+      return;
+    }
+    const rp = (n) => 'Rp ' + formatAmountDisplay(String(n));
+    const tail = plan.lastPart !== plan.per && state.spreadN > 1 ? ` (last week ${rp(plan.lastPart)})` : '';
+    const range = `${shortDate(plan.first)} – ${shortDate(plan.last)}`;
+    setHtml(state.spreadHintEl,
+      `<b>+${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}. Starts the week of its date and adds to Left this week.`);
+  }
+
+  function onSpreadToggle() {
+    state.spreadOn = state.spreadCb.checked;
+    renderKind(); // the Kind hint mentions the spread too
+  }
+
+  function onSpreadStep(e) {
+    const btn = e.target.closest('[data-spread-step]');
+    if (!btn) return;
+    const next = state.spreadN + Number(btn.dataset.spreadStep);
+    state.spreadN = Math.min(SPREAD_MAX, Math.max(1, next));
+    renderSpread();
+  }
+
+  // Adds spreadWeeks to a save payload. Add: only when on (plain Income).
+  // Edit: only when it changed -- a number, or null to clear (also when the
+  // row stopped being plain Income).
+  function addSpreadToPayload(payload, isEdit) {
+    const want = payload.type === 'Income' && isPlainIncome() && state.spreadOn ? state.spreadN : null;
+    if (!isEdit) {
+      if (want) payload.spreadWeeks = want;
+      return;
+    }
+    if (want !== state.spreadOriginal) payload.spreadWeeks = want;
+  }
+
   function renderKind() {
     if (!state || !state.kindGroup) return;
     renderCategory();
+    renderSpread();
     state.kindGroup.style.display = '';
     const fixedKind = staticKind();
     state.kindToggle.style.display = fixedKind ? 'none' : '';
@@ -741,7 +859,9 @@
       state.billSuggestEl.style.display = 'none';
       setHtml(state.kindHintEl, fixedKind.offset
         ? escapeHtml(fixedKind.why)
-        : `${fixedKind.why ? fixedKind.why + ' ' : ''}Not counted in the weekly allowance.`);
+        : (fixedKind.kind === 'Income' && state.spreadOn
+          ? 'Not spending. While spread (below), it adds to the weekly budget.'
+          : `${fixedKind.why ? fixedKind.why + ' ' : ''}Not counted in the weekly allowance.`));
       return;
     }
     const eff = effectiveKind();
@@ -1327,6 +1447,9 @@
     state.catChoice = state.catManual ? txn.category : '';
     state.catOriginal = isEditOpen ? { category: txn.category || null, rule: txn.categoryRule || '', payee: txn.payee || '' } : null;
     if (state.catRememberCb) state.catRememberCb.checked = false;
+    state.spreadOriginal = isEditOpen && Number.isInteger(txn.spreadWeeks) && txn.spreadWeeks > 0 ? txn.spreadWeeks : null;
+    state.spreadOn = !!state.spreadOriginal;
+    state.spreadN = state.spreadOriginal || SPREAD_DEFAULT;
     candidatesToken++;
     clearTimeout(candidatesTimer);
     if (isEditOpen) state.transferToEl.value = '';
@@ -1496,6 +1619,7 @@
 
     addKindToPayload(payload);
     addCategoryToPayload(payload);
+    addSpreadToPayload(payload, isEdit);
 
     if (!payload.payee || !payload.sof || !payload.amount || !payload.date || !payload.month) {
       state.formError.textContent = 'Payee, account, amount, date, and month are required.';
@@ -1697,6 +1821,15 @@
       billId: '',
       billIdOriginal: '',
       billDismissed: new Set(),
+      spreadGroup: rootEl.querySelector('#txf-spread-group'),
+      spreadCb: rootEl.querySelector('#txf-spread-cb'),
+      spreadRow: rootEl.querySelector('#txf-spread-row'),
+      spreadNEl: rootEl.querySelector('#txf-spread-n'),
+      spreadUnitEl: rootEl.querySelector('#txf-spread-unit'),
+      spreadHintEl: rootEl.querySelector('#txf-spread-hint'),
+      spreadOn: false,
+      spreadN: 4,
+      spreadOriginal: null,
     };
 
     if (options.showFab === false) {
@@ -1790,6 +1923,10 @@
     state.billSuggestEl.addEventListener('click', onBillSuggestClick);
     state.catBtn.addEventListener('click', onCategoryClick);
     state.catHintEl.addEventListener('click', onCategoryHintClick);
+    state.spreadCb.addEventListener('change', onSpreadToggle);
+    state.spreadRow.addEventListener('click', onSpreadStep);
+    state.dateInput.addEventListener('change', renderSpread);
+    state.dateInput.addEventListener('input', renderSpread);
     // Category names and colours for the button; re-render once they land.
     if (global.CategoryUI) {
       global.CategoryUI.load().then(() => {

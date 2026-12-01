@@ -20,6 +20,11 @@ const {
   classifyCategory,
   normalizeCategoryName,
 } = require('./categories');
+const { parseSpreadWeeks } = require('./week');
+
+// Spread income (api/_lib/week.js): an Income row's `Spread Weeks` = N
+// spreads its amount over N budget weeks. Self-provisioned on first save.
+const SPREAD_WEEKS_COLUMN = 'Spread Weeks';
 
 // BILL_YEAR_THRESHOLD (from ./bills): a far-future Ends (e.g. Dec 2099)
 // means "recurring, doesn't really end". Since WS2 a row's Kind column says
@@ -243,6 +248,7 @@ async function fetchTransactionRows() {
   // api/_lib/categories.js. Same fallback.
   const categoryIdx = headerMap[CATEGORY_COLUMN];
   const categoryRuleIdx = headerMap[CATEGORY_RULE_COLUMN];
+  const spreadWeeksIdx = headerMap[SPREAD_WEEKS_COLUMN];
 
   // Columns: Payee, Income/Expense, SOF, Date, Month, Cleared, Amount,
   // Expense, Income, Total, Notes. rowNumber (1-based sheet row, accounting
@@ -300,6 +306,7 @@ async function fetchTransactionRows() {
       billId: cell(billIdIdx) || null,
       storedCategory: cell(categoryIdx) || null,
       storedCategoryRule: cell(categoryRuleIdx) || null,
+      spreadWeeks: parseSpreadWeeks(spreadWeeksIdx !== undefined ? row[spreadWeeksIdx] : null),
     });
   });
 
@@ -474,6 +481,25 @@ async function writeTransactionKind(sheets, headerMap, rowNumber, { kind, rule, 
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId: process.env.SHEET_ID,
     requestBody: { valueInputOption: 'RAW', data },
+  });
+  return map;
+}
+
+// Writes one row's Spread Weeks (1..52, or null / 0 to clear). Re-reads the
+// header row first: an earlier write in the same request may have appended
+// columns (Kind, Category) the caller's header map doesn't know about, and
+// ensureTransactionsColumns() appends after the last header it knows.
+async function writeTransactionSpread(sheets, rowNumber, weeks) {
+  const spreadsheetId = process.env.SHEET_ID;
+  const n = parseSpreadWeeks(weeks);
+  const fresh = await getHeaderMap(sheets, spreadsheetId, 'transactions');
+  if (!n && fresh[SPREAD_WEEKS_COLUMN] === undefined) return fresh; // nothing to clear
+  const map = await ensureTransactionsColumns(sheets, fresh, [SPREAD_WEEKS_COLUMN]);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `transactions!${columnLetter(map[SPREAD_WEEKS_COLUMN])}${rowNumber}`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[n || '']] },
   });
   return map;
 }
@@ -749,6 +775,8 @@ module.exports = {
   setPayeeCategory,
   ensureTransactionsColumns,
   writeTransactionKind,
+  writeTransactionSpread,
+  SPREAD_WEEKS_COLUMN,
   buildTransactionRow,
   fetchPayeeRows,
   findPayeeRow,

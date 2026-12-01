@@ -69,7 +69,14 @@
     const counted = d.rule === 'offset' ? 'gives back to' : (d.counts ? 'counts toward' : 'not counted in');
     const title = `${d.kind}${d.why ? ' · ' + d.why : ''} · ${counted} the weekly allowance`;
     const mark = d.manual ? '<span class="knd-manual" aria-hidden="true">✎</span>' : '';
-    return `<span class="knd-badge knd-${d.kind.toLowerCase()}" title="${escapeHtml(title)}">${d.kind}${mark}</span>`;
+    const html = `<span class="knd-badge knd-${d.kind.toLowerCase()}" title="${escapeHtml(title)}">${d.kind}${mark}</span>`;
+    // Spread income (api/_lib/week.js): plain Income spread over N weeks.
+    const n = txn && txn.spreadWeeks;
+    if (d.kind === 'Income' && Number.isInteger(n) && n > 0) {
+      const t = `Spread over ${n} week${n === 1 ? '' : 's'} of the weekly budget`;
+      return `${html} <span class="knd-spread" title="${escapeHtml(t)}">${n}-wk spread</span>`;
+    }
+    return html;
   }
 
   // kinds: array of picked Kinds. Nothing picked = every row.

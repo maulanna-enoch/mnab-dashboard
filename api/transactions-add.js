@@ -8,7 +8,9 @@ const {
   writeTransactionKind,
   fetchCategoryContext,
   writeTransactionCategory,
+  writeTransactionSpread,
 } = require('./_lib/sheets');
+const { parseSpreadWeeks } = require('./_lib/week');
 const { kindForSave, payeeKindMap, normalizeBillId } = require('./_lib/kinds');
 const { categoryForSave, categoryCells } = require('./_lib/categories');
 
@@ -19,7 +21,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual } = req.body || {};
+    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks } = req.body || {};
 
     if (!payee || !type || !sof || !date || !month || !cleared || amount === undefined || amount === null) {
       res.status(400).json({ error: 'Missing required field: payee, type, sof, date, month, cleared, amount are all required' });
@@ -108,6 +110,20 @@ module.exports = async (req, res) => {
       }
     }
 
+    // Spread income (api/_lib/week.js): only on an Income row, and only
+    // when asked. Readers ignore it on anything that isn't plain Income
+    // (a transfer, an offset), so it's safe even if Kind changes later.
+    // Best-effort, like Kind and Category above.
+    let spreadResult = null;
+    if (rowNumber && row[1] === 'Income' && parseSpreadWeeks(spreadWeeks)) {
+      try {
+        await writeTransactionSpread(sheets, rowNumber, spreadWeeks);
+        spreadResult = parseSpreadWeeks(spreadWeeks);
+      } catch (spreadErr) {
+        console.error('Spread Weeks write failed (non-fatal):', spreadErr);
+      }
+    }
+
     // Payee registry upsert (see issue #52). Always ensures a `Payees` row
     // exists for this payee; also (over)writes its coordinates, but ONLY
     // when the form actually captured a position AND the user left the
@@ -134,6 +150,7 @@ module.exports = async (req, res) => {
       kindRule: kindResult && kindResult.rule,
       category: categoryResult && categoryResult.category,
       categoryRule: categoryResult && categoryResult.rule,
+      spreadWeeks: spreadResult,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {

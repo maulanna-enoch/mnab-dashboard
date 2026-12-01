@@ -115,6 +115,7 @@ function composeMorning({ bills, week, steals = [], warnPct }) {
     const carry = week.carryIn || 0;
     if (carry > 0) lines.push(`${formatRupiah(week.allowance)} + ${formatRupiah(carry)} carried over`);
     else if (carry < 0) lines.push(`${formatRupiah(week.allowance)} − ${formatRupiah(carry)} overspent last week`);
+    if (week.boost > 0) lines.push(`+ ${formatRupiah(week.boost)} spread income this week`);
     if (left >= 0) lines.push(`${formatRupiah(perDay)}/day for ${week.daysLeft} day(s), to ${shortIso(week.end)}`);
   } else if (left >= 0) {
     lines.push(`${formatRupiah(left)} left for ${week.daysLeft} day(s), to ${shortIso(week.end)}`);

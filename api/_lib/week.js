@@ -32,6 +32,14 @@
 //     warning says so.
 //   - The current allowance is applied to every week (the Settings tab
 //     keeps no history of past allowances).
+//   - Spread income ("boosts"): a plain Income row (Kind Income -- not a
+//     transfer, not an offset) with `Spread Weeks` = N adds its amount to
+//     the allowance of N budget weeks, starting with the week of its Date:
+//     floor(amount / N) a week, the last week taking the remainder so the
+//     total is exact. A week's available = allowance + boost + carry-in
+//     (never below 0). Unspent boost is NOT cut by rollover_cap_rp: the cap
+//     applies to the allowance part only (carry-out <= cap + that week's
+//     boost).
 //
 // Dates are handled as whole day numbers (days since 1970-01-01) built from
 // date parts -- never toISOString() on a local Date, which shifts WIB dates
@@ -126,6 +134,71 @@ function variableLines(rows) {
   return { lines, excluded, undatedCount };
 }
 
+// Spread Weeks: whole number 1..52, else null (blank / 0 / junk = not spread).
+const MAX_SPREAD_WEEKS = 52;
+function parseSpreadWeeks(v) {
+  if (v === undefined || v === null || v === '' || v === false) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 1 || Math.floor(n) !== n || n > MAX_SPREAD_WEEKS) return null;
+  return n;
+}
+
+// Rows -> spread-income boosts. Each: { rowNumber, payee, sof, date, amount,
+// weeks, firstWeek (day number of its first week's start), parts[] }.
+// Only plain Income (kind Income) counts: a transfer or an offset can't be
+// spread. Undated rows are skipped.
+function spreadBoosts(rows, weekStartIndex) {
+  const out = [];
+  (rows || []).forEach((r) => {
+    if (r.type !== 'Income' || r.kind !== 'Income' || r.isTransfer) return;
+    const weeks = parseSpreadWeeks(r.spreadWeeks);
+    if (!weeks) return;
+    if (isProposedImportDuplicate(r)) return;
+    const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
+    if (day === null) return;
+    const amount = Math.round(Number(r.amount) || 0);
+    if (amount <= 0) return;
+    const per = Math.floor(amount / weeks);
+    const parts = [];
+    for (let i = 0; i < weeks; i += 1) parts.push(i === weeks - 1 ? amount - per * (weeks - 1) : per);
+    out.push({
+      rowNumber: r.rowNumber,
+      payee: r.payee,
+      sof: r.sof,
+      date: isoFromDay(day),
+      amount,
+      weeks,
+      firstWeek: weekStartFor(day, weekStartIndex),
+      parts,
+    });
+  });
+  return out;
+}
+
+// Boost total for the week starting `ws`, plus which boosts fed it.
+function boostForWeek(boosts, ws) {
+  let total = 0;
+  const from = [];
+  boosts.forEach((b) => {
+    const i = (ws - b.firstWeek) / 7;
+    if (i < 0 || i >= b.weeks || Math.floor(i) !== i) return;
+    total += b.parts[i];
+    from.push({
+      rowNumber: b.rowNumber,
+      payee: b.payee,
+      sof: b.sof,
+      date: b.date,
+      amount: b.amount,
+      weeks: b.weeks,
+      weekNumber: i + 1,
+      thisWeek: b.parts[i],
+      remaining: b.parts.slice(i + 1).reduce((a, n) => a + n, 0),
+      lastWeekEnds: isoFromDay(b.firstWeek + b.weeks * 7 - 1),
+    });
+  });
+  return { total, from };
+}
+
 function stripDay(line) {
   const { day, ...rest } = line;
   return rest;
@@ -169,6 +242,7 @@ function computeWeek(rows, settings, options = {}) {
   if (allowance === null) warnings.push('weekly_allowance_rp is not set -- showing spending only.');
 
   const { lines, excluded, undatedCount } = variableLines(rows);
+  const boosts = spreadBoosts(rows, weekStartIndex);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted in any week.`);
 
   // Spend per week start, over every week the chain or window touches.
@@ -188,21 +262,25 @@ function computeWeek(rows, settings, options = {}) {
   for (let ws = firstWeek; ws <= currentStart; ws += 7) {
     const spent = spentByWeek.get(ws) || 0;
     const beforeStart = ws < chainStart;
+    const wb = boostForWeek(boosts, ws);
     const week = {
       start: isoFromDay(ws),
       end: isoFromDay(ws + 6),
       spent,
       transactionCount: (linesByWeek.get(ws) || []).length,
       beforeBudgetStart: beforeStart,
+      boost: wb.total,
     };
+    if (ws === currentStart) week.boosts = wb.from;
     if (allowance !== null && !beforeStart) {
       const carryIn = rolloverEnabled ? carry : 0;
-      const available = Math.max(0, allowance + carryIn);
+      const available = Math.max(0, allowance + wb.total + carryIn);
       const left = available - spent;
       let carryOut = 0;
       if (rolloverEnabled) {
         carryOut = left;
-        if (carryOut > 0 && rolloverCap !== null) carryOut = Math.min(carryOut, rolloverCap);
+        // The cap limits carried allowance only; unspent boost carries in full.
+        if (carryOut > 0 && rolloverCap !== null) carryOut = Math.min(carryOut, rolloverCap + wb.total);
       }
       Object.assign(week, { allowance, carryIn, available, left, carryOut, kept: spent <= available });
       carry = carryOut;
@@ -259,6 +337,10 @@ function computeWeek(rows, settings, options = {}) {
 module.exports = {
   computeWeek,
   variableLines,
+  spreadBoosts,
+  boostForWeek,
+  parseSpreadWeeks,
+  MAX_SPREAD_WEEKS,
   weekStartFor,
   weekdayOfDay,
   jakartaToday,

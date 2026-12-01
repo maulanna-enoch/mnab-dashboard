@@ -57,3 +57,10 @@
 
 /* Kind column in the wide tables. */
 .knd-cell { white-space: nowrap; }
+
+/* Spread income: "4-wk spread" next to an Income row's Kind badge. */
+.knd-spread {
+  display: inline-block; font-size: 10.5px; line-height: 1.5; padding: 0 6px;
+  border-radius: 999px; border: 1px dashed rgba(34,197,94,0.6);
+  color: var(--accent, #22c55e); white-space: nowrap; vertical-align: middle;
+}
