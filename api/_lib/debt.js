@@ -11,7 +11,10 @@
 // "Owed to future (reserves)" on the Steals Summary tab. A credit card cash
 // advance or paylater is left out (paying that bill next month isn't a
 // payback, so it would never come off the total). RESERVE_TYPES must stay in
-// step with STEALS_CONFIG.reserveTypes in Steals.gs.
+// step with STEALS_CONFIG.reserveTypes in Steals.gs. LEGACY_RESERVE_TYPES maps
+// type names Steals.gs no longer offers onto the current one, so rows logged
+// before a rename still count (Penarikan Reksadana and Tabungan / Dana
+// Darurat were merged into Penarikan RD/Tbgn on 29 Nov 2026).
 //
 // Rows dated before hole_start_date (Settings) are ignored when it's set,
 // and rows dated after today are ignored (not happened yet).
@@ -67,7 +70,11 @@
 
 const { addMonths, isOpenEndDate, monthOf } = require('./bills');
 
-const RESERVE_TYPES = ['Penarikan Reksadana', 'Pinjaman', 'Tabungan / Dana Darurat'];
+const RESERVE_TYPES = ['Penarikan RD/Tbgn'];
+const LEGACY_RESERVE_TYPES = {
+  'Penarikan Reksadana': 'Penarikan RD/Tbgn',
+  'Tabungan / Dana Darurat': 'Penarikan RD/Tbgn',
+};
 const DEFAULT_HORIZON_MONTHS = 60;
 const DEFAULT_PACE_WEEKS = 4;
 const WEEKS_PER_MONTH = 52 / 12;
@@ -80,10 +87,16 @@ const pad2 = (n) => String(n).padStart(2, '0');
 function norm(s) {
   return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
-const RESERVE_SET = new Set(RESERVE_TYPES.map(norm));
+const RESERVE_BY_NORM = new Map(RESERVE_TYPES.map((t) => [norm(t), t]));
+Object.keys(LEGACY_RESERVE_TYPES).forEach((old) => RESERVE_BY_NORM.set(norm(old), LEGACY_RESERVE_TYPES[old]));
+
+// The current reserve type a Steals Type counts under, or null.
+function reserveTypeOf(type) {
+  return RESERVE_BY_NORM.get(norm(type)) || null;
+}
 
 function isReserveType(type) {
-  return RESERVE_SET.has(norm(type));
+  return reserveTypeOf(type) !== null;
 }
 
 // rows: from fetchStealsRows() -- { rowNumber, date ('YYYY-MM-DD' | null),
@@ -107,7 +120,7 @@ function actualHole(rows, options = {}) {
     if (!isReserveType(r.type)) { skipped.notReserve += 1; return; }
     const dir = norm(r.direction);
     if (dir !== 'steal' && dir !== 'payback') { skipped.unknownDirection += 1; return; }
-    const key = RESERVE_TYPES.find((t) => norm(t) === norm(r.type));
+    const key = reserveTypeOf(r.type);
     if (!byType[key]) byType[key] = { type: key, steals: 0, paybacks: 0, owed: 0 };
     if (dir === 'steal') { steals += amount; byType[key].steals += amount; }
     else { paybacks += amount; byType[key].paybacks += amount; }
