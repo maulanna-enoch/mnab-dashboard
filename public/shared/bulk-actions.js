@@ -134,8 +134,43 @@
 
   function toggle(rowNumber) {
     if (selected.has(rowNumber)) selected.delete(rowNumber);
-    else selected.add(rowNumber);
+    else { selected.add(rowNumber); lastSelected = rowNumber; }
     update();
+  }
+
+  // -- Keeping rows out from under the bar --
+  // The bar is fixed above the bottom nav and is taller than the room each
+  // page leaves under its list (that padding was sized for the + button),
+  // so selecting a row near the bottom put the bar on top of it: the next
+  // tap meant to deselect it landed on the bar instead. While the bar
+  // shows, `body.blk-bar-open` pads the page by the bar's measured height
+  // (--blk-bar-space, see bulk-actions.css) so the last row can always
+  // scroll clear of it, and a row just selected underneath the bar is
+  // scrolled up into view.
+  let lastSelected = null;
+  function syncBarSpace(active) {
+    const body = document.body;
+    if (!body) return;
+    body.classList.toggle('blk-bar-open', active);
+    if (!active) { lastSelected = null; return; }
+    const inner = state.bar.querySelector('.blk-bar-inner');
+    const h = inner ? inner.offsetHeight : 0;
+    if (h) document.documentElement.style.setProperty('--blk-bar-space', h + 'px');
+    const rn = lastSelected;
+    lastSelected = null;
+    if (rn === null || !inner) return;
+    // The host re-renders after toggle(), so look the row up next frame.
+    requestAnimationFrame(() => {
+      const barTop = inner.getBoundingClientRect().top;
+      const rows = document.querySelectorAll(`[data-row="${rn}"]`);
+      for (const el of rows) {
+        const row = el.closest('.swx-wrap, tr, .txn-row') || el;
+        if (!row.offsetParent || row.closest('.blk-bar')) continue;
+        const r = row.getBoundingClientRect();
+        if (r.bottom > barTop - 8 && r.top < barTop + h) window.scrollBy({ top: r.bottom - barTop + 12, behavior: 'smooth' });
+        break;
+      }
+    });
   }
 
   // Adds/removes every rowNumber in `rowNumbers` (the CURRENTLY VISIBLE set
@@ -363,6 +398,7 @@
     const n = count();
     const active = n > 0;
     state.bar.classList.toggle('blk-active', active);
+    syncBarSpace(active);
     if (typeof state.options.onSelectionChange === 'function' && state.lastActive !== active) {
       state.lastActive = active;
       state.options.onSelectionChange(active);

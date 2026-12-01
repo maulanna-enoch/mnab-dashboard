@@ -509,7 +509,7 @@ async function actionTransfer(body, res) {
 // so anything the user changed before converting is saved too.
 async function actionConvertToTransfer(body, res) {
   const {
-    rowNumber: rowNumberRaw, sof, type: typeRaw, otherAccount: otherName, payee, amount,
+    rowNumber: rowNumberRaw, sof, type: typeRaw, otherAccount: otherName, amount,
     date: dateStr, month: monthStr, otherMonth: otherMonthStr, cleared, notes,
     linkRowNumber: linkRaw,
   } = body || {};
@@ -532,10 +532,8 @@ async function actionConvertToTransfer(body, res) {
     res.status(400).json({ error: 'From and To must be different accounts.' });
     return;
   }
-  if (!payee || !String(payee).trim()) {
-    res.status(400).json({ error: 'Payee is required.' });
-    return;
-  }
+  // `payee` is ignored: both legs are renamed "Transfer/Payment to/from X"
+  // (see convertRowToTransfer).
   const numAmount = Number(amount);
   if (!Number.isFinite(numAmount) || numAmount <= 0) {
     res.status(400).json({ error: 'Amount must be a positive number.' });
@@ -596,7 +594,6 @@ async function actionConvertToTransfer(body, res) {
       account: acct.name,
       type,
       otherAccount: other.name,
-      payee: String(payee).trim(),
       amount: numAmount,
       date,
       month,

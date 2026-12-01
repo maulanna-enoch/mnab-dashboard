@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <link rel="stylesheet" href="/shared/category-ui.css" />
+<link rel="stylesheet" href="/shared/transaction-form.css" />
 <style>
   :root {
     color-scheme: light dark;
@@ -138,6 +139,18 @@
     font-size: 0.78rem; padding: 6px 12px; cursor: pointer; min-height: 32px;
   }
   .toast { font-size: 0.8rem; color: var(--muted); text-align: center; min-height: 1em; }
+  /* A detail-page transaction: the row itself picks a category; the pencil
+     beside it opens the full editor (shared/transaction-form.js). */
+  .txrow { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+  .txrow:last-child { border-bottom: none; }
+  .txrow .row { border-bottom: none; flex: 1; min-width: 0; }
+  .edit-btn {
+    flex: none; width: 40px; height: 40px; margin: 0 -8px 0 4px; display: flex; align-items: center; justify-content: center;
+    background: none; border: none; border-radius: 10px; color: var(--muted); cursor: pointer;
+  }
+  .edit-btn:hover, .edit-btn:focus-visible { color: var(--text); background: var(--line); }
+  .edit-btn:disabled { opacity: 0.4; cursor: default; }
+  .edit-btn svg { width: 18px; height: 18px; }
 
   .two-col { display: flex; flex-direction: column; gap: 12px; }
   @media (min-width: 900px) {
@@ -149,10 +162,12 @@
 <div class="wrap" id="app">
   <div class="loading">Loading…</div>
 </div>
+<div id="txf-root"></div>
 <div id="bnv-root"></div>
 
 <script src="/shared/modal-a11y.js"></script>
 <script src="/shared/category-ui.js"></script>
+<script src="/shared/transaction-form.js"></script>
 <script src="/shared/bottom-nav.js"></script>
 <script src="/shared/keyboard-nav.js"></script>
 <script>
@@ -271,6 +286,7 @@
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
     next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
     chev: '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   };
 
   // ---- data -------------------------------------------------------------
@@ -443,14 +459,17 @@
     const SHOW = 8;
     const list = x.transactions || [];
     const txRows = list.slice(0, SHOW).map((t) => `
-      <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="Move ${esc(t.payee || 'transaction')} to another category">
-        <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
-        <div class="row-main">
-          <div class="row-name">${esc(t.payee || '(no payee)')}</div>
-          <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}</span></div>
-        </div>
-        <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
-      </button>`).join('');
+      <div class="txrow">
+        <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="Move ${esc(t.payee || 'transaction')} to another category">
+          <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
+          <div class="row-main">
+            <div class="row-name">${esc(t.payee || '(no payee)')}</div>
+            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}</span></div>
+          </div>
+          <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
+        </button>
+        <button class="edit-btn" data-edit-row="${t.rowNumber}" aria-label="Edit ${esc(t.payee || 'transaction')}" title="Edit transaction">${ICON.edit}</button>
+      </div>`).join('');
     const txLink = `/transactions/?category=${encodeURIComponent(isUncat ? '__uncat' : x.name)}`;
     const txMore = list.length > SHOW
       ? `<div class="more">Showing ${SHOW} of ${list.length} · <a href="${esc(txLink)}">Open all in Transactions</a></div>`
@@ -478,8 +497,8 @@
         </div>
       </div>
       <p class="note">${isUncat
-        ? 'Give a payee a category and all its rows follow, past and future (unless you set one by hand). Tap a transaction to set just that one.'
-        : 'Tap a transaction to move it to another category. A category set on a payee applies to all of that payee\'s rows.'}</p>`;
+        ? 'Give a payee a category and all its rows follow, past and future (unless you set one by hand). Tap a transaction to set just that one, or the pencil to edit the whole transaction.'
+        : 'Tap a transaction to move it to another category, or the pencil to edit the whole transaction. A category set on a payee applies to all of that payee\'s rows.'}</p>`;
     bindCommon();
     bindDetail(d);
   }
@@ -504,6 +523,25 @@
         await CategoryUI.applyBulk([Number(b.dataset.row)], choice);
         load();
       } catch (err) { toast(`Couldn't save: ${err.message}`); }
+    }));
+    // The full editor needs the whole row (type, month, notes, cleared...),
+    // which the where summary doesn't carry: fetch it from the same list
+    // the Transactions page uses, then open the shared form.
+    app.querySelectorAll('[data-edit-row]').forEach((b) => b.addEventListener('click', async () => {
+      const rowNumber = Number(b.dataset.editRow);
+      b.disabled = true;
+      try {
+        const res = await fetch('/api/transactions-list', { cache: 'no-store' });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+        const txn = (data.transactions || []).find((t) => t.rowNumber === rowNumber);
+        if (!txn) throw new Error('that transaction has moved, refresh and try again');
+        TransactionForm.open(txn);
+      } catch (err) {
+        toast(`Couldn't open: ${err.message}`);
+      } finally {
+        b.disabled = false;
+      }
     }));
     app.querySelectorAll('[data-payee]').forEach((b) => b.addEventListener('click', async () => {
       const name = b.dataset.payee;
@@ -537,12 +575,22 @@
   }
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.closest('input, textarea, select, .ctg-overlay')) return;
+    if (e.target.closest('input, textarea, select, .ctg-overlay, .txf-overlay')) return;
+    if (document.querySelector('.txf-overlay.open')) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go({ offset: state.offset - 1 }, true); }
     if (e.key === 'ArrowRight' && state.offset < 0) { e.preventDefault(); go({ offset: state.offset + 1 }, true); }
   });
 
   // Not one of BottomNav's four tabs: it's reached from Home's card.
+  // Edit only (no + button here): opened from a transaction row's pencil.
+  TransactionForm.mount(document.getElementById('txf-root'), {
+    supportEditDelete: true,
+    showFab: false,
+    onSaved: () => load(),
+    onDeleted: () => load(),
+    onMatchResolved: () => load(),
+  });
+
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
   KeyboardNav.mount();
   load();

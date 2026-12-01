@@ -101,6 +101,14 @@
   box-sizing: border-box;
 }
 .blk-bar.blk-active { display: flex; justify-content: center; }
+/* While the bar shows, leave room under the page for it (it is taller than
+   the + button space each page's own padding allows), so the last row can
+   scroll clear of the bar and still be tapped. --blk-bar-space is the bar's
+   measured height, set by bulk-actions.js. More specific than the pages'
+   own `body { padding: ... }`, so it wins without !important. */
+body.blk-bar-open {
+  padding-bottom: calc(var(--bnv-height, 64px) + 12px + var(--blk-bar-space, 160px) + 24px + env(safe-area-inset-bottom));
+}
 .blk-bar-inner {
   width: 100%;
   max-width: var(--page-max-width, 420px);
