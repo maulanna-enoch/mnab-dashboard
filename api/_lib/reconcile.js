@@ -11,6 +11,7 @@
 
 const { getSheetsClient, getWriteSheetsClient, getSheetGridId, serialToDate, dateToSerial, monthKey } = require('./sheets');
 const { statementFor } = require('./statements');
+const { parseSpreadWeeks } = require('./week');
 
 const RECONCILE_SHEETS = {
   transactions: 'transactions',
@@ -279,6 +280,9 @@ async function fetchTransactionsForReconcile(sheets) {
       // category (its list filters to Uncategorised).
       storedCategory: cellText(row, map['Category']),
       storedCategoryRule: cellText(row, map['Category Rule']),
+      // Spread income (api/_lib/week.js), so an edit from Account detail
+      // shows -- and keeps -- the row's Spread Weeks.
+      spreadWeeks: parseSpreadWeeks(map['Spread Weeks'] !== undefined ? row[map['Spread Weeks']] : null),
     };
   });
 

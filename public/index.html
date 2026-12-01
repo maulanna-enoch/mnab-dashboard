@@ -160,6 +160,20 @@
   .hm-bar.kept { background: var(--accent); }
   .hm-bar.over { background: var(--negative); }
   .hm-bar.current { opacity: 0.55; }
+  /* Spread income: the part of a week's spending its boost paid for, striped
+     at the top of the bar (--boost-h = that share of the bar). */
+  .hm-bar.boosted {
+    background-image: repeating-linear-gradient(135deg, rgba(255,255,255,0.32) 0 3px, transparent 3px 6px);
+    background-size: 100% var(--boost-h, 0%);
+    background-repeat: no-repeat;
+    background-position: top;
+  }
+  .hm-boost { margin-top: 8px; font-size: 0.85rem; }
+  .hm-boost summary { cursor: pointer; color: var(--text); list-style-position: inside; }
+  .hm-boost summary strong { color: var(--accent); font-weight: 600; }
+  .hm-boost .hm-txns li .hm-txn-amt { color: var(--accent); }
+  .hm-boost .hm-boost-src { min-width: 0; }
+  .hm-boost .hm-boost-detail { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 1px; }
   .hm-strip-axis { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-top: 4px; }
 
   .hm-debt-row { display: flex; justify-content: space-between; gap: 12px; text-align: left; padding: 8px 0; border-top: 1px solid #2a2e37; font-size: 0.9rem; }
@@ -215,6 +229,11 @@
     <div class="hero-total" id="hm-left">Loading…</div>
     <div class="hm-hint" id="hm-perday"></div>
     <div class="hm-week-range" id="hm-week-meta"></div>
+    <!-- Spread income (week.boosts): Income rows spread over several weeks. -->
+    <details class="hm-boost" id="hm-boost" hidden>
+      <summary id="hm-boost-summary"></summary>
+      <ul class="hm-txns" id="hm-boost-list"></ul>
+    </details>
     <details id="hm-week-details" hidden>
       <summary id="hm-week-summary">This week's spending</summary>
       <ul class="hm-txns" id="hm-week-txns"></ul>
@@ -332,6 +351,8 @@
         metaEl.textContent = `${range} · spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${carry}`;
       }
 
+      renderBoost(w);
+
       const txns = w.transactions || [];
       const det = document.getElementById('hm-week-details');
       det.hidden = txns.length === 0;
@@ -345,6 +366,23 @@
       // Colours come from the Categories tab; draw once they're in (the
       // card still draws with fallback colours if that request fails).
       CategoryUI.load().catch(() => null).then(() => renderWhere(data.where));
+    }
+
+    // Spread income feeding this week: "+Rp 500.000 spread income (week 1 of
+    // 4)", opening to one line per income row.
+    function renderBoost(w) {
+      const el = document.getElementById('hm-boost');
+      const boosts = (w && w.boosts) || [];
+      if (!w || !(w.boost > 0) || !boosts.length) { el.hidden = true; return; }
+      el.hidden = false;
+      const which = boosts.length === 1 ? ` (week ${boosts[0].weekNumber} of ${boosts[0].weeks})` : ` from ${boosts.length} incomes`;
+      document.getElementById('hm-boost-summary').innerHTML =
+        `<strong>+${escapeHtml(formatIDR(w.boost))}</strong> spread income${escapeHtml(which)}`;
+      document.getElementById('hm-boost-list').innerHTML = boosts.map((b) => {
+        const left = b.remaining > 0 ? `${formatIDR(b.remaining)} still to come, to ${shortDay(b.lastWeekEnds)}` : 'last week of it';
+        return `<li><span class="hm-boost-src">${escapeHtml(b.payee || '(no payee)')}<span class="hm-boost-detail">${escapeHtml(formatIDR(b.amount))} ÷ ${b.weeks} · ${escapeHtml(left)}</span></span>
+        <span class="hm-txn-amt">+${escapeHtml(formatIDR(b.thisWeek))}</span></li>`;
+      }).join('');
     }
 
     // Last completed weeks (oldest first) plus the current one, as bars of
@@ -365,16 +403,24 @@
         const ratio = w.available > 0 ? w.spent / w.available : (w.spent > 0 ? STRIP_CAP : 0);
         const h = Math.max(3, Math.min(STRIP_CAP, ratio) / STRIP_CAP * 100);
         const cls = w.current ? (w.left >= 0 ? 'kept current' : 'over current') : (w.kept ? 'kept' : 'over');
-        const title = `${shortDay(w.start)}: spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${w.current ? ' (so far)' : ''}`;
-        return `<div class="hm-bar ${cls}" style="height:${h.toFixed(1)}%" title="${escapeHtml(title)}"></div>`;
+        const boost = w.boost > 0 ? w.boost : 0;
+        const boostNote = boost ? `, incl. ${formatIDR(boost)} spread income` : '';
+        const title = `${shortDay(w.start)}: spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${boostNote}${w.current ? ' (so far)' : ''}`;
+        // Striped top = the share of this week's spending the boost covered.
+        const boostShare = boost && w.spent > 0 ? Math.min(w.spent, boost) / w.spent * 100 : 0;
+        const boostCls = boostShare > 0 ? ' boosted' : '';
+        const boostVar = boostShare > 0 ? `;--boost-h:${boostShare.toFixed(1)}%` : '';
+        return `<div class="hm-bar ${cls}${boostCls}" style="height:${h.toFixed(1)}%${boostVar}" title="${escapeHtml(title)}"></div>`;
       }).join('');
+      const anyBoost = all.some((w) => w.boost > 0 && w.spent > 0);
       const keptCount = weeks.filter((w) => w.kept).length;
       strip.setAttribute('aria-label', `${keptCount} of the last ${weeks.length} weeks kept to budget`);
       document.getElementById('hm-strip-from').textContent = shortDay(weeks[0].start);
       const streakEl = document.getElementById('hm-streak');
       streakEl.textContent = data.streak > 0 ? `${data.streak}-week streak` : 'No streak yet';
       streakEl.classList.toggle('zero', !(data.streak > 0));
-      document.getElementById('hm-strip-meta').textContent = `${keptCount} of the last ${weeks.length} week${weeks.length === 1 ? '' : 's'} on budget`;
+      document.getElementById('hm-strip-meta').textContent = `${keptCount} of the last ${weeks.length} week${weeks.length === 1 ? '' : 's'} on budget` +
+        (anyBoost ? ' · striped = paid by spread income' : '');
     }
 
 

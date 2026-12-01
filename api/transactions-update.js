@@ -12,7 +12,9 @@ const {
   ensureTransactionsColumns,
   fetchCategoryContext,
   writeTransactionCategory,
+  writeTransactionSpread,
 } = require('./_lib/sheets');
+const { parseSpreadWeeks } = require('./_lib/week');
 const { categoryForSave, categoryCells, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
 const { kindForSave, planBulkKind, payeeKindMap, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
 // Shared with the browser bulk bar so the confirm text and the server agree.
@@ -616,12 +618,30 @@ module.exports = async (req, res) => {
       console.error('Kind write failed (non-fatal):', kindErr);
     }
 
+    // Spread income (api/_lib/week.js). Only touched when the request says
+    // so -- inline cell edits, swipe-to-clear and bulk actions never send
+    // `spreadWeeks`, so they keep whatever is there. Saved as Expense, it's
+    // cleared. Readers ignore it on anything but plain Income anyway.
+    // Best-effort.
+    let spreadResult;
+    const body = req.body || {};
+    if (Object.prototype.hasOwnProperty.call(body, 'spreadWeeks')) {
+      try {
+        const n = row[1] === 'Income' ? parseSpreadWeeks(body.spreadWeeks) : null;
+        await writeTransactionSpread(sheets, rowNumber, n);
+        spreadResult = n;
+      } catch (spreadErr) {
+        console.error('Spread Weeks write failed (non-fatal):', spreadErr);
+      }
+    }
+
     res.status(200).json({
       ok: true,
       kind: kindResult && kindResult.kind,
       kindRule: kindResult && kindResult.rule,
       category: categoryResult && categoryResult.category,
       categoryRule: categoryResult && categoryResult.rule,
+      spreadWeeks: spreadResult,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {

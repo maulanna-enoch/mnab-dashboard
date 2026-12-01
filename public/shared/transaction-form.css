@@ -360,3 +360,26 @@
   cursor: pointer;
 }
 .txf-cat-remember input { width: 16px; height: 16px; accent-color: var(--accent, #22c55e); }
+
+/* Spread income (Debt Exit): "Add to weekly budget" on plain Income rows,
+   with a weeks stepper and a preview of the weekly split. */
+.txf-spread-group { margin-bottom: 12px; }
+.txf-spread-toggle {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--text); cursor: pointer; margin-bottom: 6px;
+}
+.txf-spread-toggle input { width: 16px; height: 16px; accent-color: var(--accent, #22c55e); }
+.txf-spread-row {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--muted); margin: 0 0 6px 24px;
+}
+.txf-step-btn {
+  width: 30px; height: 30px; border-radius: 8px;
+  border: 1px solid #2a2e37; background: var(--bg, #0f1115); color: var(--text);
+  font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
+}
+.txf-step-btn:disabled { opacity: 0.35; cursor: default; }
+.txf-step-btn:focus-visible { outline: 2px solid var(--accent, #22c55e); outline-offset: 2px; }
+.txf-spread-n { min-width: 22px; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+#txf-spread-hint { margin-left: 24px; }
+#txf-spread-hint b { color: var(--accent, #22c55e); font-weight: 600; }

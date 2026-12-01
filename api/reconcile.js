@@ -867,6 +867,7 @@ async function actionDetail(query, res) {
       ...kindFields(r, payeeKinds, categoryCtx),
       // Same effective Category as /api/transactions-list.
       ...categoryFields(r, categoryCtx),
+      spreadWeeks: r.spreadWeeks,
     })),
     stats: {
       clearedTotal: Math.round(clearedTotal * 100) / 100,

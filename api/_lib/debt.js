@@ -302,13 +302,18 @@ function daysBetween(a, b) {
 // ---- pace from the weekly budget (WS4) -----------------------------------
 
 // week: computeWeek() output. Completed weeks with an allowance, newest
-// last. Deviation = spent - allowance (overspend positive), before rollover
-// -- rollover moves money between weeks, it doesn't change the total spent.
+// last. Deviation = spent - (allowance + boost) (overspend positive), before
+// rollover -- rollover moves money between weeks, it doesn't change the
+// total spent. A week's boost (spread income, api/_lib/week.js) is money
+// that already came in, so spending it isn't overspending.
 function weeklyDeviations(week) {
   if (!week || !Array.isArray(week.history)) return [];
   return week.history
     .filter((w) => !w.beforeBudgetStart && typeof w.allowance === 'number')
-    .map((w) => ({ start: w.start, end: w.end, spent: w.spent, allowance: w.allowance, deviation: w.spent - w.allowance }));
+    .map((w) => {
+      const boost = typeof w.boost === 'number' ? w.boost : 0;
+      return { start: w.start, end: w.end, spent: w.spent, allowance: w.allowance, boost, deviation: w.spent - w.allowance - boost };
+    });
 }
 
 // ---- the whole answer ----------------------------------------------------
@@ -450,6 +455,7 @@ function projectDebt(inputs, options = {}) {
       end: lw.end,
       spent: round(lw.spent),
       allowance: round(lw.allowance),
+      boost: round(lw.boost),
       deviation: round(lw.deviation),
       // Positive = pushed the debt-free date later.
       movedDays: daysBetween(plan.estimatedDate, moved.estimatedDate),
