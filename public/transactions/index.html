@@ -29,7 +29,6 @@
     --text: #f4f4f5;
     --muted: #9ca3af;
     --accent: #22c55e;
-    --uncleared: #f5b942;
     --negative: #e24b4a;
     --upcoming: #60a5fa;
     --pending: #a78bfa;
@@ -71,7 +70,6 @@
   }
   .txn-name { font-size: 0.9rem; }
   .txn-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-  .txn-meta .uncleared { color: var(--uncleared); }
   .txn-amount { font-size: 0.9rem; white-space: nowrap; }
   .txn-amount.income { color: var(--accent); }
   /* Wraps the amount and (for a Pending row) the Confirm button, right-
@@ -2547,8 +2545,9 @@
         }
         const isIncome = t.type === 'Income';
         const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
+        // No cleared/uncleared marker in this list: that's an account-level
+        // reconciling concern, shown on the Account detail page instead.
         const metaBits = [t.sof];
-        if (t.cleared !== 'Cleared') metaBits.push('<span class="uncleared">uncleared</span>');
         if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
         if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
         // Issue #51: surfaces a proposed import<->manual match right on the

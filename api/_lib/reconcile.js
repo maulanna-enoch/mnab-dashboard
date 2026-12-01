@@ -502,6 +502,10 @@ async function ensureSheetColumnCount(sheets, spreadsheetId, sheetName, required
 // first run -- see "Self-provisioned columns" in the project's onboarding
 // doc) if it isn't there yet. Returns a possibly-updated header map;
 // callers must use the returned map, not the one they passed in.
+// Self-provisioned: the payee a row had before Convert to transfer renamed
+// it "Transfer to X" / "Payment to X". Undo restores it. Read by header name.
+const ORIGINAL_PAYEE_COLUMN = 'Original Payee';
+
 async function getOrCreateTransactionsColumn(sheets, map, headerName) {
   if (headerName in map) return map;
   const spreadsheetId = process.env.SHEET_ID;
@@ -736,26 +740,30 @@ function isTruthyCell(v) {
 //   - the row itself is rewritten in place from the edit form's current
 //     values (so edits made before converting aren't lost), keeps its own
 //     Expense/Income type, and gets Transfer=TRUE + Payment ID; Pending is
-//     cleared like any other save (issue #89);
+//     cleared like any other save (issue #89). Its payee is replaced with
+//     the generated "Transfer to/from X" ("Payment to/from X" for a card
+//     payment), the same wording a freshly written leg gets; the payee it
+//     had is kept in the self-provisioned "Original Payee" column so undo
+//     can put it back;
 //   - the other leg is EITHER appended fresh on `otherAccount`, OR -- when
 //     `linkRowNumber` is given -- an existing row on `otherAccount` (the
 //     other half, imported separately) is tagged into the pair instead.
-//     A linked row keeps its own payee/date/amount/notes/cleared status;
-//     only Transfer, Payment ID, Pending and Month are written.
+//     A linked row keeps its own date/amount/notes/cleared status; only
+//     Payee (generated, old one saved the same way), Transfer, Payment ID,
+//     Pending and Month are written.
 // An Expense row is the "from" leg, an Income row the "to" leg.
 //
 // `cardPayment` (cash/bank -> credit card) follows the Add Payment
 // convention: both legs get `month` (the card statement being paid) and
 // payee wording "Payment to/from X". Otherwise each leg keeps its own
-// billing month and the
-// appended leg is worded "Transfer to/from X".
+// billing month and both legs are worded "Transfer to/from X".
 //
 // rowNumbers are only positions -- they shift whenever anything above them
 // is inserted/deleted -- so both live rows are re-read and checked (SOF,
 // type, amount for the linked row, not already a payment leg) before
 // anything is written. Throws a user-facing Error otherwise.
 async function convertRowToTransfer(sheets, {
-  rowNumber, account, type, otherAccount, payee, amount, date, month, otherMonth,
+  rowNumber, account, type, otherAccount, amount, date, month, otherMonth,
   cleared, notes, linkRowNumber, cardPayment,
 }) {
   const spreadsheetId = process.env.SHEET_ID;
@@ -767,6 +775,7 @@ async function convertRowToTransfer(sheets, {
 
   map = await getOrCreateTransactionsColumn(sheets, map, 'Transfer');
   map = await getOrCreateTransactionsColumn(sheets, map, 'Payment ID');
+  if (payeeHeader) map = await getOrCreateTransactionsColumn(sheets, map, ORIGINAL_PAYEE_COLUMN);
   const width = Math.max(...Object.values(map)) + 1;
   const lastCol = columnLetter(width - 1);
   const otherType = type === 'Income' ? 'Expense' : 'Income';
@@ -835,7 +844,20 @@ async function convertRowToTransfer(sheets, {
       values: [[value]],
     });
   }
-  if (payeeHeader) setCell(rowNumber, payeeHeader, payee);
+  // Both legs read as each other's counterparty, e.g. an OCBC expense
+  // converted to a transfer to BCA becomes "Transfer to BCA" while the BCA
+  // leg is "Transfer from OCBC". `payee` from the form is no longer used.
+  const word = cardPayment ? 'Payment' : 'Transfer';
+  const legPayee = (legType, counterparty) => `${word} ${legType === 'Income' ? 'from' : 'to'} ${counterparty}`;
+  function renameLeg(rn, row, newPayee) {
+    if (!payeeHeader) return;
+    const old = String(row[map[payeeHeader]] == null ? '' : row[map[payeeHeader]]).trim();
+    // Never overwrite a saved original (a row converted, undone and converted again).
+    const saved = String(row[map[ORIGINAL_PAYEE_COLUMN]] == null ? '' : row[map[ORIGINAL_PAYEE_COLUMN]]).trim();
+    if (!saved && old && old !== newPayee) setCell(rn, ORIGINAL_PAYEE_COLUMN, old);
+    setCell(rn, payeeHeader, newPayee);
+  }
+  renameLeg(rowNumber, liveRow, legPayee(type, otherAccount));
   setCell(rowNumber, 'Income/Expense', type);
   setCell(rowNumber, 'Date', dateSerial);
   setCell(rowNumber, 'Month', thisMonthSerial);
@@ -850,6 +872,7 @@ async function convertRowToTransfer(sheets, {
   setCell(rowNumber, 'Pending', false);
 
   if (linkRow) {
+    renameLeg(linkRowNumber, linkRow, legPayee(otherType, account));
     setCell(linkRowNumber, 'Month', otherMonthSerial);
     setCell(linkRowNumber, 'Transfer', true);
     setCell(linkRowNumber, 'Payment ID', paymentId);
@@ -864,8 +887,7 @@ async function convertRowToTransfer(sheets, {
     return { paymentId, rowNumber, otherRowNumber: linkRowNumber, linked: true };
   }
 
-  const word = cardPayment ? 'Payment' : 'Transfer';
-  const otherPayee = otherType === 'Income' ? `${word} from ${account}` : `${word} to ${account}`;
+  const otherPayee = legPayee(otherType, account);
   const oExpense = otherType === 'Expense' ? amount : 0;
   const oIncome = otherType === 'Income' ? amount : 0;
   const leg = new Array(width).fill('');
@@ -979,9 +1001,17 @@ async function deletePaymentRows(sheets, paymentId) {
   // Revert BEFORE deleting -- deletes shift row numbers below them.
   if (revertRowNumbers.length) {
     const data = [];
+    const payeeHeader = 'Payee' in map ? 'Payee' : ('Name' in map ? 'Name' : null);
+    const origCol = map[ORIGINAL_PAYEE_COLUMN];
     revertRowNumbers.forEach((rn) => {
       if ('Transfer' in map) data.push({ range: `${RECONCILE_SHEETS.transactions}!${columnLetter(map['Transfer'])}${rn}`, values: [[false]] });
       data.push({ range: `${RECONCILE_SHEETS.transactions}!${columnLetter(paymentIdCol)}${rn}`, values: [['']] });
+      // Put back the payee convertRowToTransfer replaced with "Transfer to X".
+      const original = origCol === undefined ? '' : String(values[rn - 2][origCol] == null ? '' : values[rn - 2][origCol]).trim();
+      if (original && payeeHeader) {
+        data.push({ range: `${RECONCILE_SHEETS.transactions}!${columnLetter(map[payeeHeader])}${rn}`, values: [[original]] });
+        data.push({ range: `${RECONCILE_SHEETS.transactions}!${columnLetter(origCol)}${rn}`, values: [['']] });
+      }
     });
     await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId,

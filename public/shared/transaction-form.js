@@ -477,8 +477,9 @@
     }
     const here = state.sofEl.value;
     const out = convertThisIsFrom();
+    const word = isConvertCardPayment() ? 'Payment' : 'Transfer';
     const lines = [
-      `This entry stays on <b>${escapeHtml(here)}</b> as the money ${out ? 'going out' : 'coming in'}.`,
+      `This entry stays on <b>${escapeHtml(here)}</b> as the money ${out ? 'going out' : 'coming in'}, renamed <b>${escapeHtml(`${word} ${out ? 'to' : 'from'} ${other}`)}</b>.`,
     ];
     if (state.linkRow) {
       lines.push(`It’s paired with the existing <b>${escapeHtml(other)}</b> entry from ${escapeHtml(formatDateDMY(state.linkRow.date))} — nothing new is added.`);
@@ -615,10 +616,10 @@
       return err(`Choose the account this ${convertThisIsFrom() ? 'went to' : 'came from'}.`, state.transferToEl);
     }
     if (payload.otherAccount === payload.sof) return err('From and To must be different accounts.');
-    if (!payload.payee || !payload.amount || Number(payload.amount) <= 0 || !payload.date || !payload.month || !payload.otherMonth) {
+    if (!payload.amount || Number(payload.amount) <= 0 || !payload.date || !payload.month || !payload.otherMonth) {
       return err(card
-        ? 'Payee, amount, date and card statement month are required.'
-        : 'Payee, amount, date and both billing months are required.');
+        ? 'Amount, date and card statement month are required.'
+        : 'Amount, date and both billing months are required.');
     }
     if (state.linkRow && Math.abs(Number(payload.amount) - state.linkRow.amount) >= 0.5) {
       return err(`The amount no longer matches the ${payload.otherAccount} entry you linked.`);
@@ -1187,13 +1188,14 @@
   // Shows/hides the transfer-only fields for whichever Type is active.
   // Called on every Type toggle and on open(). On the Edit sheet, Transfer
   // means "convert this row" (see the Convert to transfer section above):
-  // Payee stays (it's this row's payee), this row's account is fixed, and
-  // the second select picks the other side.
+  // this row's account is fixed, the second select picks the other side,
+  // and Payee is hidden like a new transfer's -- the server renames the row
+  // "Transfer to X" / "Payment to X" (the hint says which).
   function applyTypeMode() {
     const transfer = isTransferMode();
     renderKind();
     const convert = transfer && isConvertMode();
-    state.payeeGroup.style.display = transfer && !convert ? 'none' : '';
+    state.payeeGroup.style.display = transfer ? 'none' : '';
     state.transferToGroup.style.display = transfer ? '' : 'none';
     state.sofEl.disabled = convert;
     if (convert) {
