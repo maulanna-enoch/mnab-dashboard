@@ -21,6 +21,19 @@ const {
   normalizeCategoryName,
 } = require('./categories');
 const { parseSpreadWeeks } = require('./week');
+const {
+  ENVELOPES_TAB,
+  OVERRIDES_TAB,
+  ENVELOPE_COLUMN,
+  ENVELOPE_HEADERS,
+  OVERRIDE_HEADERS,
+  KIND_MONTHLY,
+  KIND_SINKING,
+  applyEnvelopes,
+  cycleOfDay,
+  monthLabel: envelopeMonthLabel,
+} = require('./envelopes');
+const { jakartaToday } = require('./week');
 
 // Spread income (api/_lib/week.js): an Income row's `Spread Weeks` = N
 // spreads its amount over N budget weeks. Self-provisioned on first save.
@@ -759,7 +772,188 @@ async function fetchStealsRows(sheetsClient) {
   }).filter((r) => r.direction || r.amount);
 }
 
+// ---- Envelopes (api/_lib/envelopes.js) ----------------------------------
+
+// A whole tab with its header row, or null when the tab doesn't exist.
+async function fetchTabWithHeader(sheets, range) {
+  try {
+    const response = await sheets.spreadsheets.values.get({
+      spreadsheetId: process.env.SHEET_ID,
+      range,
+      valueRenderOption: 'UNFORMATTED_VALUE',
+    });
+    return response.data.values || [];
+  } catch (err) {
+    const msg = String((err && err.message) || '');
+    if (/unable to parse range/i.test(msg)) return null;
+    throw err;
+  }
+}
+
+// The three places envelopes are configured. Each is null when missing.
+async function fetchEnvelopeTabs(sheetsClient) {
+  const sheets = sheetsClient || getSheetsClient();
+  const [envelopeValues, overrideValues, categoryValues] = await Promise.all([
+    fetchTabWithHeader(sheets, `${ENVELOPES_TAB}!A1:Z`),
+    fetchTabWithHeader(sheets, `'${OVERRIDES_TAB}'!A1:Z`),
+    fetchTabWithHeader(sheets, 'Categories!A1:Z'),
+  ]);
+  return { envelopeValues, overrideValues, categoryValues };
+}
+
+// Settings + classified transactions + envelopes, read together (one batched
+// read) and combined: what every weekly-budget consumer should use, so Home,
+// the debt card and the push alerts all agree on the weekly allowance and
+// on which spending comes out of envelopes.
+// Returns { settings, settingsWarnings, rows, envelopes (summary),
+//           weekOptions (pass to computeWeek) }.
+async function fetchBudgetContext(options = {}) {
+  const [{ values, warnings: settingsWarnings }, rows, tabs] = await Promise.all([
+    fetchSettings(),
+    fetchClassifiedTransactionRows(),
+    fetchEnvelopeTabs(),
+  ]);
+  const applied = applyEnvelopes({ settings: values, rows, ...tabs }, { asOf: options.asOf });
+  return {
+    settings: applied.settings,
+    settingsWarnings,
+    rows,
+    envelopes: applied.summary,
+    weekOptions: applied.weekOptions,
+  };
+}
+
+// One-tap setup (POST ?action=envelopes-setup). Safe to run again: it only
+// adds what's missing and never changes a value you've typed.
+//   1. `Envelopes` tab with its headers, a Kind dropdown, Active checkboxes
+//      and a starter Groceries row (Monthly Rp left blank, so nothing
+//      changes until you fill it in).
+//   2. `Envelope overrides` tab with its headers.
+//   3. An `Envelope` column on `Categories` (dropdown of envelope names),
+//      with Groceries -> Groceries when that row's cell is blank.
+//   4. A `daytoday_monthly_rp` row on `Settings` (value blank).
+// Returns { done: [...], skipped: [...] } in plain words.
+async function setupEnvelopes(writeSheetsClient) {
+  const sheets = writeSheetsClient || getWriteSheetsClient();
+  const spreadsheetId = process.env.SHEET_ID;
+  const done = [];
+  const skipped = [];
+  const meta = await sheets.spreadsheets.get({ spreadsheetId, fields: 'sheets.properties' });
+  const tabs = new Map((meta.data.sheets || []).map((t) => [t.properties.title, t.properties]));
+  const currentCycle = cycleOfDay(jakartaToday());
+
+  // 1 + 2: create missing tabs.
+  const addRequests = [];
+  if (!tabs.has(ENVELOPES_TAB)) addRequests.push({ addSheet: { properties: { title: ENVELOPES_TAB, gridProperties: { frozenRowCount: 1 } } } });
+  if (!tabs.has(OVERRIDES_TAB)) addRequests.push({ addSheet: { properties: { title: OVERRIDES_TAB, gridProperties: { frozenRowCount: 1 } } } });
+  let createdEnvelopes = false;
+  if (addRequests.length) {
+    const res = await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: addRequests } });
+    (res.data.replies || []).forEach((r) => {
+      if (r.addSheet) tabs.set(r.addSheet.properties.title, r.addSheet.properties);
+    });
+    createdEnvelopes = addRequests.some((r) => r.addSheet.properties.title === ENVELOPES_TAB);
+    const data = [];
+    const fmt = [];
+    if (createdEnvelopes) {
+      data.push({
+        range: `${ENVELOPES_TAB}!A1:H2`,
+        values: [ENVELOPE_HEADERS, ['Groceries', KIND_MONTHLY, '', '', '', envelopeMonthLabel(currentCycle), true,
+          'Fill in Monthly Rp to switch it on. Funded every payday (25th).']],
+      });
+      const id = tabs.get(ENVELOPES_TAB).sheetId;
+      fmt.push(
+        { repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold' } },
+        { setDataValidation: { range: { sheetId: id, startRowIndex: 1, endRowIndex: 200, startColumnIndex: 1, endColumnIndex: 2 },
+          rule: { condition: { type: 'ONE_OF_LIST', values: [{ userEnteredValue: KIND_MONTHLY }, { userEnteredValue: KIND_SINKING }] }, showCustomUi: true, strict: true } } },
+        { setDataValidation: { range: { sheetId: id, startRowIndex: 1, endRowIndex: 200, startColumnIndex: 6, endColumnIndex: 7 },
+          rule: { condition: { type: 'BOOLEAN' } } } },
+        { repeatCell: { range: { sheetId: id, startRowIndex: 1, endRowIndex: 200, startColumnIndex: 2, endColumnIndex: 4 },
+          cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0' } } }, fields: 'userEnteredFormat.numberFormat' } },
+        { updateDimensionProperties: { range: { sheetId: id, dimension: 'COLUMNS', startIndex: 7, endIndex: 8 }, properties: { pixelSize: 320 }, fields: 'pixelSize' } },
+      );
+      done.push(`Created the ${ENVELOPES_TAB} tab with a Groceries row starting ${envelopeMonthLabel(currentCycle)}.`);
+    }
+    if (addRequests.some((r) => r.addSheet.properties.title === OVERRIDES_TAB)) {
+      data.push({ range: `'${OVERRIDES_TAB}'!A1:D1`, values: [OVERRIDE_HEADERS] });
+      const id = tabs.get(OVERRIDES_TAB).sheetId;
+      fmt.push(
+        { repeatCell: { range: { sheetId: id, startRowIndex: 0, endRowIndex: 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold' } },
+        { repeatCell: { range: { sheetId: id, startRowIndex: 1, endRowIndex: 200, startColumnIndex: 2, endColumnIndex: 3 },
+          cell: { userEnteredFormat: { numberFormat: { type: 'NUMBER', pattern: '#,##0' } } }, fields: 'userEnteredFormat.numberFormat' } },
+      );
+      done.push(`Created the ${OVERRIDES_TAB} tab.`);
+    }
+    // RAW keeps "Nov 2026" as text, so the sheet's locale can't turn it into
+    // a different date; envelopes.js reads text and dates alike.
+    if (data.length) await sheets.spreadsheets.values.batchUpdate({ spreadsheetId, requestBody: { valueInputOption: 'RAW', data } });
+    if (fmt.length) await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: fmt } });
+  } else {
+    skipped.push(`The ${ENVELOPES_TAB} and ${OVERRIDES_TAB} tabs already exist.`);
+  }
+
+  // 3: Envelope column on Categories, found by header name.
+  const catTab = tabs.get('Categories');
+  if (!catTab) {
+    skipped.push('No Categories tab -- run Finances › Setup › Categories… first, then tap Set up envelopes again.');
+  } else {
+    const values = (await sheets.spreadsheets.values.get({ spreadsheetId, range: 'Categories!A1:Z', valueRenderOption: 'UNFORMATTED_VALUE' })).data.values || [];
+    const header = (values[0] || []).map((h) => String(h == null ? '' : h).trim());
+    let col = header.findIndex((h) => h.toLowerCase() === ENVELOPE_COLUMN.toLowerCase());
+    if (col < 0) {
+      col = header.reduce((last, h, i) => (h ? i : last), -1) + 1;
+      const have = (catTab.gridProperties && catTab.gridProperties.columnCount) || 0;
+      if (have < col + 1) {
+        await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [{ appendDimension: { sheetId: catTab.sheetId, dimension: 'COLUMNS', length: col + 1 - have } }] } });
+      }
+      await sheets.spreadsheets.values.update({ spreadsheetId, range: `Categories!${columnLetter(col)}1`, valueInputOption: 'RAW', requestBody: { values: [[ENVELOPE_COLUMN]] } });
+      const rows = Math.max(((catTab.gridProperties && catTab.gridProperties.rowCount) || 1000), values.length + 50);
+      await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests: [
+        { repeatCell: { range: { sheetId: catTab.sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { textFormat: { bold: true } } }, fields: 'userEnteredFormat.textFormat.bold' } },
+        { setDataValidation: { range: { sheetId: catTab.sheetId, startRowIndex: 1, endRowIndex: rows, startColumnIndex: col, endColumnIndex: col + 1 },
+          rule: { condition: { type: 'ONE_OF_RANGE', values: [{ userEnteredValue: `='${ENVELOPES_TAB}'!$A$2:$A` }] }, showCustomUi: true, strict: false,
+            inputMessage: 'The envelope this category is paid from. Blank = the weekly allowance.' } } },
+      ] } });
+      done.push(`Added an ${ENVELOPE_COLUMN} column to the Categories tab (column ${columnLetter(col)}).`);
+    } else {
+      skipped.push(`The Categories tab already has an ${ENVELOPE_COLUMN} column.`);
+    }
+    if (createdEnvelopes) {
+      const nameCol = Math.max(0, header.findIndex((h) => h.toLowerCase() === 'name'));
+      const i = values.findIndex((row, n) => n > 0 && String(row[nameCol] == null ? '' : row[nameCol]).trim().toLowerCase() === 'groceries');
+      if (i > 0 && !String(values[i][col] == null ? '' : values[i][col]).trim()) {
+        await sheets.spreadsheets.values.update({ spreadsheetId, range: `Categories!${columnLetter(col)}${i + 1}`, valueInputOption: 'RAW', requestBody: { values: [['Groceries']] } });
+        done.push('Pointed the Groceries category at the Groceries envelope.');
+      }
+    }
+  }
+
+  // 4: Settings row for the day-to-day total.
+  if (!tabs.has('Settings')) {
+    skipped.push('No Settings tab, so daytoday_monthly_rp wasn\'t added.');
+  } else {
+    const keys = ((await sheets.spreadsheets.values.get({ spreadsheetId, range: 'Settings!A1:A' })).data.values || [])
+      .map((r) => String((r && r[0]) || '').trim().toLowerCase());
+    if (keys.includes('daytoday_monthly_rp')) {
+      skipped.push('Settings already has daytoday_monthly_rp.');
+    } else {
+      await sheets.spreadsheets.values.append({
+        spreadsheetId,
+        range: 'Settings!A:C',
+        valueInputOption: 'RAW',
+        insertDataOption: 'INSERT_ROWS',
+        requestBody: { values: [['daytoday_monthly_rp', '', 'Day-to-day total per month (Rp): weekly allowance + envelopes. Weekly = (this - envelopes) x 12 / 52. Blank = use weekly_allowance_rp.']] },
+      });
+      done.push('Added daytoday_monthly_rp to the Settings tab (blank for now).');
+    }
+  }
+  return { done, skipped };
+}
+
 module.exports = {
+  fetchEnvelopeTabs,
+  fetchBudgetContext,
+  setupEnvelopes,
   fetchStealsRows,
   fetchSettings,
   fetchInstallmentRows,

@@ -38,12 +38,31 @@
 //     &months=N               -> months projected (default 60, max 240)
 //     &pace=N                 -> weeks averaged for "at your pace" (default 4)
 //     &rows=0                 -> leave out the month-by-month table
+//   The response also has `split`: this month's salary - bills - day-to-day
+//   = what's left toward the hole (negative = borrowing more).
+//
+// GET ?action=envelopes       -> envelopes (api/_lib/envelopes.js): each
+//                                envelope's balance, this pay cycle's
+//                                funding and spending, the day-to-day total
+//                                and the weekly allowance worked out from
+//                                it. Also in ?action=week as `envelopes`.
+//     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
+//
+// POST ?action=envelopes-setup -> one-tap setup: creates the Envelopes and
+//                                Envelope overrides tabs, the Envelope
+//                                column on Categories and the
+//                                daytoday_monthly_rp Settings row. Only
+//                                adds what's missing (setupEnvelopes() in
+//                                api/_lib/sheets.js).
 const {
   fetchSettings,
   fetchClassifiedTransactionRows,
   fetchStealsRows,
   fetchInstallmentRows,
   fetchAccountRows,
+  fetchBudgetContext,
+  setupEnvelopes,
+  getWriteSheetsClient,
 } = require('./_lib/sheets');
 const { SETTINGS_SCHEMA } = require('./_lib/settings');
 const { computeWeek, jakartaToday, isoFromDay } = require('./_lib/week');
@@ -68,10 +87,8 @@ async function actionWeek(req, res) {
     res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
     return;
   }
-  const [{ values, warnings: settingsWarnings }, rows] = await Promise.all([
-    fetchSettings(),
-    fetchClassifiedTransactionRows(),
-  ]);
+  const ctx = await fetchBudgetContext({ asOf: q.date ? String(q.date) : undefined });
+  const { settings: values, settingsWarnings, rows } = ctx;
   let result;
   let where;
   try {
@@ -79,6 +96,7 @@ async function actionWeek(req, res) {
       asOf: q.date ? String(q.date) : undefined,
       historyWeeks: q.weeks !== undefined ? parseInt(q.weeks, 10) : undefined,
       includeTransactions: q.transactions !== '0',
+      ...ctx.weekOptions,
     });
     const w = computeWhere(rows, values, { period: 'week', asOf: q.date ? String(q.date) : undefined, topPayees: 3 });
     where = { start: w.start, end: w.end, total: w.total, count: w.count, compare: w.compare, categories: w.categories, payees: w.payees };
@@ -91,6 +109,7 @@ async function actionWeek(req, res) {
   res.status(200).json({
     ...result,
     where,
+    envelopes: ctx.envelopes,
     settingsWarnings,
     updatedAt: new Date().toISOString(),
   });
@@ -132,14 +151,14 @@ async function actionDebt(req, res) {
     res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
     return;
   }
-  const [{ values, warnings: settingsWarnings }, stealsRows, billRows, accounts, txRows] = await Promise.all([
-    fetchSettings(),
+  const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
+  const [ctx, stealsRows, billRows, accounts] = await Promise.all([
+    fetchBudgetContext({ asOf: today }),
     fetchStealsRows(),
     fetchInstallmentRows(),
     fetchAccountRows(),
-    fetchClassifiedTransactionRows(),
   ]);
-  const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
+  const { settings: values, settingsWarnings, rows: txRows } = ctx;
 
   // Paid by card: a Card bill, or anything whose SOF is a credit card
   // account (same "type contains credit" test as everywhere else).
@@ -150,7 +169,7 @@ async function actionDebt(req, res) {
 
   let week = null;
   try {
-    week = computeWeek(txRows, values, { asOf: today, includeTransactions: false });
+    week = computeWeek(txRows, values, { asOf: today, includeTransactions: false, ...ctx.weekOptions });
   } catch (err) {
     res.status(400).json({ error: err.message });
     return;
@@ -168,14 +187,38 @@ async function actionDebt(req, res) {
   res.status(200).json({ ...result, settingsWarnings, updatedAt: new Date().toISOString() });
 }
 
+async function actionEnvelopes(req, res) {
+  const q = req.query || {};
+  if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
+    res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
+    return;
+  }
+  const ctx = await fetchBudgetContext({ asOf: q.date ? String(q.date) : undefined });
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ...ctx.envelopes, settingsWarnings: ctx.settingsWarnings, updatedAt: new Date().toISOString() });
+}
+
+async function actionEnvelopesSetup(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Use POST for ?action=envelopes-setup' });
+    return;
+  }
+  const result = await setupEnvelopes(getWriteSheetsClient());
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ok: true, ...result });
+}
+
 module.exports = async (req, res) => {
   try {
     if (req.query && req.query.action === 'settings') return await actionSettings(res);
     if (req.query && req.query.action === 'week') return await actionWeek(req, res);
     if (req.query && req.query.action === 'debt') return await actionDebt(req, res);
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
+    if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
+    if (req.query && req.query.action === 'envelopes-setup') return await actionEnvelopesSetup(req, res);
 
-    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt or ?action=settings.' });
+    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes or ?action=settings.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

@@ -37,7 +37,7 @@
 // Note: like every other /api endpoint, subscribe/unsubscribe/test are not
 // authenticated. Only notify, the one that broadcasts, needs the secret.
 const crypto = require('crypto');
-const { getWriteSheetsClient, fetchInstallmentRows, fetchSettings, fetchClassifiedTransactionRows, fetchStealsRows } = require('./_lib/sheets');
+const { getWriteSheetsClient, fetchInstallmentRows, fetchStealsRows, fetchBudgetContext } = require('./_lib/sheets');
 const { computeWeek } = require('./_lib/week');
 const push = require('./_lib/push');
 const morning = require('./_lib/morning');
@@ -146,18 +146,18 @@ async function actionNotify(req, res) {
   res.status(200).json({ ok: true, devices: rows.length, ...result, budget });
 }
 
-// This week's budget (WS4), the same call and default history as
-// ?action=week so the rollover matches what Home shows.
-function currentWeek(txns, settings) {
-  return computeWeek(txns, settings, { includeTransactions: false }).week;
+// This week's budget (WS4), the same call, default history and envelopes as
+// ?action=week so the rollover and allowance match what Home shows.
+function currentWeek(txns, settings, weekOptions) {
+  return computeWeek(txns, settings, { includeTransactions: false, ...(weekOptions || {}) }).week;
 }
 
 // Sends the budget warning / over-budget push if it's due and hasn't gone
 // out this week. `rows`: subscriptions, or null to read them here.
 // Returns what happened, without amounts unless dryRun.
 async function runBudgetCheck(sheets, rows, dryRun) {
-  const [{ values: settings }, txns] = await Promise.all([fetchSettings(), fetchClassifiedTransactionRows()]);
-  const week = currentWeek(txns, settings);
+  const { settings, rows: txns, weekOptions } = await fetchBudgetContext();
+  const week = currentWeek(txns, settings, weekOptions);
   const level = alerts.budgetLevel(week, alerts.warnPctFrom(settings));
   const sentKeys = await pushLog.fetchSentKeys(sheets);
   // Re-arm alerts that fired on spending that has since gone back down
@@ -251,10 +251,9 @@ async function actionMorning(req, res, dryRun) {
   }
 
   const today = morning.jakartaToday();
-  const [installments, { values: settings }, txns, stealsRows] = await Promise.all([
+  const [installments, { settings, rows: txns, weekOptions }, stealsRows] = await Promise.all([
     fetchInstallmentRows(),
-    fetchSettings(),
-    fetchClassifiedTransactionRows(),
+    fetchBudgetContext(),
     fetchStealsRows().catch((err) => {
       console.error('Steals read for the morning push failed (non-fatal):', err);
       return null;
@@ -263,7 +262,7 @@ async function actionMorning(req, res, dryRun) {
   // Best-effort: a settings problem mustn't stop the bills part of the push.
   let week = null;
   try {
-    week = currentWeek(txns, settings);
+    week = currentWeek(txns, settings, weekOptions);
   } catch (err) {
     console.error('Weekly budget for the morning push failed (non-fatal):', err);
   }
