@@ -77,9 +77,8 @@
  * (apps-script/Reconciliations.gs).
  *
  * ── INSTALL ─────────────────────────────────────────────────────────────
- * Paste this as a NEW script file named `Categories` (Deployer only
- * replaces files that already exist), then paste the updated
- * Reconciliations.gs (menu item). Reload the sheet and run
+ * Paste this as a NEW script file named `Categories`, then paste the
+ * updated Reconciliations.gs (menu item). Reload the sheet and run
  * Finances > Setup > Categories… once.
  *
  * ── BACKFILL (C4) ───────────────────────────────────────────────────────

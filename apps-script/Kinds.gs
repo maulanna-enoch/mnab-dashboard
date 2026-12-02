@@ -57,10 +57,10 @@
  * Reconcile.gs (apps-script/Reconciliations.gs).
  *
  * ── INSTALL ─────────────────────────────────────────────────────────────
- * Paste this as a NEW script file named `Kinds` (Deployer only replaces
- * files that already exist), then paste the updated EmailImport.gs,
- * InboxImport.gs and Reconciliations.gs (menu item). Reload the sheet and
- * run Finances > Setup > Classify Transactions (Fixed / Variable)… once.
+ * Paste this as a NEW script file named `Kinds`, then paste the updated
+ * EmailImport.gs, InboxImport.gs and Reconciliations.gs (menu item).
+ * Reload the sheet and run Finances > Setup > Classify Transactions
+ * (Fixed / Variable)… once.
  */
 
 var KIND_COLUMN_NAME = 'Kind';
