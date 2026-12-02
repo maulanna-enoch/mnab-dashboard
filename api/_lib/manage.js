@@ -142,6 +142,28 @@ async function deleteRows(sheets, sheetId, rowNumbers) {
   });
 }
 
+// The row a new entry goes in: right after the last row with something in
+// the name column. Only that column counts -- a tab can have checkboxes
+// (FALSE) or dropdowns filled down every row of the grid, which would
+// otherwise push a new row past the grid's last row.
+function nextRow(values, nameCol = 0) {
+  let last = 1; // the header row
+  for (let i = 1; i < (values || []).length; i += 1) if (tidy(values[i][nameCol])) last = i + 1;
+  return last + 1;
+}
+
+// Grows a tab's grid so row `rowNumber` (1-based) exists.
+async function ensureRows(sheets, props, rowNumber) {
+  const have = (props.gridProperties && props.gridProperties.rowCount) || 0;
+  if (have >= rowNumber) return;
+  const add = rowNumber - have + 50; // some headroom for the next ones
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: { requests: [{ appendDimension: { sheetId: props.sheetId, dimension: 'ROWS', length: add } }] },
+  });
+  props.gridProperties = { ...(props.gridProperties || {}), rowCount: have + add };
+}
+
 // Grows a tab's grid so `col` (0-based) exists.
 async function ensureColumns(sheets, props, col) {
   const have = (props.gridProperties && props.gridProperties.columnCount) || 0;
@@ -294,8 +316,8 @@ async function createCategory(sheets, input) {
   const orders = values.slice(1).map((r) => Number(r[3])).filter(Number.isFinite);
   const row = [c.name, c.group || 'Other', c.colour || '', (orders.length ? Math.max(...orders) : 0) + 10,
     c.active === undefined ? true : c.active, (c.bankLabels || []).join('; ')];
-  const lastRow = values.reduce((last, r, i) => (r.some((v) => tidy(v)) ? i + 1 : last), 1);
-  const rowNumber = lastRow + 1;
+  const rowNumber = nextRow(values, 0);
+  await ensureRows(sheets, tabs.get(CATEGORIES_TAB), rowNumber);
   const writes = new Writes();
   writes.row(CATEGORIES_TAB, rowNumber, row);
   if (envelope) writes.set(CATEGORIES_TAB, await categoryEnvelopeCol(sheets, tabs, values), rowNumber, envelope);
@@ -482,7 +504,8 @@ async function saveEnvelope(sheets, original, input) {
     }
   } else {
     if (findByName(env, col.Envelope, e.name) > 0) throw new ManageError(`There's already an envelope called "${e.name}".`);
-    rowNumber = env.reduce((last, r, i) => (r.some((v) => tidy(v)) ? i + 1 : last), 1) + 1;
+    rowNumber = nextRow(env, col.Envelope);
+    await ensureRows(sheets, tabs.get(ENVELOPES_TAB), rowNumber);
   }
   const put = (h, v) => { if (col[h] >= 0) writes.set(ENVELOPES_TAB, col[h], rowNumber, v); };
   put('Envelope', e.name);
@@ -531,7 +554,7 @@ function findOverride(ov, envelope, month) {
 
 // input: { envelope, month, rp, notes, originalMonth (when moving one) }.
 async function saveOverride(sheets, input) {
-  const { env, ov } = await loadEnvelopeTabs(sheets);
+  const { tabs, env, ov } = await loadEnvelopeTabs(sheets);
   const cName = headerCol(env, 'Envelope');
   const envRow = cName >= 0 ? findByName(env, cName, input.envelope) : -1;
   if (envRow < 0) throw new ManageError(`There's no envelope called "${tidy(input.envelope)}".`);
@@ -549,7 +572,10 @@ async function saveOverride(sheets, input) {
   const clash = findOverride(ov, envelope, month);
   if (clash > 0 && clash !== rowNumber) throw new ManageError(`${envelope} already has an override for ${monthLabel(month)}.`);
   const created = rowNumber < 0;
-  if (created) rowNumber = ov.reduce((last, r, i) => (r.some((v) => tidy(v)) ? i + 1 : last), 1) + 1;
+  if (created) {
+    rowNumber = nextRow(ov, col.Envelope);
+    await ensureRows(sheets, tabs.get(OVERRIDES_TAB), rowNumber);
+  }
   const writes = new Writes();
   writes.set(OVERRIDES_TAB, col.Envelope, rowNumber, envelope);
   writes.set(OVERRIDES_TAB, col['Payday month'], rowNumber, monthLabel(month));

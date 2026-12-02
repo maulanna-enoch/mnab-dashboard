@@ -505,17 +505,12 @@
         const avail = Math.max(0, e.available || 0);
         const used = avail > 0 ? Math.min(1, Math.max(0, e.spent) / avail) : (e.spent > 0 ? 1 : 0);
         const over = e.balance < 0;
-        const carry = e.carryIn ? ` · ${e.carryIn > 0 ? '+' : '−'}${formatIDR(Math.abs(e.carryIn))} carried` : '';
         const sinking = e.kind === 'Sinking' && e.amountNeeded
           ? `<div class="he-meta">${formatIDR(Math.max(0, e.balance))} of ${formatIDR(e.amountNeeded)} for ${escapeHtml(monthName(e.neededBy))}${e.monthsLeft > 0 ? ` · ${e.monthsLeft} payday${e.monthsLeft === 1 ? '' : 's'} left` : ''}</div>`
           : '';
-        // Which categories feed it -- left out when it's just the namesake.
-        const catList = (e.categories || []).filter((c) => c.toLowerCase() !== e.name.toLowerCase() || e.categories.length > 1);
-        const cats = catList.length ? ` · ${escapeHtml(e.categories.join(', '))}` : '';
         return `<div class="he-env">
           <div class="he-row"><span class="he-name">${escapeHtml(e.name)}</span><span class="he-bal${over ? ' neg' : ''}">${formatIDR(e.balance)}</span></div>
           <div class="he-bar${over ? ' over' : ''}" role="img" aria-label="${escapeHtml(`${e.name}: spent ${formatIDR(e.spent)} of ${formatIDR(avail)}`)}"><span style="width:${(used * 100).toFixed(1)}%"></span></div>
-          <div class="he-meta">Spent ${formatIDR(e.spent)} of ${formatIDR(avail)} · ${formatIDR(e.funded)} in on payday${e.overridden ? ' (one-off)' : ''}${carry}${cats}</div>
           ${sinking}
         </div>`;
       });
