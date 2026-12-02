@@ -98,9 +98,8 @@
  * and named in the log / that dialog. It never stops an import.
  *
  * ── INSTALL ─────────────────────────────────────────────────────────────
- * Paste this as a NEW script file named `PayeeRules` (Deployer only
- * replaces files that already exist), then paste the updated
- * EmailImport.gs and Reconciliations.gs (menu items). Reload the sheet,
+ * Paste this as a NEW script file named `PayeeRules`, then paste the
+ * updated EmailImport.gs and Reconciliations.gs (menu items). Reload the sheet,
  * then run Finances > Setup > Payee Rules… once.
  */
 
