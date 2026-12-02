@@ -422,6 +422,7 @@ function applyEnvelopes(inputs, options = {}) {
       kind: e.kind,
       active: e.active,
       inactiveReason: e.inactiveReason,
+      notes: e.notes,
       monthlyRp: e.monthlyRp,
       amountNeeded: e.amountNeeded,
       neededBy: e.neededBy,
@@ -472,9 +473,32 @@ function applyEnvelopes(inputs, options = {}) {
       weeklyAllowance: typeof s.weekly_allowance_rp === 'number' ? s.weekly_allowance_rp : null,
       weeklyDerived: dayToDay !== null,
       envelopes,
+      // Every readable override row, for the manage page.
+      overrides: overrideList(inputs.overrideValues),
       warnings,
     },
   };
+}
+
+// `Envelope overrides` rows as a list (unreadable rows left out; their
+// warnings come from parseOverrideRows).
+function overrideList(values) {
+  if (!values || values.length < 2) return [];
+  const idx = headerIndex(values);
+  const cName = idx[norm('Envelope')];
+  const cMonth = idx[norm('Payday month')];
+  const cRp = idx[norm('Rp')];
+  const cNotes = idx[norm('Notes')];
+  if (cName === undefined || cMonth === undefined || cRp === undefined) return [];
+  const out = [];
+  values.slice(1).forEach((row) => {
+    const envelope = String(row[cName] == null ? '' : row[cName]).trim();
+    const month = parseMonth(row[cMonth]);
+    const rp = isBlank(row[cRp]) ? undefined : parseRupiah(row[cRp]);
+    if (!envelope || !month || rp === undefined) return;
+    out.push({ envelope, month, label: monthLabel(month), rp, notes: cNotes === undefined ? '' : String(row[cNotes] == null ? '' : row[cNotes]).trim() });
+  });
+  return out.sort((a, b) => a.envelope.localeCompare(b.envelope) || a.month.localeCompare(b.month));
 }
 
 module.exports = {
