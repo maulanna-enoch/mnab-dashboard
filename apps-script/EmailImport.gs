@@ -1801,7 +1801,7 @@ function parseJagoFxPurchase_(table) {
     amount: amount,
     date: date,
     sof: JAGO_SOF,
-    transfer: true,
+    transfer: false,
     notes: notes.join(' ')
   };
 }
