@@ -73,12 +73,8 @@ function onOpen() {
   // project (one onOpen per project, so the whole menu is wired here).
   const ui = SpreadsheetApp.getUi();
   ui.createMenu('Finances')
-    .addItem('Reconcile Account…', 'reconcileAccount')
-    .addItem('Undo Last Reconciliation…', 'undoLastReconciliation')
-    .addSeparator()
-    .addItem('Import Approved Rows from Inbox…', 'importFromInbox')
-    .addItem('Copy Installments & Bills to Transactions…', 'copyInstallmentsBillsToTransactions')
-    .addItem('Apply Payee Rules to All Rows…', 'applyPayeeRulesToAllRows')
+    .addItem('Classify Transactions (Fixed / Variable)…', 'classifyTransactionHistory')
+    .addItem('Categorise Transactions…', 'categoriseTransactionHistory')  
     .addSeparator()
     .addSubMenu(ui.createMenu('Automations')
       .addItem('Daily Bills Auto-Copy (On / Off)…', 'toggleDailyTrigger')
@@ -87,10 +83,14 @@ function onOpen() {
       .addItem('Bill Kinds…', 'setupBillKinds')
       .addItem('Categories…', 'setupCategories')
       .addItem('Payee Rules…', 'setupPayeeRules')
-      .addItem('Steals from the Future…', 'setupSteals')
-      .addSeparator()
-      .addItem('Classify Transactions (Fixed / Variable)…', 'classifyTransactionHistory')
-      .addItem('Categorise Transactions…', 'categoriseTransactionHistory'))
+      .addItem('Steals from the Future…', 'setupSteals'))
+    .addSubMenu(ui.createMenu('Accounts')
+     .addItem('Reconcile Account…', 'reconcileAccount')
+     .addItem('Undo Last Reconciliation…', 'undoLastReconciliation'))
+    .addSeparator()
+    .addItem('Import Approved Rows from Inbox…', 'importFromInbox')
+    .addItem('Copy Installments & Bills to Transactions…', 'copyInstallmentsBillsToTransactions')
+    .addItem('Apply Payee Rules to All Rows…', 'applyPayeeRulesToAllRows')    
     .addToUi();
 }
 
