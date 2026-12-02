@@ -515,6 +515,29 @@
     background: #e24b4a;
     color: #fff;
   }
+
+  /* Category select + "Uncategorised only" + statement month: one line at
+     every width. The select is moved into list-filters' .lfl-row (see the
+     ListFilters.mount call); each control sizes to its text and shrinks with
+     an ellipsis when the line is too narrow, so the row never wraps. */
+  #list-filters .lfl-row { flex-wrap: nowrap; }
+  #list-filters .lfl-row > .ctg-filter,
+  #list-filters .lfl-row > .lfl-chip,
+  #list-filters .lfl-row > .lfl-month {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+    margin: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 480px) {
+    #list-filters .lfl-row { gap: 4px; }
+    #list-filters .lfl-row > .ctg-filter,
+    #list-filters .lfl-row > .lfl-chip,
+    #list-filters .lfl-row > .lfl-month { padding: 6px 8px; font-size: 0.7rem; }
+  }
 </style>
 </head>
 <body>
@@ -746,6 +769,34 @@
       },
     });
     listFilters.set({ uncat: categoryFilter === '__uncat', month: monthFilter });
+    // Category select joins the same line, first (see #list-filters CSS).
+    document.querySelector('#list-filters .lfl-row').prepend(catFilterEl);
+    // On a phone the three don't fit with their full labels, so the chip
+    // reads "Uncategorised N" and the month select "All months".
+    // list-filters.js rewrites the month options on every update(), so this
+    // runs after each one (renderList) and on resize.
+    const narrowFilters = window.matchMedia('(max-width: 480px)');
+    function shortenFilterLabels() {
+      const narrow = narrowFilters.matches;
+      const chip = document.querySelector('#list-filters .lfl-chip');
+      const label = chip && chip.firstChild;
+      if (label && label.nodeType === 3) label.textContent = narrow ? 'Uncategorised ' : 'Uncategorised only ';
+      const first = document.querySelector('#list-filters .lfl-month option[value=""]');
+      if (first) first.textContent = narrow ? 'All months' : 'All statement months';
+    }
+    narrowFilters.addEventListener('change', shortenFilterLabels);
+    shortenFilterLabels();
+
+    // Card-list pills. Variable is the default Kind, so it gets no pill:
+    // just the category (Uncategorised included). Fixed keeps its Kind pill
+    // but drops "Uncategorised" (the norm for bills); a categorised Fixed row
+    // still shows its category. Income and Transfer keep their pills and
+    // sub-pills (e.g. N-wk spread) as before.
+    function txnPillsHTML(t) {
+      const kindHtml = t.kind === 'Variable' ? '' : KindUI.badge(t);
+      const catHtml = t.kind === 'Fixed' && t.category === 'Uncategorised' ? '' : CategoryUI.chip(t);
+      return [kindHtml, catHtml].filter(Boolean).join(' ');
+    }
 
     // Picks a category for these rows and saves it in one request (the
     // table cell, and the bulk bar's Set category). Returns after reloading.
@@ -2551,6 +2602,7 @@
       // Uncategorised count + month options come from what Kind let
       // through, before the category / month filters narrow it further.
       listFilters.update(visible);
+      shortenFilterLabels();
       visible = visible.filter((t) => CategoryUI.matches(t, categoryFilter));
       visible = visible.filter((t) => ListFilters.matches(t, { month: monthFilter }));
       listFilters.summary(visible);
@@ -2618,7 +2670,7 @@
             <div class="txn-row-main">
               <div>
                 <div class="txn-name">${t.payee}</div>
-                <div class="txn-meta">${KindUI.badge(t)} ${CategoryUI.chip(t)} ${metaBits.join(' &middot; ')}</div>
+                <div class="txn-meta">${txnPillsHTML(t)} ${metaBits.join(' &middot; ')}</div>
               </div>
               <div class="txn-amount-block">
                 <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
