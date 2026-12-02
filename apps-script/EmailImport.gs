@@ -1651,6 +1651,12 @@ function parseJagoEmail_(subject, bodyHtml, messageDate) {
   if (/received money in your .+ pocket/i.test(subject)) {
     return parseJagoPocketReceived_(bodyHtml, messageDate);
   }
+  // Checked before the generic table dispatch below: this template's table
+  // has "Amount in IDR" / "Transaction date" rather than "Amount" /
+  // "Transaction Date", so the generic check would bail out on it.
+  if (/purchased foreign currency/i.test(subject)) {
+    return parseJagoFxPurchase_(parseJagoTable_(bodyHtml));
+  }
 
   var table = parseJagoTable_(bodyHtml);
   if (!table['Amount'] || !table['Transaction Date']) return null; // not a shape we recognize → AI fallback
@@ -1823,6 +1829,57 @@ function parseJagoTransfer_(table, amount, date) {
     date: date,
     sof: JAGO_SOF,
     notes: 'Jago transfer' + (to[1] ? ' to ' + to[1] : '')
+  };
+}
+
+// "You have purchased foreign currency💰" — rupiah from a Jago Pocket
+// (usually Main Pocket) converted into the Jago foreign-currency (USD)
+// pocket, e.g. the weekly USD DCA. Validated against a real 2 Dec 2026
+// sample. Its table differs from the other templates: "Amount in USD"
+// ("US$10,86", comma decimal), "Amount in IDR" ("Rp199.998"),
+// "Exchange rate" ("USD 1 = Rp18.416,00"), "Transaction purpose" and a
+// lower-case "Transaction date" — so labels are looked up
+// case-insensitively here.
+//
+// Booked as ONE Expense row on JAGO_SOF with Transfer = TRUE: the money
+// stays the user's own (savings, not spending), so it is kept out of
+// spend/income, and MNAB has no separate account for the USD pocket.
+// If a USD pocket account is ever added to Accounts, return
+// `transferToSof` instead to get the two-leg write.
+function parseJagoFxPurchase_(table) {
+  var get = function (label) {
+    var want = label.toLowerCase();
+    for (var k in table) {
+      if (k.toLowerCase() === want) return table[k];
+    }
+    return null;
+  };
+  var idr = get('Amount in IDR');
+  var dateCell = get('Transaction date');
+  if (!idr || !dateCell) return null; // unrecognized shape → AI fallback
+  var amount = parseIndonesianAmount_(idr[0]);
+  var date = parseIndonesianDate_(dateCell[0]);
+  if (!amount || !date) return null;
+
+  var to = get('To');
+  var currency = (to && to[0]) || 'foreign currency'; // "US Dollars"
+  var fx = get('Amount in USD');
+  var rate = get('Exchange rate');
+  var purpose = get('Transaction purpose');
+
+  var notes = ['Jago FX buy'];
+  if (fx) notes.push(fx[0].replace(/\s+/g, ''));
+  if (rate) notes.push('@ ' + rate[0].replace(/^.*=\s*/, '')); // "USD 1 = Rp18.416,00" → "Rp18.416,00"
+  if (purpose) notes.push('(' + purpose[0] + ')');
+
+  return {
+    payee: 'Jago ' + currency + ' Pocket',
+    type: 'Expense',
+    amount: amount,
+    date: date,
+    sof: JAGO_SOF,
+    transfer: true,
+    notes: notes.join(' ')
   };
 }
 
