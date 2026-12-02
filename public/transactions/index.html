@@ -260,9 +260,13 @@
        one-line-by-default rule actually hold: Date/Account/Amount get a
        fixed px width sized for their realistic content (no ellipsis --
        these should stay fully visible per issue feedback, not truncate),
-       Payee gets a fixed 300px, and Notes (no width set) soaks up whatever's
+       Payee gets a fixed 220px, and Notes (no width set) soaks up whatever's
        left, with Payee/Notes the only two columns that ellipsis-truncate
-       when content doesn't fit. */
+       when content doesn't fit. Cell padding is deliberately tight (4px 5px)
+       and the fixed columns sum to ~854px, so every column -- Notes and the
+       trailing edit pencil included -- fits the 992px content width at the
+       1024px breakpoint without horizontal scroll. txtFitColumnsToWidth()
+       in the script shrinks resizable columns if saved widths would overflow. */
     .txt-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.85rem; }
     .txt-table th {
       text-align: left;
@@ -271,7 +275,7 @@
       font-size: 0.75rem;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      padding: 8px 10px;
+      padding: 4px 5px;
       cursor: pointer;
       user-select: none;
       white-space: nowrap;
@@ -280,14 +284,14 @@
     .txt-table th .txt-sort-arrow { margin-left: 3px; opacity: 0.6; }
     .txt-table th.txt-sorted .txt-sort-arrow { opacity: 1; }
     .txt-table-wrap { overflow-x: auto; }
-    .txt-table td { padding: 8px 10px; border-top: 1px solid #22262f; white-space: nowrap; }
+    .txt-table td { padding: 4px 5px; border-top: 1px solid #22262f; white-space: nowrap; }
     .txt-table td.txt-amount { text-align: right; }
     .txt-table td.txt-truncate,
     .txt-table th.txt-truncate { overflow: hidden; text-overflow: ellipsis; }
     .txt-table td.txt-status-col,
     .txt-table th.txt-status-col,
     .txt-table td.txt-select-col,
-    .txt-table th.txt-select-col { text-align: center; padding-left: 4px; padding-right: 4px; }
+    .txt-table th.txt-select-col { text-align: center; padding-left: 2px; padding-right: 2px; }
     .txt-table tbody tr { cursor: default; }
     .txt-table tbody tr:hover { background: var(--card); }
     .txt-table .txt-amount.income { color: var(--accent); }
@@ -296,8 +300,8 @@
        row that's both (see the mobile-card CSS comment above for why). */
     .txt-table .txt-pending-row td { background: rgba(167,139,250,0.08); }
     .txt-table .txt-pending-row:hover td { background: rgba(167,139,250,0.14); }
-    .txt-table td.txt-pending-col { text-align: center; padding-left: 4px; padding-right: 4px; }
-    .txt-empty-row td { color: var(--muted); text-align: center; padding: 20px 10px; white-space: normal; }
+    .txt-table td.txt-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; }
+    .txt-empty-row td { color: var(--muted); text-align: center; padding: 10px 5px; white-space: normal; }
 
     /* -- inline cell editing (issue #77) -- click a cell to edit it in
        place; the trailing pencil button (.txt-open-btn) still opens the
@@ -307,9 +311,9 @@
     .txt-table td.txt-editable { cursor: text; }
     .txt-table td.txt-editable:hover { background: rgba(255, 255, 255, 0.06); }
     .txt-table td.txt-status-col { cursor: pointer; }
-    .txt-table td.txt-editing { padding: 4px 6px; }
+    .txt-table td.txt-editing { padding: 2px 3px; }
     .txt-table td.txt-cell-saving { opacity: 0.5; pointer-events: none; }
-    .txt-table td.txt-open-col { text-align: center; padding-left: 2px; padding-right: 2px; }
+    .txt-table td.txt-open-col { text-align: center; padding-left: 1px; padding-right: 1px; }
     .txt-open-btn {
       background: transparent;
       border: none;
@@ -607,17 +611,17 @@
     <div class="txt-table-wrap">
       <table class="txt-table" id="txt-table">
         <colgroup id="txt-colgroup">
-          <col data-col="select" style="width: 30px" /> <!-- Row select (issue #78) -->
-          <col data-col="date" style="width: 90px" />   <!-- Date -->
-          <col data-col="payee" style="width: 300px" />  <!-- Payee -->
-          <col data-col="sof" style="width: 140px" />  <!-- Account -->
+          <col data-col="select" style="width: 24px" /> <!-- Row select (issue #78) -->
+          <col data-col="date" style="width: 88px" />   <!-- Date -->
+          <col data-col="payee" style="width: 220px" />  <!-- Payee -->
+          <col data-col="sof" style="width: 110px" />  <!-- Account -->
           <col data-col="amount" style="width: 110px" />  <!-- Amount -->
-          <col data-col="kind" style="width: 92px" />  <!-- Kind (Variable / Fixed / Transfer / Income) -->
-          <col data-col="category" style="width: 140px" />  <!-- Category (C3): tap to change -->
-          <col data-col="cleared" style="width: 34px" />   <!-- Status (C) -->
-          <col data-col="pending" style="width: 78px" />  <!-- Pending / Confirm (issue #49) -- not part of the issue #79 show/hide+resize picker: see COLUMNS comment below -->
+          <col data-col="kind" style="width: 76px" />  <!-- Kind (Variable / Fixed / Transfer / Income) -->
+          <col data-col="category" style="width: 110px" />  <!-- Category (C3): tap to change -->
+          <col data-col="cleared" style="width: 28px" />   <!-- Status (C) -->
+          <col data-col="pending" style="width: 64px" />  <!-- Pending / Confirm (issue #49) -- not part of the issue #79 show/hide+resize picker: see COLUMNS comment below -->
           <col data-col="notes" />                        <!-- Notes: takes the rest -->
-          <col data-col="open" style="width: 28px" />   <!-- Open full sheet (issue #77) -->
+          <col data-col="open" style="width: 24px" />   <!-- Open full sheet (issue #77) -->
         </colgroup>
         <thead>
           <tr>
@@ -827,15 +831,21 @@
     // leave -- giving it a persisted pixel width would turn it into just
     // another fixed column and defeat that "takes the rest" role table-wide.
     const COLUMNS = [
-      { key: 'date', label: 'Date', defaultWidth: 90, minWidth: 70, resizable: true },
-      { key: 'payee', label: 'Payee', defaultWidth: 300, minWidth: 100, resizable: true },
-      { key: 'sof', label: 'Account', defaultWidth: 140, minWidth: 80, resizable: true },
+      { key: 'date', label: 'Date', defaultWidth: 88, minWidth: 70, resizable: true },
+      { key: 'payee', label: 'Payee', defaultWidth: 220, minWidth: 100, resizable: true },
+      { key: 'sof', label: 'Account', defaultWidth: 110, minWidth: 80, resizable: true },
       { key: 'amount', label: 'Amount', defaultWidth: 110, minWidth: 70, resizable: true },
-      { key: 'kind', label: 'Kind', defaultWidth: 92, minWidth: 70, resizable: true },
-      { key: 'category', label: 'Category', defaultWidth: 140, minWidth: 80, resizable: true },
-      { key: 'cleared', label: 'Cleared', defaultWidth: 34, minWidth: 34, resizable: false },
+      { key: 'kind', label: 'Kind', defaultWidth: 76, minWidth: 60, resizable: true },
+      { key: 'category', label: 'Category', defaultWidth: 110, minWidth: 70, resizable: true },
+      { key: 'cleared', label: 'Cleared', defaultWidth: 28, minWidth: 28, resizable: false },
       { key: 'notes', label: 'Notes', defaultWidth: null, minWidth: 80, resizable: false },
     ];
+    // Defaults before the compact-table change. Toggling a column's
+    // visibility persists the whole layout, widths included, so a saved
+    // width equal to one of these was never dragged by hand -- it's the old
+    // default and should follow the new one instead of pinning the table at
+    // its old, scroll-causing size.
+    const TXT_LEGACY_DEFAULT_WIDTHS = { date: 90, payee: 300, sof: 140, kind: 92, category: 140 };
     const TXT_COLUMN_LAYOUT_KEY = 'mnab-txt-column-layout-v1';
 
     function txtDefaultColumnLayout() {
@@ -860,7 +870,8 @@
           if (saved.visible && typeof saved.visible[c.key] === 'boolean') {
             layout.visible[c.key] = saved.visible[c.key];
           }
-          if (c.resizable && saved.widths && Number.isFinite(saved.widths[c.key])) {
+          if (c.resizable && saved.widths && Number.isFinite(saved.widths[c.key])
+              && saved.widths[c.key] !== TXT_LEGACY_DEFAULT_WIDTHS[c.key]) {
             layout.widths[c.key] = Math.max(c.minWidth, saved.widths[c.key]);
           }
         });
@@ -904,6 +915,46 @@
         }
       });
     }
+
+    // Keeps every column on screen: if the visible fixed-width columns plus
+    // Notes' minimum would overflow the table container, shrink the
+    // resizable columns (never below their minWidth) in proportion to how
+    // much room each has above that minimum. Display-only -- the persisted
+    // layout keeps the user's own widths, so a wider window gets them back.
+    // Runs on load, window resize and column show/hide, but not after a
+    // drag, so a deliberate drag wider is still honoured until next load.
+    function txtFitColumnsToWidth() {
+      const wrap = document.querySelector('.txt-table-wrap');
+      if (!wrap || !wrap.clientWidth) return;
+      const cols = [...document.querySelectorAll('#txt-colgroup col')];
+      const byKey = Object.fromEntries(COLUMNS.map((c) => [c.key, c]));
+      let fixed = 0;
+      const shrinkable = [];
+      cols.forEach((col) => {
+        const key = col.dataset.col;
+        const meta = byKey[key];
+        if (meta && !txtColumnLayout.visible[key]) return;
+        if (key === 'notes') { fixed += meta.minWidth; return; }
+        const w = meta && meta.resizable
+          ? (txtColumnLayout.widths[key] || meta.defaultWidth)
+          : parseInt(col.style.width, 10) || 0;
+        if (meta && meta.resizable) {
+          col.style.width = w + 'px';
+          shrinkable.push({ col, w, min: meta.minWidth });
+        }
+        fixed += w;
+      });
+      const over = fixed - wrap.clientWidth;
+      if (over <= 0) return;
+      const room = shrinkable.reduce((sum, s) => sum + Math.max(0, s.w - s.min), 0);
+      if (room <= 0) return;
+      const ratio = Math.min(1, over / room);
+      shrinkable.forEach((s) => {
+        const next = Math.floor(s.w - Math.max(0, s.w - s.min) * ratio);
+        s.col.style.width = Math.max(s.min, next) + 'px';
+      });
+    }
+    window.addEventListener('resize', () => txtFitColumnsToWidth());
 
     function txtVisibleColumnCount() {
       // +3 for the always-visible row-select (issue #78), Pending (issue
@@ -949,6 +1000,7 @@
           }
           txtColumnLayout.visible[key] = cb.checked;
           txtApplyColumnLayout();
+          txtFitColumnsToWidth();
           txtSaveColumnLayout();
           renderTable(txtLastVisible);
         });
@@ -1011,6 +1063,7 @@
 
     function txtInitColumnControls() {
       txtApplyColumnLayout();
+      txtFitColumnsToWidth();
       txtRefreshColumnCheckboxes();
       txtInitColumnResizers();
 
@@ -1029,6 +1082,7 @@
       document.getElementById('txt-columns-reset').addEventListener('click', () => {
         txtColumnLayout = txtDefaultColumnLayout();
         txtApplyColumnLayout();
+        txtFitColumnsToWidth();
         txtSaveColumnLayout();
         txtRefreshColumnCheckboxes();
         renderTable(txtLastVisible);
