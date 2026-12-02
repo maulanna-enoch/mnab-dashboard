@@ -99,7 +99,6 @@ function summarizeSteals(rows, options = {}) {
       else if (dir === 'payback') m.reserveNet -= amount;
     }
   });
-  (rows || []).forEach((r) => { if (r.date && !(Number(r.amount) > 0) && Number(r.fee) > 0) month(r.date.slice(0, 7)).fees += Number(r.fee); });
 
   const keys = [...by.keys()].sort();
   const months = [];
@@ -173,7 +172,6 @@ function registryRows(rows, options = {}) {
       // Counted in the hole on Home (debt.js actualHole).
       inHole: !!reserve && !!r.date && (dir === 'steal' || dir === 'payback')
         && (!startDate || r.date >= startDate) && (!today || r.date <= today),
-      knownType: STEAL_TYPES.includes(r.type),
     };
   }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.rowNumber - a.rowNumber);
 }

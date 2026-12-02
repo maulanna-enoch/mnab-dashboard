@@ -386,7 +386,7 @@ function freedBillsFn(s, dayToDay, billsFor, warnings) {
       const c = addMonths(currentCycle, i);
       const x = forCycle(c);
       if (x !== prev) {
-        upcoming.push({ cycle: c, payday: cycleRange(c).payday, billMonth: addMonths(c, 1), bills: billsFor(addMonths(c, 1)), extra: x, dayToDay: dayToDay + x, weekly: weekly(x) });
+        upcoming.push({ cycle: c, payday: cycleRange(c).payday, bills: billsFor(addMonths(c, 1)), extra: x, weekly: weekly(x) });
         prev = x;
       }
     }
@@ -556,7 +556,6 @@ function applyEnvelopes(inputs, options = {}) {
       categoryColumnFound: cats.columnFound,
       cycle: { month: currentCycle, label: monthLabel(currentCycle), payday: cur.payday, end: cur.end },
       dayToDayMonthly: s.day_to_day_monthly_rp,
-      dayToDayBase: dayToDay,
       dayToDaySet: dayToDay !== null,
       freedBills: freed.summary(currentCycle, fundingNow),
       envelopeFunding: fundingNow,

@@ -1,0 +1,87 @@
+/* Shared look for simple list-and-sheet pages (/settings, /steals): page
+ * frame, panels, tappable rows, tags, buttons, the bottom sheet, form fields
+ * and the toast. Classes are prefixed pk-; pair with shared/page-kit.js.
+ * Page-specific styles stay in the page. */
+:root {
+  color-scheme: light dark;
+  --bg: #0f1115; --card: #1a1d24; --line: #2a2e37; --text: #f4f4f5;
+  --muted: #9ca3af; --dim: #6b7280; --accent: #22c55e; --warn: #fb923c; --negative: #e24b4a;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg); color: var(--text); min-height: 100vh;
+  padding: 20px 16px calc(100px + env(safe-area-inset-bottom));
+}
+button, input, select, textarea { font: inherit; }
+
+/* Page frame */
+.pk-wrap { max-width: var(--page-max-width); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.pk-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.pk-top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; }
+.pk-icon { width: 44px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 10px; }
+.pk-icon svg { width: 22px; height: 22px; }
+.pk-panel { background: var(--card); border-radius: 16px; padding: 16px; }
+.pk-panel.list { padding: 4px 16px; }
+.pk-h2 { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.pk-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
+.pk-warn { font-size: 0.78rem; color: var(--warn); margin-top: 6px; line-height: 1.45; }
+.pk-error { color: #f87171; font-size: 0.9rem; padding: 8px 4px; }
+.pk-loading, .pk-empty { color: var(--muted); text-align: center; padding: 28px 4px; font-size: 0.9rem; }
+.pk-good { color: var(--accent); }
+.pk-bad { color: var(--negative); }
+
+/* Tappable rows */
+.pk-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; min-height: 56px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; cursor: pointer; }
+.pk-row:last-child { border-bottom: none; }
+.pk-row:focus-visible, .pk-focus:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.pk-main { flex: 1; min-width: 0; }
+.pk-name { font-weight: 500; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.pk-amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; font-size: 0.92rem; }
+.pk-amt small { display: block; font-weight: 400; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+.pk-amt small.pk-good { color: var(--accent); }
+.pk-amt small.pk-bad { color: var(--negative); }
+.pk-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
+.pk-tag { display: inline-block; border: 1px solid #374151; border-radius: 999px; padding: 0 7px; font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
+.pk-tag.good { border-color: #14532d; color: #4ade80; }
+.pk-tag.bad { border-color: #5b1d1d; color: #f87171; }
+.pk-tag.warn { border-color: #7c2d12; color: var(--warn); }
+
+/* Segmented control (tabs or a two-way choice) */
+.pk-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; }
+.pk-sheet .pk-seg { background: var(--bg); }
+.pk-seg button { min-height: 40px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; }
+.pk-seg button[aria-selected="true"], .pk-seg button[aria-checked="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+
+/* Buttons */
+.pk-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
+.pk-btn.primary { background: var(--accent); color: #0f1115; }
+.pk-btn.ghost { background: transparent; color: var(--text); border: 1px solid #374151; }
+.pk-btn.danger { background: transparent; color: var(--negative); border: 1px solid #4b1d1d; }
+.pk-btn[disabled] { opacity: 0.55; cursor: default; }
+.pk-pill { background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent); font-size: 0.8rem; padding: 6px 12px; min-height: 32px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+
+/* Bottom sheet (centred dialog on wide screens) */
+.pk-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+.pk-overlay.open { display: flex; }
+.pk-sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); }
+@media (min-width: 700px) { .pk-overlay { align-items: center; } .pk-sheet { border-radius: 18px; } }
+.pk-sheet h2 { margin: 0 0 12px; font-size: 1.1rem; }
+.pk-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.pk-field > span { font-size: 0.8rem; color: var(--muted); }
+.pk-field small { font-size: 0.76rem; color: var(--muted); line-height: 1.45; }
+.pk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pk-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+.pk-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.pk-suffix { display: flex; align-items: center; gap: 8px; }
+.pk-suffix span { color: var(--muted); }
+.pk-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+.pk-actions .grow { flex: 1; }
+.pk-confirm { background: #24180f; border: 1px solid #5b3a1a; border-radius: 12px; padding: 12px; font-size: 0.85rem; line-height: 1.5; margin-top: 12px; }
+.pk-form-error { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
+
+/* Toast */
+.pk-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: #111827; border: 1px solid #374151; color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+.pk-toast.show { opacity: 1; }

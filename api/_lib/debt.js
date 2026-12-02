@@ -436,8 +436,6 @@ function projectDebt(inputs, options = {}) {
     envelopeFunding: round(envelopeFunding),
     dayToDayMonthly: round(dayToDay),
     dayToDayPct: pct(dayToDay, salary),
-    dayToDayBase: typeof s.daytoday_monthly_rp === 'number' ? round(s.daytoday_monthly_rp) : null,
-    dayToDayGrows: !!dayToDayFor && plan.rows.some((r) => Math.round(r.dayToDay) !== Math.round(dayToDay)),
     feeRate,
     billsThisMonth: round(billsFor(currentMonth)),
     billsThisMonthPct: pct(billsFor(currentMonth), salary),

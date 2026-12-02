@@ -15,43 +15,16 @@
 <script src="/shared/pwa.js"></script>
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
+<link rel="stylesheet" href="/shared/page-kit.css" />
 <!--
   Steals from the Future, opened from Home's "Owed to the future" card.
-  Two tabs (state in the URL, ?tab=registry):
-    Summary   the hole and debt-free date (?action=debt), this month vs
-              last, the streak, month by month (what the Steals Summary tab
-              shows, worked out in api/_lib/steals.js) and the payoff plan.
-    Registry  the Steals log, newest first, with add / edit / delete
+  Two tabs (?tab=registry):
+    Summary   the hole and debt-free date (?action=debt), this month vs last,
+              streak, month by month (api/_lib/steals.js) and the payoff plan.
+    Registry  the Steals log with add / edit / delete
               (POST ?action=steal-save / steal-delete).
-  Every id/class here is prefixed sl-.
 -->
 <style>
-  :root {
-    color-scheme: light dark;
-    --bg: #0f1115; --card: #1a1d24; --line: #2a2e37; --text: #f4f4f5;
-    --muted: #9ca3af; --dim: #6b7280; --accent: #22c55e; --warn: #fb923c; --negative: #e24b4a;
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body {
-    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text); min-height: 100vh;
-    padding: 20px 16px calc(100px + env(safe-area-inset-bottom));
-  }
-  button, input, select, textarea { font: inherit; }
-  .sl-wrap { max-width: var(--page-max-width); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-  .sl-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-  .sl-top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; }
-  .sl-icon { width: 44px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 10px; }
-  .sl-icon svg { width: 22px; height: 22px; }
-  .sl-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; }
-  .sl-seg button { min-height: 40px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; }
-  .sl-seg button[aria-selected="true"], .sl-seg button[aria-checked="true"] { background: var(--line); color: var(--text); font-weight: 600; }
-  .sl-panel { background: var(--card); border-radius: 16px; padding: 16px; }
-  .sl-panel.list { padding: 4px 16px; }
-  .sl-h2 { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-  .sl-add { background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent); font-size: 0.8rem; padding: 6px 12px; min-height: 32px; cursor: pointer; text-transform: none; letter-spacing: 0; }
-  /* Summary */
   .sl-hero { text-align: center; }
   .sl-hero .lbl { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
   .sl-hero .big { font-size: 2rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
@@ -59,419 +32,257 @@
   .sl-kv { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 0.9rem; }
   .sl-kv:first-of-type { margin-top: 12px; }
   .sl-kv .k { color: var(--muted); }
-  .sl-kv .v { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
-  .sl-kv .v small { display: block; font-weight: 400; font-size: 0.74rem; color: var(--muted); }
-  .sl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; }
-  .sl-grid div { font-size: 0.74rem; color: var(--muted); }
+  .sl-kv .pk-amt { white-space: normal; }
+  .sl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; font-size: 0.74rem; color: var(--muted); }
   .sl-grid strong { display: block; font-size: 1.05rem; color: var(--text); margin-top: 3px; font-variant-numeric: tabular-nums; }
-  .sl-good { color: var(--accent); }
-  .sl-bad { color: var(--negative); }
-  .sl-tag { display: inline-block; border: 1px solid #374151; border-radius: 999px; padding: 0 7px; font-size: 0.7rem; color: var(--muted); white-space: nowrap; }
-  .sl-tag.good { border-color: #14532d; color: #4ade80; }
-  .sl-tag.bad { border-color: #5b1d1d; color: #f87171; }
-  .sl-tag.hole { border-color: #7c2d12; color: var(--warn); }
   .sl-month { border-bottom: 1px solid var(--line); }
   .sl-month:last-child { border-bottom: none; }
   .sl-month summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 0; min-height: 52px; cursor: pointer; }
   .sl-month summary::-webkit-details-marker { display: none; }
-  .sl-month summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-  .sl-main { flex: 1; min-width: 0; }
-  .sl-name { font-weight: 500; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sl-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
-  .sl-amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
-  .sl-amt small { display: block; font-weight: 400; font-size: 0.74rem; color: var(--muted); }
-  .sl-amt small.sl-good { color: var(--accent); }
-  .sl-amt small.sl-bad { color: var(--negative); }
   .sl-types { list-style: none; margin: 0 0 12px; padding: 0 0 0 4px; font-size: 0.82rem; color: var(--muted); }
   .sl-types li { display: flex; justify-content: space-between; padding: 3px 0; }
-  .sl-plan { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
-  .sl-plan th { text-align: right; color: var(--muted); font-weight: 500; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .sl-plan { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .sl-plan th, .sl-plan td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  .sl-plan th { color: var(--muted); font-weight: 500; }
   .sl-plan th:first-child, .sl-plan td:first-child { text-align: left; }
-  .sl-plan td { text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--line); }
   .sl-plan tr.up td:nth-child(2) { color: var(--accent); }
   .sl-plan tr:last-child td { border-bottom: none; }
-  details.sl-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
-  .sl-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
-  .sl-warn { font-size: 0.78rem; color: var(--warn); margin-top: 6px; }
-  .sl-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: 0.9rem; }
-  .sl-error { color: #f87171; font-size: 0.9rem; padding: 8px 4px; }
-  .sl-loading { color: var(--muted); text-align: center; padding: 32px 0; }
-  /* Registry */
+  .sl-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
   .sl-group-h { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; padding: 12px 0 2px; }
-  .sl-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; min-height: 56px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; cursor: pointer; }
-  .sl-row:last-child { border-bottom: none; }
-  .sl-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
-  .sl-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
-  /* Bottom sheet */
-  .sl-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
-  .sl-btn.primary { background: var(--accent); color: #0f1115; }
-  .sl-btn.ghost { background: transparent; color: var(--text); border: 1px solid #374151; }
-  .sl-btn.danger { background: transparent; color: var(--negative); border: 1px solid #4b1d1d; }
-  .sl-btn[disabled] { opacity: 0.55; cursor: default; }
-  .sl-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
-  .sl-overlay.open { display: flex; }
-  .sl-sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); }
-  @media (min-width: 700px) { .sl-overlay { align-items: center; } .sl-sheet { border-radius: 18px; } }
-  .sl-sheet h2 { margin: 0 0 12px; font-size: 1.1rem; }
-  .sl-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-  .sl-field > span { font-size: 0.8rem; color: var(--muted); }
-  .sl-field small { font-size: 0.74rem; color: var(--dim); line-height: 1.4; }
-  .sl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .sl-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
-  .sl-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
-  .sl-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
-  .sl-actions .grow { flex: 1; }
-  .sl-confirm { background: #24180f; border: 1px solid #5b3a1a; border-radius: 12px; padding: 12px; font-size: 0.85rem; line-height: 1.5; margin-top: 12px; }
-  .sl-form-error { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
-  .sl-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: #111827; border: 1px solid #374151; color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
-  .sl-toast.show { opacity: 1; }
 </style>
 </head>
 <body>
-<div class="sl-wrap" id="sl-app"><div class="sl-loading">Loading…</div></div>
-<div class="sl-overlay" id="sl-overlay" role="dialog" aria-modal="true" aria-labelledby="sl-sheet-title">
-  <div class="sl-sheet" id="sl-sheet"></div>
-</div>
-<div class="sl-toast" id="sl-toast" role="status" aria-live="polite"></div>
+<div class="pk-wrap" id="sl-app"><div class="pk-loading">Loading…</div></div>
 <div id="bnv-root"></div>
 <script src="/shared/modal-a11y.js"></script>
+<script src="/shared/page-kit.js"></script>
 <script src="/shared/bottom-nav.js"></script>
 <script src="/shared/keyboard-nav.js"></script>
 <script>
 (function () {
   'use strict';
+  const { esc, rp, digits, fmtAmount, dmy, monthLabel, getJson, postJson, toast, sheet, icon } = PageKit;
   const app = document.getElementById('sl-app');
-  const overlay = document.getElementById('sl-overlay');
-  const sheet = document.getElementById('sl-sheet');
-  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  const ICON = {
-    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
-    chev: '<svg class="sl-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
-  };
   const TREND = {
-    zero: ['✓ Zero', 'good'],
-    lower: ['✓ Lower', 'good'],
-    'on-track': ['✓ On track', 'good'],
-    'not-lower': ['✗ Not lower', 'bad'],
-    'at-or-above': ['✗ Already ≥ last month', 'bad'],
-    first: ['First month', ''],
+    zero: ['✓ Zero', 'good'], lower: ['✓ Lower', 'good'], 'on-track': ['✓ On track', 'good'],
+    'not-lower': ['✗ Not lower', 'bad'], 'at-or-above': ['✗ Already ≥ last month', 'bad'], first: ['First month', ''],
   };
+  const keyOf = (s) => String(s || '').trim().toLowerCase();
+  const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
 
   let tab = new URLSearchParams(location.search).get('tab') === 'registry' ? 'registry' : 'summary';
   let st = null; // ?action=steals
-  let debt = null; // ?action=debt (null if it failed)
+  let debt = null; // ?action=debt, null if it failed
   let debtError = '';
 
-  // ---- helpers -----------------------------------------------------------
-  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rp = (n) => (n == null || n === '' ? '–' : (n < 0 ? '−' : '') + 'Rp ' + Math.abs(Math.round(n)).toLocaleString('id-ID'));
-  const digits = (s) => String(s || '').replace(/\D/g, '');
-  const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
-  const ymLabel = (ym) => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
-  const ymLong = (ym) => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS_LONG[m - 1]} ${y}`; };
-  const dmy = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
-  const pctLabel = (p) => (typeof p === 'number' ? `${Math.round(p * 1000) / 10}% of salary` : '');
-  const keyOf = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-  function toast(msg) {
-    const t = document.getElementById('sl-toast');
-    t.textContent = msg;
-    t.classList.add('show');
-    clearTimeout(toast.timer);
-    toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
-  }
-  async function getJson(url) {
-    const res = await fetch(url, { cache: 'no-store' });
-    const d = await res.json();
-    if (!res.ok || d.error) throw new Error(d.error || `HTTP ${res.status}`);
-    return d;
-  }
-  async function postJson(url, body) {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-    let d = {};
-    try { d = await res.json(); } catch (e) { /* empty */ }
-    if (!res.ok || d.error) {
-      const err = new Error(d.error || `HTTP ${res.status}`);
-      Object.assign(err, { status: res.status, data: d });
-      throw err;
-    }
-    return d;
-  }
-
-  // ---- data --------------------------------------------------------------
   async function load() {
     try {
-      const [s, d] = await Promise.all([
+      [st, debt] = await Promise.all([
         getJson('/api/cashflow-summary?action=steals'),
         getJson('/api/cashflow-summary?action=debt').catch((err) => { debtError = err.message; return null; }),
       ]);
-      st = s;
-      debt = d;
       render();
     } catch (err) {
-      app.innerHTML = `${headHtml()}<div class="sl-error">Couldn't load: ${esc(err.message)}</div>`;
+      app.innerHTML = `${headHtml()}<div class="pk-error">Couldn't load: ${esc(err.message)}</div>`;
     }
   }
 
   function headHtml() {
-    return `
-      <div class="sl-top"><a class="sl-icon" href="/" aria-label="Back to Home">${ICON.back}</a><h1>Steals from the Future</h1></div>
-      <div class="sl-seg" role="tablist" aria-label="Section">
-        <button role="tab" data-tab="summary" aria-selected="${tab === 'summary'}">Summary</button>
-        <button role="tab" data-tab="registry" aria-selected="${tab === 'registry'}">Registry</button>
-      </div>`;
+    const t = (id, label) => `<button role="tab" data-tab="${id}" aria-selected="${tab === id}">${label}</button>`;
+    return `<div class="pk-top"><a class="pk-icon" href="/" aria-label="Back to Home">${icon.back}</a><h1>Steals from the Future</h1></div>
+      <div class="pk-seg" role="tablist" aria-label="Section">${t('summary', 'Summary')}${t('registry', 'Registry')}</div>`;
   }
 
   function render() {
-    if (!st.tabFound) {
-      app.innerHTML = `${headHtml()}<div class="sl-panel"><p class="sl-note" style="margin:0">There's no Steals tab in your sheet yet. Set it up from Finances › Setup › Steals from the Future… in the sheet, then come back.</p></div>`;
-    } else {
-      app.innerHTML = headHtml() + (tab === 'summary' ? summaryHtml() : registryHtml());
-    }
+    const body = !st.tabFound
+      ? '<div class="pk-panel"><p class="pk-note" style="margin:0">There\'s no Steals tab in your sheet yet. Set it up from Finances › Setup › Steals from the Future… in the sheet, then come back.</p></div>'
+      : (tab === 'summary' ? summaryHtml() : registryHtml());
+    app.innerHTML = headHtml() + body;
     app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
       tab = b.dataset.tab;
       history.replaceState(null, '', tab === 'summary' ? location.pathname : '?tab=registry');
       render();
     }));
-    app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => ACTIONS[b.dataset.act](b.dataset)));
+    app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => stealForm(null)));
+    app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => stealForm(st.rows.find((r) => String(r.rowNumber) === b.dataset.row))));
   }
 
   // ---- Summary tab -------------------------------------------------------
   function heroHtml() {
     if (!debt || !debt.hole) {
       const msg = debt ? (debt.warnings || [])[0] : debtError;
-      return `<div class="sl-panel sl-hero"><div class="lbl">Owed to the future</div><div class="big">—</div>${msg ? `<div class="sl-warn">${esc(msg)}</div>` : ''}</div>`;
+      return `<div class="pk-panel sl-hero"><div class="lbl">Owed to the future</div><div class="big">—</div>${msg ? `<div class="pk-warn">${esc(msg)}</div>` : ''}</div>`;
     }
     const rows = [];
     if (debt.plan) {
       const free = debt.plan.debtFreeMonth
-        ? (debt.hole.amount > 0 && debt.plan.estimatedDate ? `~${dmy(debt.plan.estimatedDate)}` : ymLong(debt.plan.debtFreeMonth))
-        : `Not by ${ymLong(debt.inputs && debt.inputs.horizonEnd)}`;
+        ? (debt.hole.amount > 0 && debt.plan.estimatedDate ? `~${dmy(debt.plan.estimatedDate)}` : monthLabel(debt.plan.debtFreeMonth, true))
+        : `Not by ${monthLabel(debt.inputs && debt.inputs.horizonEnd, true)}`;
       rows.push(['Debt-free (on plan)', esc(free)]);
-      if (debt.pace && debt.pace.weeks) {
-        rows.push([`At your ${debt.pace.weeks}-week pace`, esc(debt.pace.debtFreeMonth ? ymLong(debt.pace.debtFreeMonth) : 'not in sight')]);
-      }
+      if (debt.pace && debt.pace.weeks) rows.push([`At your ${debt.pace.weeks}-week pace`, esc(debt.pace.debtFreeMonth ? monthLabel(debt.pace.debtFreeMonth, true) : 'not in sight')]);
     }
     if (debt.split) {
       const left = debt.split.towardHole;
-      rows.push(['Left for the hole this month', `<span class="${left >= 0 ? 'sl-good' : 'sl-bad'}">${esc(rp(left))}</span><small>salary − ${esc(rp(debt.split.bills))} bills − ${esc(rp(debt.split.dayToDay))} day-to-day</small>`]);
+      rows.push(['Left for the hole this month', `<span class="${left >= 0 ? 'pk-good' : 'pk-bad'}">${esc(rp(left))}</span><small>salary − ${esc(rp(debt.split.bills))} bills − ${esc(rp(debt.split.dayToDay))} day-to-day</small>`]);
     }
     if (debt.hole.paybacks || debt.hole.steals) {
       rows.push(['Taken / put back', `${esc(rp(debt.hole.steals))} / ${esc(rp(debt.hole.paybacks))}${debt.hole.startDate ? `<small>since ${esc(dmy(debt.hole.startDate))}</small>` : ''}`]);
     }
-    return `<div class="sl-panel">
-        <div class="sl-hero">
-          <div class="lbl">Owed to the future</div>
-          <div class="big" style="color:${debt.hole.amount > 0 ? 'var(--negative)' : 'var(--accent)'}">${esc(rp(debt.hole.amount))}</div>
-          <div class="pct">${esc(pctLabel(debt.hole.pctOfSalary))}</div>
-        </div>
-        ${rows.map(([k, v]) => `<div class="sl-kv"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`).join('')}
+    const pct = typeof debt.hole.pctOfSalary === 'number' ? `${Math.round(debt.hole.pctOfSalary * 1000) / 10}% of salary` : '';
+    return `<div class="pk-panel">
+        <div class="sl-hero"><div class="lbl">Owed to the future</div>
+          <div class="big ${debt.hole.amount > 0 ? 'pk-bad' : 'pk-good'}">${esc(rp(debt.hole.amount))}</div><div class="pct">${esc(pct)}</div></div>
+        ${rows.map(([k, v]) => `<div class="sl-kv"><span class="k">${esc(k)}</span><span class="pk-amt">${v}</span></div>`).join('')}
       </div>`;
   }
 
-  function trendTag(trend) {
-    const t = TREND[trend];
-    return t ? `<span class="sl-tag ${t[1]}">${esc(t[0])}</span>` : '';
-  }
+  const trendTag = (trend) => (TREND[trend] ? tag(...TREND[trend]) : '');
 
   function planHtml() {
-    if (!debt || !debt.plan || !debt.plan.months || !debt.plan.months.length) return '';
-    const months = debt.plan.months;
-    // Up to the month the hole is cleared (plus one), at least 12 and at
-    // most 24 rows.
-    let end = months.findIndex((m) => !(m.holeLeft > 0));
-    end = Math.min(months.length, 24, Math.max(12, end < 0 ? 24 : end + 1));
+    const months = debt && debt.plan && debt.plan.months;
+    if (!months || !months.length) return '';
+    // Up to the month after the hole is cleared: at least 12, at most 24 rows.
+    const cleared = months.findIndex((m) => !(m.holeLeft > 0));
+    const end = Math.min(months.length, 24, Math.max(12, cleared < 0 ? 24 : cleared + 1));
     let prev = debt.split ? debt.split.dayToDay : null;
     const rows = months.slice(0, end).map((m) => {
       const up = prev !== null && m.dayToDay > prev;
       prev = m.dayToDay;
-      return `<tr class="${up ? 'up' : ''}"><td>${esc(ymLabel(m.month))}</td><td>${esc(rp(m.dayToDay))}</td><td>${esc(rp(m.bills))}</td><td>${esc(rp(m.holeLeft))}</td></tr>`;
+      return `<tr class="${up ? 'up' : ''}"><td>${esc(monthLabel(m.month))}</td><td>${esc(rp(m.dayToDay))}</td><td>${esc(rp(m.bills))}</td><td>${esc(rp(m.holeLeft))}</td></tr>`;
     }).join('');
-    return `<div class="sl-panel"><details class="sl-more">
+    return `<div class="pk-panel"><details class="sl-more">
         <summary>Payoff plan, month by month</summary>
-        <table class="sl-plan" style="margin-top:8px">
-          <thead><tr><th>Month</th><th>Day-to-day</th><th>Bills</th><th>Hole left</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-        <p class="sl-note" style="margin:8px 0 0">Green = day-to-day goes up as bills end (freed bills, in Settings).</p>
+        <table class="sl-plan"><thead><tr><th>Month</th><th>Day-to-day</th><th>Bills</th><th>Hole left</th></tr></thead><tbody>${rows}</tbody></table>
+        <p class="pk-note" style="margin:8px 0 0">Green = day-to-day goes up as bills end (freed bills, in Settings).</p>
       </details></div>`;
   }
 
   function summaryHtml() {
     const s = st.summary;
-    const thisM = s.thisMonth;
     const months = (s.months || []).map((m) => {
-      const sub = [
-        m.paybacks ? `paid back ${rp(m.paybacks)}` : '',
-        `owed ${rp(m.owed)}`,
-        m.fees ? `fees ${rp(m.fees)}` : '',
-      ].filter(Boolean).join(' · ');
-      const types = (m.byType || []).map((t) => `<li><span>${esc(t.type)}</span><span>${esc(rp(t.amount))}</span></li>`).join('');
+      const sub = [m.paybacks ? `paid back ${rp(m.paybacks)}` : '', `owed ${rp(m.owed)}`, m.fees ? `fees ${rp(m.fees)}` : ''].filter(Boolean).join(' · ');
+      const types = (m.byType || []).map((t) => `<li><span>${esc(t.type)}</span><span>${esc(rp(t.amount))}</span></li>`).join('') || '<li>No steals this month.</li>';
+      const delta = m.delta ? `<small class="${m.delta < 0 ? 'pk-good' : 'pk-bad'}">${m.delta > 0 ? '+' : ''}${esc(rp(m.delta))}</small>` : '';
       return `<details class="sl-month">
-          <summary>
-            <div class="sl-main"><div class="sl-name">${esc(ymLong(m.month))}${m.current ? ' <span class="sl-tag">this month</span>' : ''}</div>
-              <div class="sl-meta">${trendTag(m.trend)}<span>${esc(sub)}</span></div></div>
-            <div class="sl-amt">${esc(rp(m.steals))}${m.delta !== null && m.delta !== 0 ? `<small class="${m.delta < 0 ? 'sl-good' : 'sl-bad'}">${m.delta > 0 ? '+' : ''}${esc(rp(m.delta))}</small>` : ''}</div>
+          <summary class="pk-focus">
+            <div class="pk-main"><div class="pk-name">${esc(monthLabel(m.month, true))}${m.current ? ` ${tag('this month')}` : ''}</div>
+              <div class="pk-meta">${trendTag(m.trend)}<span>${esc(sub)}</span></div></div>
+            <div class="pk-amt">${esc(rp(m.steals))}${delta}</div>
           </summary>
-          ${types ? `<ul class="sl-types">${types}</ul>` : '<ul class="sl-types"><li>No steals this month.</li></ul>'}
+          <ul class="sl-types">${types}</ul>
         </details>`;
     }).join('');
-    return `
-      ${heroHtml()}
-      <div class="sl-panel">
+    return `${heroHtml()}
+      <div class="pk-panel">
         <div class="sl-grid">
-          <div>This month (${esc(ymLabel(thisM.month))})<strong>${esc(rp(thisM.steals))}</strong>${trendTag(thisM.trend)}</div>
+          <div>This month (${esc(monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend)}</div>
           <div>Last month<strong>${esc(rp(s.lastMonth.steals))}</strong></div>
           <div>Streak<strong>${s.streak} month${s.streak === 1 ? '' : 's'} lower</strong></div>
           <div>Fees paid<strong>${esc(rp(s.totals.fees))}</strong></div>
         </div>
-        <p class="sl-note" style="margin:12px 0 0">Goal: every month lower than the one before.</p>
+        <p class="pk-note" style="margin:12px 0 0">Goal: every month lower than the one before.</p>
       </div>
-      <div class="sl-h2"><span>By month</span></div>
-      <section class="sl-panel list" aria-label="Steals by month">${months || '<div class="sl-empty">Nothing logged yet.</div>'}</section>
+      <div class="pk-h2"><span>By month</span></div>
+      <section class="pk-panel list" aria-label="Steals by month">${months || '<div class="pk-empty">Nothing logged yet.</div>'}</section>
       ${planHtml()}
-      <p class="sl-note">"Owed" counts ${esc((st.reserveTypes || []).join(', '))} only: reserves taken and not put back${st.holeStartDate ? `, from ${esc(dmy(st.holeStartDate))}` : ''}. Card cash advances and paylater are left out, since next month's bill pays them.</p>`;
+      <p class="pk-note">"Owed" counts ${esc((st.reserveTypes || []).join(', '))} only: reserves taken and not put back${st.holeStartDate ? `, from ${esc(dmy(st.holeStartDate))}` : ''}. Card cash advances and paylater are left out, since next month's bill pays them.</p>`;
   }
 
   // ---- Registry tab ------------------------------------------------------
   function registryHtml() {
-    const rows = st.rows || [];
-    const groups = [];
-    rows.forEach((r) => {
-      const g = r.date ? r.date.slice(0, 7) : '';
-      let grp = groups.find((x) => x.month === g);
-      if (!grp) { grp = { month: g, items: [] }; groups.push(grp); }
-      grp.items.push(r);
-    });
-    const body = groups.map((g) => `<div class="sl-group-h">${esc(g.month ? ymLong(g.month) : 'No date')}</div>` + g.items.map((r) => {
-      const isSteal = keyOf(r.direction) === 'steal';
-      const isPayback = keyOf(r.direction) === 'payback';
+    let lastMonth = null;
+    const body = (st.rows || []).map((r) => {
+      const month = r.date ? r.date.slice(0, 7) : '';
+      const header = month !== lastMonth ? `<div class="sl-group-h">${esc(month ? monthLabel(month, true) : 'No date')}</div>` : '';
+      lastMonth = month;
+      const dir = keyOf(r.direction);
       const meta = [
         `<span>${esc(dmy(r.date) || 'no date')}</span>`,
-        isSteal ? '<span class="sl-tag bad">Steal</span>' : (isPayback ? '<span class="sl-tag good">Payback</span>' : `<span class="sl-tag">${esc(r.direction || '?')}</span>`),
-        r.inHole ? '<span class="sl-tag hole">in the hole</span>' : '',
+        dir === 'steal' ? tag('Steal', 'bad') : (dir === 'payback' ? tag('Payback', 'good') : tag(r.direction || '?')),
+        r.inHole ? tag('in the hole', 'warn') : '',
         r.source ? `<span>${esc(r.source)}</span>` : '',
       ].join('');
-      return `<button class="sl-row" data-act="edit" data-row="${r.rowNumber}">
-          <div class="sl-main"><div class="sl-name">${esc(r.type || '(no type)')}${r.reason ? `<span style="color:var(--muted);font-weight:400"> · ${esc(r.reason)}</span>` : ''}</div><div class="sl-meta">${meta}</div></div>
-          <div class="sl-amt ${isSteal ? 'sl-bad' : (isPayback ? 'sl-good' : '')}">${isPayback ? '+' : ''}${esc(rp(r.amount))}${r.fee ? `<small>fee ${esc(rp(r.fee))}</small>` : ''}</div>
-          ${ICON.chev}
+      return `${header}<button class="pk-row" data-row="${r.rowNumber}">
+          <div class="pk-main"><div class="pk-name">${esc(r.type || '(no type)')}${r.reason ? `<span style="color:var(--muted);font-weight:400"> · ${esc(r.reason)}</span>` : ''}</div><div class="pk-meta">${meta}</div></div>
+          <div class="pk-amt ${dir === 'steal' ? 'pk-bad' : (dir === 'payback' ? 'pk-good' : '')}">${dir === 'payback' ? '+' : ''}${esc(rp(r.amount))}${r.fee ? `<small>fee ${esc(rp(r.fee))}</small>` : ''}</div>${icon.chev}
         </button>`;
-    }).join('')).join('');
-    return `
-      <div class="sl-h2"><span>Steals log</span><button class="sl-add" data-act="add">+ Add</button></div>
-      <section class="sl-panel list" aria-label="Steals log">${body || '<div class="sl-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div>'}</section>
-      <p class="sl-note">These are the rows of the Steals tab in your sheet. "In the hole" rows count toward Owed to the future.</p>`;
+    }).join('');
+    return `<div class="pk-h2"><span>Steals log</span><button class="pk-pill" data-add>+ Add</button></div>
+      <section class="pk-panel list" aria-label="Steals log">${body || '<div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div>'}</section>
+      <p class="pk-note">These are the rows of the Steals tab in your sheet. "In the hole" rows count toward Owed to the future.</p>`;
   }
-
-  // ---- sheet -------------------------------------------------------------
-  function openSheet(html, focusSel) {
-    sheet.innerHTML = html;
-    overlay.classList.add('open');
-    ModalA11y.open(overlay, { focus: focusSel ? sheet.querySelector(focusSel) : null, onClose: closeSheet });
-    sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheet));
-    sheet.querySelectorAll('[data-amount]').forEach((i) => i.addEventListener('input', () => { i.value = fmtAmount(i.value); }));
-  }
-  function closeSheet() {
-    overlay.classList.remove('open');
-    ModalA11y.close(overlay);
-  }
-  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
-  const formError = (msg) => { const el = sheet.querySelector('.sl-form-error'); if (el) el.textContent = msg || ''; };
-  async function busy(btn, fn) {
-    const label = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = 'Saving…';
-    formError('');
-    try { await fn(); } catch (err) { formError(err.message); } finally { btn.disabled = false; btn.textContent = label; }
-  }
-  const val = (sel) => { const el = sheet.querySelector(sel); return el ? el.value : ''; };
 
   function stealForm(r) {
     const isNew = !r;
     const cols = st.columns || {};
-    r = r || { date: st.today, direction: 'Steal', type: (st.types || [])[0], source: '', amount: '', fee: '', reason: '', notes: '', dueDate: '' };
+    r = r || { date: st.today, direction: 'Steal', type: (st.types || [])[0] };
     const types = (st.types || []).slice();
     if (r.type && !types.some((t) => keyOf(t) === keyOf(r.type))) types.push(r.type); // an old type name stays selectable on its own row
     let direction = keyOf(r.direction) === 'payback' ? 'Payback' : 'Steal';
-    openSheet(`
-      <h2 id="sl-sheet-title">${isNew ? 'Add to the log' : 'Edit log row'}</h2>
-      <div class="sl-field"><span>Direction</span>
-        <div class="sl-seg" role="radiogroup" aria-label="Direction">
-          <button type="button" role="radio" data-dir="Steal" aria-checked="${direction === 'Steal'}">Steal</button>
-          <button type="button" role="radio" data-dir="Payback" aria-checked="${direction === 'Payback'}">Payback</button>
-        </div>
+    const dirBtn = (d) => `<button type="button" role="radio" data-dir="${d}" aria-checked="${direction === d}">${d}</button>`;
+    const text = (id, label, value, placeholder) => `<label class="pk-field"><span>${label}</span><input class="pk-input" id="${id}" value="${esc(value || '')}" placeholder="${placeholder || ''}" />`;
+    sheet.open(`
+      <h2 id="pk-sheet-title">${isNew ? 'Add to the log' : 'Edit log row'}</h2>
+      <div class="pk-field"><span>Direction</span>
+        <div class="pk-seg" role="radiogroup" aria-label="Direction">${dirBtn('Steal')}${dirBtn('Payback')}</div>
         <small id="sl-dir-help"></small>
       </div>
-      <div class="sl-two">
-        <label class="sl-field"><span>Date</span><input class="sl-input" id="sl-f-date" type="date" value="${esc(r.date || '')}" /></label>
-        <label class="sl-field"><span>Type</span><select class="sl-input" id="sl-f-type">${types.map((t) => `<option ${keyOf(t) === keyOf(r.type) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+      <div class="pk-two">
+        <label class="pk-field"><span>Date</span><input class="pk-input" id="sl-f-date" type="date" value="${esc(r.date || '')}" /></label>
+        <label class="pk-field"><span>Type</span><select class="pk-input" id="sl-f-type">${types.map((t) => `<option ${keyOf(t) === keyOf(r.type) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       </div>
-      <label class="sl-field"><span>Amount</span><input class="sl-input" id="sl-f-amount" inputmode="numeric" data-amount value="${esc(fmtAmount(r.amount))}" placeholder="0" /><small>Rupiah, without the fee.</small></label>
-      ${cols.fee ? `<label class="sl-field"><span>Fee</span><input class="sl-input" id="sl-f-fee" inputmode="numeric" data-amount value="${esc(fmtAmount(r.fee))}" placeholder="0" /><small>Optional: cash advance fee, interest, redemption fee.</small></label>` : ''}
-      ${cols.source ? `<label class="sl-field"><span>Source</span><input class="sl-input" id="sl-f-source" list="sl-sources" value="${esc(r.source || '')}" placeholder="e.g. Bibit RDPU" /><datalist id="sl-sources">${(st.sources || []).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></label>` : ''}
-      ${cols.reason ? `<label class="sl-field"><span>Reason</span><input class="sl-input" id="sl-f-reason" value="${esc(r.reason || '')}" placeholder="Why it was needed" /></label>` : ''}
-      ${cols.dueDate ? `<label class="sl-field"><span>Due date</span><input class="sl-input" id="sl-f-due" type="date" value="${esc(r.dueDate || '')}" /><small>Optional: when it has to be paid back; a push reminds you.</small></label>` : ''}
-      ${cols.notes ? `<label class="sl-field"><span>Notes</span><input class="sl-input" id="sl-f-notes" value="${esc(r.notes || '')}" /></label>` : ''}
-      <div class="sl-form-error" role="alert"></div>
+      <label class="pk-field"><span>Amount</span><input class="pk-input" id="sl-f-amount" inputmode="numeric" data-amount value="${esc(fmtAmount(r.amount))}" placeholder="0" /><small>Rupiah, without the fee.</small></label>
+      ${cols.fee ? `<label class="pk-field"><span>Fee</span><input class="pk-input" id="sl-f-fee" inputmode="numeric" data-amount value="${esc(fmtAmount(r.fee))}" placeholder="0" /><small>Optional: cash advance fee, interest, redemption fee.</small></label>` : ''}
+      ${cols.source ? `${text('sl-f-source', 'Source', r.source, 'e.g. Bibit RDPU').replace('<input', '<input list="sl-sources"')}<datalist id="sl-sources">${(st.sources || []).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></label>` : ''}
+      ${cols.reason ? `${text('sl-f-reason', 'Reason', r.reason, 'Why it was needed')}</label>` : ''}
+      ${cols.dueDate ? `<label class="pk-field"><span>Due date</span><input class="pk-input" id="sl-f-due" type="date" value="${esc(r.dueDate || '')}" /><small>Optional: when it has to be paid back; a push reminds you.</small></label>` : ''}
+      ${cols.notes ? `${text('sl-f-notes', 'Notes', r.notes)}</label>` : ''}
+      <div class="pk-form-error" role="alert"></div>
       <div id="sl-confirm-slot"></div>
-      <div class="sl-actions">
-        ${isNew ? '' : '<button class="sl-btn danger" id="sl-del">Delete</button>'}
+      <div class="pk-actions">
+        ${isNew ? '' : '<button class="pk-btn danger" id="sl-del">Delete</button>'}
         <span class="grow"></span>
-        <button class="sl-btn ghost" data-close>Cancel</button>
-        <button class="sl-btn primary" id="sl-save">Save</button>
+        <button class="pk-btn ghost" data-close>Cancel</button>
+        <button class="pk-btn primary" id="sl-save">Save</button>
       </div>`, '#sl-f-amount');
+    const el = sheet.el;
     const help = () => {
-      sheet.querySelector('#sl-dir-help').textContent = direction === 'Steal'
+      el.querySelector('#sl-dir-help').textContent = direction === 'Steal'
         ? 'Took money from your future self.'
         : 'Put it back, e.g. topped the reksadana up again. Pick the type being repaid.';
+      el.querySelectorAll('[data-dir]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.dir === direction)));
     };
     help();
-    sheet.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => {
-      direction = b.dataset.dir;
-      sheet.querySelectorAll('[data-dir]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.dir === direction)));
-      help();
-    }));
+    el.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => { direction = b.dataset.dir; help(); }));
     const original = isNew ? null : { date: r.date || '', direction: r.direction, amount: r.amount };
-    const save = sheet.querySelector('#sl-save');
-    save.addEventListener('click', () => busy(save, async () => {
+    const save = el.querySelector('#sl-save');
+    save.addEventListener('click', () => sheet.busy(save, async () => {
+      const v = sheet.val;
       const steal = {
-        date: val('#sl-f-date'),
-        direction,
-        type: val('#sl-f-type'),
-        amount: digits(val('#sl-f-amount')),
-        fee: digits(val('#sl-f-fee')),
-        source: val('#sl-f-source'),
-        reason: val('#sl-f-reason'),
-        notes: val('#sl-f-notes'),
-        dueDate: val('#sl-f-due'),
+        date: v('#sl-f-date'), direction, type: v('#sl-f-type'), amount: digits(v('#sl-f-amount')), fee: digits(v('#sl-f-fee')),
+        source: v('#sl-f-source'), reason: v('#sl-f-reason'), notes: v('#sl-f-notes'), dueDate: v('#sl-f-due'),
       };
       if (!steal.amount) throw new Error('Type an amount.');
       const res = await postJson('/api/cashflow-summary?action=steal-save', { rowNumber: isNew ? null : r.rowNumber, original, steal });
-      closeSheet();
-      toast(isNew ? `Added ${steal.direction.toLowerCase()} of ${rp(Number(steal.amount))}` : (res.changed && res.changed.length ? 'Saved' : 'Nothing changed'));
+      sheet.close();
+      toast(isNew ? `Added ${direction.toLowerCase()} of ${rp(Number(steal.amount))}` : (res.changed && res.changed.length ? 'Saved' : 'Nothing changed'));
       await load();
     }));
-    const del = sheet.querySelector('#sl-del');
+    const del = el.querySelector('#sl-del');
     if (del) del.addEventListener('click', () => {
-      const slot = sheet.querySelector('#sl-confirm-slot');
-      slot.innerHTML = `<div class="sl-confirm">Delete this ${esc(keyOf(r.direction) || 'row')} of <strong>${esc(rp(r.amount))}</strong> on ${esc(dmy(r.date) || 'no date')}? It's removed from the Steals tab.
-        <div class="sl-actions"><span class="grow"></span><button class="sl-btn danger" id="sl-del-yes">Delete row</button></div></div>`;
+      const slot = el.querySelector('#sl-confirm-slot');
+      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(keyOf(r.direction) || 'row')} of <strong>${esc(rp(r.amount))}</strong> on ${esc(dmy(r.date) || 'no date')}? It's removed from the Steals tab.
+        <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="sl-del-yes">Delete row</button></div></div>`;
       const yes = slot.querySelector('#sl-del-yes');
       yes.focus();
-      yes.addEventListener('click', () => busy(yes, async () => {
+      yes.addEventListener('click', () => sheet.busy(yes, async () => {
         await postJson('/api/cashflow-summary?action=steal-delete', { rowNumber: r.rowNumber, original });
-        closeSheet();
+        sheet.close();
         toast('Deleted');
         await load();
       }));
     });
   }
-
-  const ACTIONS = {
-    add: () => stealForm(null),
-    edit: (d) => stealForm((st.rows || []).find((r) => String(r.rowNumber) === String(d.row))),
-  };
 
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
   KeyboardNav.mount();
