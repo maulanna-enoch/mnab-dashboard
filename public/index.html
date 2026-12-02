@@ -199,6 +199,7 @@
   .hw-delta { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
   .hw-delta.up { color: #fb923c; }
   .hw-delta.down { color: #4ade80; }
+  .hw-env { margin-top: 2px; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
   .hw-stack { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin-top: 12px; background: #2a2e37; }
   .hw-stack span { display: block; min-width: 3px; }
   .hw-rows { list-style: none; margin: 12px 0 0; padding: 0; }
@@ -553,10 +554,11 @@
       const cats = where.categories || [];
       const total = where.total || 0;
       // Envelope spending isn't in the weekly budget, so not in these
-      // figures either: one line says what went to envelopes instead.
+      // figures either: one line right under the total says how much went
+      // to envelopes instead (no envelope names; the Envelopes card has them).
       const env = where.envelopes && where.envelopes.count ? where.envelopes : null;
       const envLine = env
-        ? `<div class="hw-foot">+ ${formatIDR(env.total)} from envelopes (${escapeHtml(env.items.map((e) => e.name).join(', '))})</div>`
+        ? `<div class="hw-env">+ ${formatIDR(env.total)} from envelopes</div>`
         : '';
       if (!total) {
         body.innerHTML = `<div class="hw-foot" style="margin-top:10px">Nothing spent from the weekly budget yet this week. Tap to see past weeks and months.</div>${envLine}`;
@@ -591,11 +593,11 @@
       if (uncat && uncat.amount) foot.push(`<span class="hw-uncat">${formatIDR(uncat.amount)} has no category yet</span>`);
 
       body.innerHTML = `
-        <div class="hw-total"><strong>${formatIDR(total)}</strong>${delta}</div>
+        <div class="hw-total"><strong>${formatIDR(total)}</strong>${delta}</div>${envLine}
         <div class="hw-stack" role="img" aria-label="Share of this week's spending by category">${
           cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${escapeHtml(fillOf(c.name))}"></span>`).join('')}</div>
         <ul class="hw-rows">${rows.join('')}</ul>
-        ${foot.map((f) => `<div class="hw-foot">${f}</div>`).join('')}${envLine}`;
+        ${foot.map((f) => `<div class="hw-foot">${f}</div>`).join('')}`;
       card.setAttribute('aria-label', `Where it went this week: ${formatIDR(total)}${top[0] ? `, most on ${top[0].name}` : ''}. Open the full breakdown.`);
     }
 
