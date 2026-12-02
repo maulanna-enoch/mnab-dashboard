@@ -20,7 +20,10 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 // Every setting the app knows about. `default: null` means "no sensible
 // default -- the page should ask the user to fill it in".
 const SETTINGS_SCHEMA = {
-  weekly_allowance_rp: { type: 'rupiah', default: null, description: 'Weekly variable-spending allowance, in Rp' },
+  weekly_allowance_rp: { type: 'rupiah', default: null, description: 'Weekly variable-spending allowance, in Rp (ignored while daytoday_monthly_rp is set)' },
+  // Envelopes (api/_lib/envelopes.js): one monthly total for weekly
+  // allowance + envelopes; the weekly allowance is worked out from it.
+  daytoday_monthly_rp: { type: 'rupiah', default: null, optional: true, description: 'Day-to-day total per month, in Rp: weekly allowance + envelopes. Weekly = (this - envelopes) x 12 / 52. Blank = use weekly_allowance_rp' },
   week_start_day: { type: 'weekday', default: 'Wednesday', description: 'First day of the budget week' },
   rollover_enabled: { type: 'boolean', default: true, description: 'Carry unspent allowance into the next week' },
   rollover_cap_rp: { type: 'rupiah', default: null, description: 'Max carried over, in Rp (blank = no cap)' },
@@ -161,7 +164,10 @@ function parseSettings(rows) {
   }
 
   Object.keys(SETTINGS_SCHEMA).forEach((k) => {
-    if (values[k] === null && k !== 'rollover_cap_rp' && !SETTINGS_SCHEMA[k].optional) warnings.push(`${k} is not set.`);
+    if (values[k] !== null || k === 'rollover_cap_rp' || SETTINGS_SCHEMA[k].optional) return;
+    // The day-to-day total stands in for the weekly allowance.
+    if (k === 'weekly_allowance_rp' && values.daytoday_monthly_rp !== null) return;
+    warnings.push(`${k} is not set.`);
   });
 
   values.week_start_index = WEEKDAYS.indexOf(values.week_start_day);

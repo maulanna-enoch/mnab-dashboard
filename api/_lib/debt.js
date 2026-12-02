@@ -41,8 +41,14 @@
 // fraction of salary; MNAB runs it in rupiah. Same function either way.
 //
 // Inputs that differ from the sheet only in where they come from:
-//   - dayToDay  = weekly_allowance_rp * 52 / 12 (the sheet's weekly
+//   - dayToDay  = day_to_day_monthly_rp when the caller worked it out
+//                 (api/_lib/envelopes.js: daytoday_monthly_rp, or the
+//                 weekly allowance * 52 / 12 + envelope funding); else
+//                 weekly_allowance_rp * 52 / 12 (the sheet's weekly
 //                 allowance is the monthly figure * 12 / 52)
+//   - split     = this month's salary - bills - dayToDay: what's left for
+//                 the hole (negative = borrowing more). Home shows it
+//                 under the debt card.
 //   - bills     = the installmentsbills registry (WS2). A bill counts from
 //                 its Starts month (blank = always) until its "first
 //                 statement free" month, which is the sheet's rule:
@@ -398,13 +404,15 @@ function projectDebt(inputs, options = {}) {
   };
 
   if (salary === null) warnings.push('monthly_salary_rp is not set -- no projection.');
-  if (allowance === null) warnings.push('weekly_allowance_rp is not set -- no projection.');
-  if (!hole || salary === null || allowance === null) return out;
+  const dayToDaySet = typeof s.day_to_day_monthly_rp === 'number';
+  if (allowance === null && !dayToDaySet) warnings.push('weekly_allowance_rp is not set -- no projection.');
+  if (!hole || salary === null || (allowance === null && !dayToDaySet)) return out;
 
   const billsFor = planBillsFn(inputs.billRows, inputs.isCardRow);
   const extra = extraIncomeFn(s, salary);
   extra.warnings.forEach((w) => warnings.push(w));
-  const dayToDay = allowance * WEEKS_PER_MONTH;
+  const dayToDay = dayToDaySet ? s.day_to_day_monthly_rp : allowance * WEEKS_PER_MONTH;
+  const envelopeFunding = typeof s.envelope_funding_monthly_rp === 'number' ? s.envelope_funding_monthly_rp : 0;
   const startMonth = addMonths(currentMonth, 1);
   const months = Number.isInteger(options.months) && options.months > 0 ? Math.min(options.months, 240) : DEFAULT_HORIZON_MONTHS;
   const base = { startMonth, months, salary, feeRate, billsFor, extraFor: extra.fn };
@@ -413,7 +421,8 @@ function projectDebt(inputs, options = {}) {
 
   out.inputs = {
     salary: round(salary),
-    weeklyAllowance: round(allowance),
+    weeklyAllowance: allowance === null ? null : round(allowance),
+    envelopeFunding: round(envelopeFunding),
     dayToDayMonthly: round(dayToDay),
     dayToDayPct: pct(dayToDay, salary),
     feeRate,
@@ -423,6 +432,19 @@ function projectDebt(inputs, options = {}) {
     raise: extra.raise,
     startMonth,
     horizonEnd: plan.horizonEnd,
+  };
+  // Option B check: salary - this month's bills - day-to-day = toward the hole.
+  const billsNow = billsFor(currentMonth);
+  const towardHole = salary - billsNow - dayToDay;
+  out.split = {
+    month: currentMonth,
+    salary: round(salary),
+    bills: round(billsNow),
+    dayToDay: round(dayToDay),
+    weekly: allowance === null ? null : round(allowance),
+    envelopes: round(envelopeFunding),
+    towardHole: round(towardHole),
+    towardHolePct: pct(towardHole, salary),
   };
   if (!extra.thr) warnings.push('No THR in the projection (thr_date not set).');
   if (!extra.raise) warnings.push('No raises in the projection (first_raise_date not set).');

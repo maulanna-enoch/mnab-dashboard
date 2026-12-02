@@ -31,7 +31,12 @@
 //     returned history, so carries can shift as that window slides; a
 //     warning says so.
 //   - The current allowance is applied to every week (the Settings tab
-//     keeps no history of past allowances).
+//     keeps no history of past allowances) -- unless options.allowanceFor
+//     gives a week its own (envelopes: api/_lib/envelopes.js).
+//   - Envelopes: options.envelopeOf(line) names the envelope a Variable
+//     line is paid from, or null. Those lines leave the weekly budget (and
+//     its history) and are counted against their envelope instead; this
+//     week's are listed in `envelopeTransactions`.
 //   - Spread income ("boosts"): a plain Income row (Kind Income -- not a
 //     transfer, not an offset) with `Spread Weeks` = N adds its amount to
 //     the allowance of N budget weeks, starting with the week of its Date:
@@ -205,7 +210,8 @@ function stripDay(line) {
 }
 
 // settings: the `values` object from parseSettings().
-// options: { nowMs, asOf ('YYYY-MM-DD'), historyWeeks, includeTransactions }
+// options: { nowMs, asOf ('YYYY-MM-DD'), historyWeeks, includeTransactions,
+//            envelopeOf(line) -> name | null, allowanceFor(weekStartDay) -> Rp }
 function computeWeek(rows, settings, options = {}) {
   const warnings = [];
   const s = settings || {};
@@ -241,7 +247,16 @@ function computeWeek(rows, settings, options = {}) {
   }
   if (allowance === null) warnings.push('weekly_allowance_rp is not set -- showing spending only.');
 
-  const { lines, excluded, undatedCount } = variableLines(rows);
+  const { lines: allLines, excluded, undatedCount } = variableLines(rows);
+  const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
+  const lines = [];
+  const envelopeLines = [];
+  allLines.forEach((l) => {
+    const env = envelopeOf ? envelopeOf(l) : null;
+    if (env) envelopeLines.push({ ...l, envelope: env });
+    else lines.push(l);
+  });
+  const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
   const boosts = spreadBoosts(rows, weekStartIndex);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted in any week.`);
 
@@ -274,7 +289,8 @@ function computeWeek(rows, settings, options = {}) {
     if (ws === currentStart) week.boosts = wb.from;
     if (allowance !== null && !beforeStart) {
       const carryIn = rolloverEnabled ? carry : 0;
-      const available = Math.max(0, allowance + wb.total + carryIn);
+      const weekAllowance = allowanceFor ? allowanceFor(ws) : allowance;
+      const available = Math.max(0, weekAllowance + wb.total + carryIn);
       const left = available - spent;
       let carryOut = 0;
       if (rolloverEnabled) {
@@ -282,7 +298,7 @@ function computeWeek(rows, settings, options = {}) {
         // The cap limits carried allowance only; unspent boost carries in full.
         if (carryOut > 0 && rolloverCap !== null) carryOut = Math.min(carryOut, rolloverCap + wb.total);
       }
-      Object.assign(week, { allowance, carryIn, available, left, carryOut, kept: spent <= available });
+      Object.assign(week, { allowance: weekAllowance, carryIn, available, left, carryOut, kept: spent <= available });
       carry = carryOut;
     } else {
       Object.assign(week, { allowance, carryIn: null, available: null, left: null, carryOut: null, kept: null });
@@ -300,6 +316,13 @@ function computeWeek(rows, settings, options = {}) {
   delete current.kept;
   const currentLines = (linesByWeek.get(currentStart) || []).slice().sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber);
   if (options.includeTransactions !== false) current.transactions = currentLines.map(stripDay);
+  const currentEnvelopeLines = envelopeLines.filter((l) => weekStartFor(l.day, weekStartIndex) === currentStart);
+  current.envelopeSpent = currentEnvelopeLines.reduce((a, l) => a + l.amount, 0);
+  if (options.includeTransactions !== false) {
+    current.envelopeTransactions = currentEnvelopeLines
+      .sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber)
+      .map(stripDay);
+  }
 
   const history = weeks.filter((w) => {
     const d = dayFromIso(w.start);
