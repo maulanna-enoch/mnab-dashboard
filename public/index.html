@@ -552,8 +552,14 @@
       card.hidden = false;
       const cats = where.categories || [];
       const total = where.total || 0;
+      // Envelope spending isn't in the weekly budget, so not in these
+      // figures either: one line says what went to envelopes instead.
+      const env = where.envelopes && where.envelopes.count ? where.envelopes : null;
+      const envLine = env
+        ? `<div class="hw-foot">+ ${formatIDR(env.total)} from envelopes (${escapeHtml(env.items.map((e) => e.name).join(', '))})</div>`
+        : '';
       if (!total) {
-        body.innerHTML = '<div class="hw-foot" style="margin-top:10px">Nothing spent yet this week. Tap to see past weeks and months.</div>';
+        body.innerHTML = `<div class="hw-foot" style="margin-top:10px">Nothing spent from the weekly budget yet this week. Tap to see past weeks and months.</div>${envLine}`;
         return;
       }
       const colourOf = (name) => (name === CategoryUI.UNCATEGORISED ? null : CategoryUI.colourFor(name));
@@ -589,7 +595,7 @@
         <div class="hw-stack" role="img" aria-label="Share of this week's spending by category">${
           cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${escapeHtml(fillOf(c.name))}"></span>`).join('')}</div>
         <ul class="hw-rows">${rows.join('')}</ul>
-        ${foot.map((f) => `<div class="hw-foot">${f}</div>`).join('')}`;
+        ${foot.map((f) => `<div class="hw-foot">${f}</div>`).join('')}${envLine}`;
       card.setAttribute('aria-label', `Where it went this week: ${formatIDR(total)}${top[0] ? `, most on ${top[0].name}` : ''}. Open the full breakdown.`);
     }
 

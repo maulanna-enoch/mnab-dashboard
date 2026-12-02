@@ -152,6 +152,8 @@
   .edit-btn:disabled { opacity: 0.4; cursor: default; }
   .edit-btn svg { width: 18px; height: 18px; }
 
+  .tag-env { border: 1px solid #60a5fa; color: #93c5fd; border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
+  .env-line { font-size: 0.85rem; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .two-col { display: flex; flex-direction: column; gap: 12px; }
   @media (min-width: 900px) {
     .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -318,7 +320,7 @@
       <div class="top">
         <a class="icon-btn" href="/" aria-label="Back to Home">${ICON.back}</a>
         <h1>Where it went</h1>
-        <span class="pill">Variable only</span>
+        <span class="pill">Weekly budget</span>
       </div>`;
   }
 
@@ -374,7 +376,25 @@
       ? `<div class="more">+ ${d.morePayees.count} more payee${d.morePayees.count === 1 ? '' : 's'} · ${esc(rp(d.morePayees.amount))}</div>`
       : '';
 
-    const emptyMsg = d.inProgress ? `Nothing spent this ${word} yet.` : `No Variable spending this ${word}.`;
+    // Envelope spending: not in the weekly budget, so listed apart, by
+    // category, each row opening the same category detail.
+    const env = d.envelopes && d.envelopes.count ? d.envelopes : null;
+    const envRows = env ? env.items.map((e) => e.categories.map((c) => `
+        <a class="row" href="${esc(urlFor(Object.assign({}, state, { category: c.name })))}" data-cat="${esc(c.name)}">
+          ${tile(c.name)}
+          <div class="row-main">
+            <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num${c.amount < 0 ? ' neg' : ''}">${esc(rp(c.amount))}</span></div>
+            <div class="row-meta"><span class="lhs"><span class="tag-env">${esc(e.name)} envelope</span><span>${txns(c.count)}</span></span>${deltaHtml(c.amount, c.compareAmount, d, true)}</div>
+          </div>
+          ${ICON.chev}
+        </a>`).join('')).join('') : '';
+    const envSection = env && state.view === 'cat'
+      ? `<h2 class="h2">From envelopes · ${esc(rp(env.total))}</h2><section class="panel list" aria-label="From envelopes">${envRows}</section>`
+      : '';
+    const envSummary = env
+      ? `<div class="env-line">+ ${esc(rp(env.total))} from envelopes (${esc(env.items.map((e) => e.name).join(', '))}), not counted above</div>`
+      : '';
+    const emptyMsg = d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`;
     const list = !cats.length
       ? `<div class="panel"><div class="empty">${emptyMsg}</div></div>`
       : (state.view === 'payee'
@@ -401,10 +421,11 @@
       </div>
       <div class="two-col">
         <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
-          <div class="eyebrow">Variable spent</div>
+          <div class="eyebrow">${env ? 'Weekly budget spent' : 'Variable spent'}</div>
           <div class="big-row"><span class="big num">${esc(rp(total))}</span>${deltaHtml(total, d.compare.total, d)}</div>
           <div class="line2">${allowanceLine}</div>
           ${total ? `<div class="stack" role="img" aria-label="Share of spending by category">${stack}</div><div class="legend">${legend}</div>` : ''}
+          ${envSummary}
         </section>
         <div style="display:flex;flex-direction:column;gap:12px">
           <div class="seg" role="tablist" aria-label="Group by">
@@ -412,9 +433,10 @@
             <button role="tab" data-view="payee" aria-selected="${state.view === 'payee'}">Top payees</button>
           </div>
           ${list}
+          ${envSection}
         </div>
       </div>
-      <p class="note">Counts Variable spending only: fixed bills, installments and card statement payments are left out. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
+      <p class="note">Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, and spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
     bindCommon();
   }
 
@@ -464,7 +486,7 @@
           <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
           <div class="row-main">
             <div class="row-name">${esc(t.payee || '(no payee)')}</div>
-            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}</span></div>
+            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}</span></div>
           </div>
           <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
         </button>
@@ -481,7 +503,11 @@
       <div class="two-col">
         <section class="panel" aria-label="Summary">
           <div class="big-row" style="margin-top:0"><span class="big num" style="font-size:2rem">${esc(rp(x.amount))}</span>${deltaHtml(x.amount, x.compareAmount, d)}</div>
-          <div class="line2">${share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s Variable spending`} · ${txns(x.count)}</div>
+          <div class="line2">${x.envelope
+            ? (x.envelopeAmount === x.amount
+              ? `Paid from the ${esc(x.envelope)} envelope, not the weekly budget`
+              : `${esc(rp(x.envelopeAmount))} paid from the ${esc(x.envelope)} envelope, the rest from the weekly budget`)
+            : (share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s weekly-budget spending`)} · ${txns(x.count)}</div>
           <div class="hist-head"><span class="eyebrow" style="font-size:0.75rem">Last ${hist.length} ${word}s</span><span>avg ${esc(rp(avg))}</span></div>
           <div class="hist" role="img" aria-label="${esc(x.name)} spending over the last ${hist.length} ${word}s">
             ${avg ? `<div class="avg" style="bottom:${Math.round((avg / maxH) * 84)}px"></div>` : ''}
