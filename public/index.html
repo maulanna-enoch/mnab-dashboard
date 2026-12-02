@@ -217,7 +217,8 @@
   .he-card { text-align: left; }
   .he-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .he-head .label { margin-bottom: 0; }
-  .he-cycle { font-size: 0.78rem; color: var(--muted); }
+  .he-cycle { font-size: 0.78rem; color: var(--muted); flex: 1; text-align: right; }
+  .he-manage { font-size: 0.8rem; color: var(--accent); text-decoration: none; padding: 6px 0 6px 8px; }
   .he-env { padding: 12px 0 0; }
   .he-env + .he-env { border-top: 1px solid #2a2e37; margin-top: 12px; }
   .he-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -273,6 +274,7 @@
     <div class="he-head">
       <div class="label">Envelopes</div>
       <span class="he-cycle" id="he-cycle"></span>
+      <a class="he-manage" href="/manage" aria-label="Manage envelopes and categories">Manage</a>
     </div>
     <div id="he-body"></div>
   </div>

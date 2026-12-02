@@ -54,6 +54,16 @@
 //                                daytoday_monthly_rp Settings row. Only
 //                                adds what's missing (setupEnvelopes() in
 //                                api/_lib/sheets.js).
+//
+// Envelope management (the /manage page; logic in api/_lib/manage.js),
+// POST with a JSON body:
+//   ?action=envelope-save    { original, envelope: { name, kind,
+//                             monthlyRp, amountNeeded, neededBy,
+//                             startMonth, active, notes } } -- original =
+//                             the current name when editing, null to add.
+//   ?action=envelope-delete  { name }
+//   ?action=override-save    { envelope, month, rp, notes, originalMonth }
+//   ?action=override-delete  { envelope, month }
 const {
   fetchSettings,
   fetchClassifiedTransactionRows,
@@ -68,6 +78,7 @@ const { SETTINGS_SCHEMA } = require('./_lib/settings');
 const { computeWeek, jakartaToday, isoFromDay } = require('./_lib/week');
 const { projectDebt } = require('./_lib/debt');
 const { computeWhere } = require('./_lib/where');
+const manage = require('./_lib/manage');
 const { KIND_CARD_BILL } = require('./_lib/bills');
 
 async function actionSettings(res) {
@@ -199,6 +210,32 @@ async function actionEnvelopes(req, res) {
   res.status(200).json({ ...ctx.envelopes, settingsWarnings: ctx.settingsWarnings, updatedAt: new Date().toISOString() });
 }
 
+const MANAGE_ACTIONS = {
+  'envelope-save': (s, b) => manage.saveEnvelope(s, b.original || null, b.envelope || {}),
+  'envelope-delete': (s, b) => manage.deleteEnvelope(s, b.name),
+  'override-save': (s, b) => manage.saveOverride(s, b),
+  'override-delete': (s, b) => manage.deleteOverride(s, b),
+};
+
+async function actionManage(req, res, action) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: `Use POST for ?action=${action}` });
+    return;
+  }
+  try {
+    const result = await MANAGE_ACTIONS[action](getWriteSheetsClient(), req.body || {});
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof manage.ManageError) {
+      res.status(err.status).json({ error: err.message, setupNeeded: err.setupNeeded });
+      return;
+    }
+    throw err;
+  }
+}
+
 async function actionEnvelopesSetup(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -218,6 +255,7 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
     if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
     if (req.query && req.query.action === 'envelopes-setup') return await actionEnvelopesSetup(req, res);
+    if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
 
     res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes or ?action=settings.' });
   } catch (err) {

@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Envelopes & categories · MNAB</title>
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="theme-color" content="#0f1115" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="MNAB" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<script src="/shared/pwa.js"></script>
+<link rel="stylesheet" href="/shared/responsive.css" />
+<link rel="stylesheet" href="/shared/bottom-nav.css" />
+<!--
+  Manage envelopes, one-off envelope amounts and categories without opening
+  the sheet. Reads: ?action=envelopes (cashflow-summary) and
+  ?action=categories&details=1 (payees-list). Writes: the envelope-*,
+  override-* and category-* actions (api/_lib/manage.js), which explain
+  what a rename or delete moves. State lives in the URL (?tab=), like
+  /where. Every id/class here is prefixed mg-.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115; --card: #1a1d24; --line: #2a2e37; --text: #f4f4f5;
+    --muted: #9ca3af; --dim: #6b7280; --accent: #22c55e; --warn: #fb923c; --negative: #e24b4a;
+  }
+  * { box-sizing: border-box; }
+  /* .mg-field's display:flex would otherwise beat the hidden attribute. */
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    padding: 20px 16px calc(100px + env(safe-area-inset-bottom));
+  }
+  button, input, select, textarea { font: inherit; }
+  .mg-wrap { max-width: var(--page-max-width); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .mg-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .mg-top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; }
+  .mg-icon { width: 44px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 10px; }
+  .mg-icon svg { width: 22px; height: 22px; }
+  .mg-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; }
+  .mg-seg button { min-height: 40px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; }
+  .mg-seg button[aria-selected="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+  .mg-panel { background: var(--card); border-radius: 16px; padding: 16px; }
+  .mg-panel.list { padding: 4px 16px; }
+  .mg-h2 { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .mg-add { background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent); font-size: 0.8rem; padding: 6px 12px; min-height: 32px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .mg-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; min-height: 52px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; cursor: pointer; }
+  .mg-row:last-child { border-bottom: none; }
+  .mg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .mg-main { flex: 1; min-width: 0; }
+  .mg-name { font-weight: 500; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mg-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .mg-amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .mg-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .mg-tag { border: 1px solid #374151; border-radius: 999px; padding: 0 7px; font-size: 0.7rem; color: var(--muted); }
+  .mg-tag.env { border-color: #60a5fa; color: #93c5fd; }
+  .mg-tag.off { border-color: var(--warn); color: var(--warn); }
+  .mg-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
+  .mg-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .mg-sum div { font-size: 0.72rem; color: var(--muted); }
+  .mg-sum strong { display: block; font-size: 0.95rem; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .mg-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
+  .mg-warn { font-size: 0.78rem; color: var(--warn); margin-top: 8px; }
+  .mg-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: 0.9rem; }
+  .mg-error { color: #f87171; font-size: 0.9rem; padding: 8px 4px; }
+  .mg-loading { color: var(--muted); text-align: center; padding: 32px 0; }
+  .mg-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  .mg-btn.primary { background: var(--accent); color: #0f1115; }
+  .mg-btn.ghost { background: transparent; color: var(--text); border: 1px solid #374151; }
+  .mg-btn.danger { background: transparent; color: var(--negative); border: 1px solid #4b1d1d; }
+  .mg-btn[disabled] { opacity: 0.55; cursor: default; }
+  .mg-group-h { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; padding: 12px 0 2px; }
+  /* Bottom sheet */
+  .mg-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+  .mg-overlay.open { display: flex; }
+  .mg-sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); }
+  @media (min-width: 700px) { .mg-overlay { align-items: center; } .mg-sheet { border-radius: 18px; } }
+  .mg-sheet h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .mg-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .mg-field > span { font-size: 0.8rem; color: var(--muted); }
+  .mg-field small { font-size: 0.74rem; color: var(--dim); line-height: 1.4; }
+  .mg-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+  .mg-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .mg-inline { display: flex; gap: 10px; align-items: center; }
+  .mg-inline input[type="color"] { width: 52px; min-height: 44px; padding: 2px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); }
+  .mg-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.92rem; }
+  .mg-check input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .mg-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .mg-actions .grow { flex: 1; }
+  .mg-confirm { background: #24180f; border: 1px solid #5b3a1a; border-radius: 12px; padding: 12px; font-size: 0.85rem; line-height: 1.5; margin-top: 12px; }
+  .mg-form-error { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
+  .mg-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: #111827; border: 1px solid #374151; color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .mg-toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="mg-wrap" id="mg-app"><div class="mg-loading">Loading…</div></div>
+<div class="mg-overlay" id="mg-overlay" role="dialog" aria-modal="true" aria-labelledby="mg-sheet-title">
+  <div class="mg-sheet" id="mg-sheet"></div>
+</div>
+<div class="mg-toast" id="mg-toast" role="status" aria-live="polite"></div>
+<div id="bnv-root"></div>
+<script src="/shared/modal-a11y.js"></script>
+<script src="/shared/bottom-nav.js"></script>
+<script src="/shared/keyboard-nav.js"></script>
+<script>
+(function () {
+  'use strict';
+  const app = document.getElementById('mg-app');
+  const overlay = document.getElementById('mg-overlay');
+  const sheet = document.getElementById('mg-sheet');
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const ICON = {
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    chev: '<svg class="mg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  };
+
+  let tab = new URLSearchParams(location.search).get('tab') === 'categories' ? 'categories' : 'envelopes';
+  let env = null; // ?action=envelopes
+  let cats = null; // ?action=categories&details=1
+
+  // ---- helpers -----------------------------------------------------------
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rp = (n) => (n == null || n === '' ? '–' : 'Rp ' + Math.round(n).toLocaleString('id-ID'));
+  // Amount inputs show id-ID thousands dots; "." is a separator, never a
+  // decimal point (rupiah are whole), so read digits only.
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
+  const ymLabel = (ym) => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  const keyOf = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  function toast(msg) {
+    const t = document.getElementById('mg-toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+  async function getJson(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+  async function postJson(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* empty */ }
+    if (!res.ok || data.error) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      Object.assign(err, { status: res.status, data });
+      throw err;
+    }
+    return data;
+  }
+  const movedText = (moved) => {
+    const parts = Object.entries(moved || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`);
+    return parts.length ? parts.join(', ') : 'nothing else';
+  };
+
+  // ---- data --------------------------------------------------------------
+  async function load() {
+    try {
+      [env, cats] = await Promise.all([
+        getJson('/api/cashflow-summary?action=envelopes'),
+        getJson('/api/payees-list?action=categories&details=1'),
+      ]);
+      render();
+    } catch (err) {
+      app.innerHTML = `${headHtml()}<div class="mg-error">Couldn't load: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function headHtml() {
+    return `
+      <div class="mg-top"><a class="mg-icon" href="/" aria-label="Back to Home">${ICON.back}</a><h1>Envelopes &amp; categories</h1></div>
+      <div class="mg-seg" role="tablist" aria-label="Section">
+        <button role="tab" data-tab="envelopes" aria-selected="${tab === 'envelopes'}">Envelopes</button>
+        <button role="tab" data-tab="categories" aria-selected="${tab === 'categories'}">Categories</button>
+      </div>`;
+  }
+
+  function render() {
+    app.innerHTML = headHtml() + (tab === 'envelopes' ? envelopesHtml() : categoriesHtml());
+    app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+      tab = b.dataset.tab;
+      history.replaceState(null, '', tab === 'envelopes' ? location.pathname : '?tab=categories');
+      render();
+    }));
+    app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => ACTIONS[b.dataset.act](b.dataset)));
+  }
+
+  // ---- Envelopes tab -----------------------------------------------------
+  function envelopesHtml() {
+    if (env.setupNeeded) {
+      return `<div class="mg-panel"><p class="mg-note" style="margin:0 0 12px">Envelopes aren't set up in your sheet yet. This adds the Envelopes and Envelope overrides tabs, an Envelope column on Categories and a <code>daytoday_monthly_rp</code> setting.</p>
+        <button class="mg-btn primary" data-act="setup">Set up envelopes</button></div>`;
+    }
+    const list = env.envelopes || [];
+    const rows = list.map((e) => {
+      const what = e.kind === 'Sinking'
+        ? `${rp(e.amountNeeded)} by ${esc(ymLabel(e.neededBy) || '?')}`
+        : `${rp(e.monthlyRp)} / month`;
+      const tags = [
+        e.kind === 'Sinking' ? '<span class="mg-tag">Sinking fund</span>' : '',
+        !e.active ? `<span class="mg-tag off">Off${e.inactiveReason && e.inactiveReason !== 'switched off' ? ' · ' + esc(e.inactiveReason) : ''}</span>` : '',
+        e.categories && e.categories.length ? `<span>${esc(e.categories.join(', '))}</span>` : (e.active ? '<span style="color:var(--warn)">No category yet</span>' : ''),
+      ].join('');
+      return `<button class="mg-row" data-act="editEnvelope" data-name="${esc(e.name)}">
+          <div class="mg-main"><div class="mg-name">${esc(e.name)}</div><div class="mg-meta">${tags}</div></div>
+          <div style="text-align:right"><div class="mg-amt">${what}</div>${e.active && e.started ? `<div class="mg-meta" style="justify-content:flex-end">balance ${rp(e.balance)}</div>` : ''}</div>
+          ${ICON.chev}
+        </button>`;
+    }).join('');
+    const ov = env.overrides || [];
+    const ovRows = ov.map((o) => `<button class="mg-row" data-act="editOverride" data-env="${esc(o.envelope)}" data-month="${esc(o.month)}">
+        <div class="mg-main"><div class="mg-name">${esc(o.envelope)} · ${esc(o.label)} payday</div><div class="mg-meta">${o.notes ? esc(o.notes) : 'One-off amount for that pay cycle'}</div></div>
+        <div class="mg-amt">${rp(o.rp)}</div>${ICON.chev}</button>`).join('');
+    const warn = (env.warnings || []).map((w) => `<div class="mg-warn">${esc(w)}</div>`).join('');
+    return `
+      <div class="mg-panel">
+        <div class="mg-sum">
+          <div>Day-to-day / month<strong>${rp(env.dayToDayMonthly)}</strong></div>
+          <div>Envelopes this cycle<strong>${rp(env.envelopeFunding)}</strong></div>
+          <div>Weekly allowance<strong>${rp(env.weeklyAllowance)}</strong></div>
+        </div>
+        ${env.dayToDaySet ? '' : '<div class="mg-warn">daytoday_monthly_rp isn\'t set, so envelope money comes on top of the weekly allowance.</div>'}
+        ${warn}
+      </div>
+      <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
+      <section class="mg-panel list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
+      <div class="mg-h2"><span>One-off amounts</span><button class="mg-add" data-act="newOverride" ${list.length ? '' : 'disabled'}>+ Add</button></div>
+      <section class="mg-panel list" aria-label="One-off amounts">${ovRows || '<div class="mg-empty">None. Use one to fund an envelope differently for a single pay cycle, e.g. more groceries in the Lebaran month.</div>'}</section>
+      <p class="mg-note">An envelope is funded every payday (25th) out of your day-to-day total; the weekly allowance is what's left. Choose which categories it pays for on the Categories tab.</p>`;
+  }
+
+  // ---- Categories tab ----------------------------------------------------
+  function categoriesHtml() {
+    const list = cats.categories || [];
+    const groups = [];
+    list.forEach((c) => {
+      let g = groups.find((x) => x.name === c.group);
+      if (!g) { g = { name: c.group, items: [] }; groups.push(g); }
+      g.items.push(c);
+    });
+    const body = groups.map((g) => `<div class="mg-group-h">${esc(g.name)}</div>` + g.items.map((c) => `
+      <button class="mg-row" data-act="editCategory" data-name="${esc(c.name)}">
+        <span class="mg-dot" style="background:${esc(c.colour || '#4b5563')}"></span>
+        <div class="mg-main"><div class="mg-name">${esc(c.name)}</div>
+          <div class="mg-meta">${c.envelope ? `<span class="mg-tag env">${esc(c.envelope)} envelope</span>` : ''}${c.active ? '' : '<span class="mg-tag off">Hidden</span>'}<span>${c.used ? c.used + ' stored' : 'unused'}</span></div></div>
+        ${ICON.chev}
+      </button>`).join('')).join('');
+    return `
+      ${cats.fromTab ? '' : `<div class="mg-panel"><div class="mg-warn" style="margin:0">${esc(cats.warning || '')}</div></div>`}
+      <div class="mg-h2"><span>Categories</span><button class="mg-add" data-act="newCategory">+ Add category</button></div>
+      <section class="mg-panel list" aria-label="Categories">${body || '<div class="mg-empty">No categories.</div>'}</section>
+      <p class="mg-note">Renaming a category moves everything stored under the old name (transactions, payee defaults, bills and payee rules) to the new one. "Stored" counts those places.</p>`;
+  }
+
+  // ---- sheet -------------------------------------------------------------
+  function openSheet(html, focusSel) {
+    sheet.innerHTML = html;
+    overlay.classList.add('open');
+    ModalA11y.open(overlay, { focus: focusSel ? sheet.querySelector(focusSel) : null, onClose: closeSheet });
+    sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheet));
+    sheet.querySelectorAll('[data-amount]').forEach((i) => i.addEventListener('input', () => { i.value = fmtAmount(i.value); }));
+  }
+  function closeSheet() {
+    overlay.classList.remove('open');
+    ModalA11y.close(overlay);
+  }
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
+  const formError = (msg) => { const el = sheet.querySelector('.mg-form-error'); if (el) el.textContent = msg || ''; };
+  async function busy(btn, fn) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    formError('');
+    try { await fn(); } catch (err) { formError(err.message); } finally { btn.disabled = false; btn.textContent = label; }
+  }
+  const val = (sel) => { const el = sheet.querySelector(sel); return el ? el.value : ''; };
+  const checked = (sel) => { const el = sheet.querySelector(sel); return !!(el && el.checked); };
+
+  // Envelope form ----------------------------------------------------------
+  function envelopeForm(e) {
+    const isNew = !e;
+    e = e || { kind: 'Monthly', active: true, startMonth: env.cycle && env.cycle.month };
+    const sinking = e.kind === 'Sinking';
+    openSheet(`
+      <h2 id="mg-sheet-title">${isNew ? 'New envelope' : 'Edit envelope'}</h2>
+      <label class="mg-field"><span>Name</span><input class="mg-input" id="mg-e-name" maxlength="40" value="${esc(e.name || '')}" placeholder="e.g. Swimming" /></label>
+      <div class="mg-field"><span>Kind</span>
+        <div class="mg-seg" role="radiogroup" aria-label="Kind">
+          <button type="button" role="radio" data-kind="Monthly" aria-selected="${!sinking}" aria-checked="${!sinking}">Monthly</button>
+          <button type="button" role="radio" data-kind="Sinking" aria-selected="${sinking}" aria-checked="${sinking}">Sinking fund</button>
+        </div>
+        <small id="mg-kind-help">${sinking ? 'For a rare known cost: MNAB works out each payday\'s amount from what\'s needed and when.' : 'The same amount goes in every payday; leftovers carry over.'}</small>
+      </div>
+      <label class="mg-field" id="mg-f-monthly" ${sinking ? 'hidden' : ''}><span>Monthly Rp</span><input class="mg-input" id="mg-e-monthly" inputmode="numeric" data-amount value="${esc(fmtAmount(e.monthlyRp))}" placeholder="0" /></label>
+      <div id="mg-f-sinking" ${sinking ? '' : 'hidden'}>
+        <label class="mg-field"><span>Amount needed</span><input class="mg-input" id="mg-e-needed" inputmode="numeric" data-amount value="${esc(fmtAmount(e.amountNeeded))}" placeholder="0" /></label>
+        <label class="mg-field"><span>Needed by</span><input class="mg-input" id="mg-e-by" type="month" value="${esc(e.neededBy || '')}" /></label>
+      </div>
+      <label class="mg-field"><span>Start month</span><input class="mg-input" id="mg-e-start" type="month" value="${esc(e.startMonth || '')}" /><small>The payday month funding starts: Dec 2026 = the 25 Dec payday. Spending before it stays in the weekly budget.</small></label>
+      <label class="mg-check"><input type="checkbox" id="mg-e-active" ${e.active !== false ? 'checked' : ''} /> Active</label>
+      <label class="mg-field"><span>Notes</span><input class="mg-input" id="mg-e-notes" value="${esc(e.notes || '')}" /></label>
+      ${!isNew ? `<div class="mg-field"><span>Pays for</span><small>${e.categories && e.categories.length ? esc(e.categories.join(', ')) : 'No categories yet.'} Change this on the Categories tab.</small></div>` : '<small class="mg-note" style="margin:0">After saving, pick the categories it pays for on the Categories tab.</small>'}
+      <div class="mg-form-error" role="alert"></div>
+      <div id="mg-confirm-slot"></div>
+      <div class="mg-actions">
+        ${isNew ? '' : '<button class="mg-btn danger" id="mg-e-del">Delete</button>'}
+        <span class="grow"></span>
+        <button class="mg-btn ghost" data-close>Cancel</button>
+        <button class="mg-btn primary" id="mg-e-save">Save</button>
+      </div>`, '#mg-e-name');
+    let kind = e.kind;
+    sheet.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+      kind = b.dataset.kind;
+      sheet.querySelectorAll('[data-kind]').forEach((x) => { const on = x.dataset.kind === kind; x.setAttribute('aria-selected', on); x.setAttribute('aria-checked', on); });
+      sheet.querySelector('#mg-f-monthly').hidden = kind === 'Sinking';
+      sheet.querySelector('#mg-f-sinking').hidden = kind !== 'Sinking';
+      sheet.querySelector('#mg-kind-help').textContent = kind === 'Sinking'
+        ? 'For a rare known cost: MNAB works out each payday\'s amount from what\'s needed and when.'
+        : 'The same amount goes in every payday; leftovers carry over.';
+    }));
+    const save = sheet.querySelector('#mg-e-save');
+    save.addEventListener('click', () => busy(save, async () => {
+      const body = {
+        original: isNew ? null : e.name,
+        envelope: {
+          name: val('#mg-e-name'),
+          kind,
+          monthlyRp: kind === 'Monthly' ? digits(val('#mg-e-monthly')) : '',
+          amountNeeded: kind === 'Sinking' ? digits(val('#mg-e-needed')) : '',
+          neededBy: kind === 'Sinking' ? val('#mg-e-by') : '',
+          startMonth: val('#mg-e-start'),
+          active: checked('#mg-e-active'),
+          notes: val('#mg-e-notes'),
+        },
+      };
+      const r = await postJson('/api/cashflow-summary?action=envelope-save', body);
+      closeSheet();
+      toast(r.created ? `Added ${r.envelope}` : (r.renamedFrom ? `Renamed ${r.renamedFrom} to ${r.envelope}` : `Saved ${r.envelope}`));
+      await load();
+    }));
+    const del = sheet.querySelector('#mg-e-del');
+    if (del) del.addEventListener('click', () => {
+      const n = (env.overrides || []).filter((o) => keyOf(o.envelope) === keyOf(e.name)).length;
+      const slot = sheet.querySelector('#mg-confirm-slot');
+      slot.innerHTML = `<div class="mg-confirm">Delete <strong>${esc(e.name)}</strong>? ${e.categories && e.categories.length ? `${esc(e.categories.join(', '))} will go back to the weekly budget. ` : ''}${n ? `Its ${n} one-off amount${n === 1 ? '' : 's'} will be deleted too. ` : ''}Past spending isn't changed.
+        <div class="mg-actions"><span class="grow"></span><button class="mg-btn danger" id="mg-e-del-yes">Delete envelope</button></div></div>`;
+      const yes = slot.querySelector('#mg-e-del-yes');
+      yes.focus();
+      yes.addEventListener('click', () => busy(yes, async () => {
+        await postJson('/api/cashflow-summary?action=envelope-delete', { name: e.name });
+        closeSheet();
+        toast(`Deleted ${e.name}`);
+        await load();
+      }));
+    });
+  }
+
+  // Override form ----------------------------------------------------------
+  function overrideForm(o) {
+    const isNew = !o;
+    const names = (env.envelopes || []).map((e) => e.name);
+    o = o || { envelope: names[0], month: env.cycle && env.cycle.month };
+    openSheet(`
+      <h2 id="mg-sheet-title">${isNew ? 'One-off amount' : 'Edit one-off amount'}</h2>
+      <label class="mg-field"><span>Envelope</span><select class="mg-input" id="mg-o-env">${names.map((n) => `<option ${keyOf(n) === keyOf(o.envelope) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="mg-field"><span>Payday month</span><input class="mg-input" id="mg-o-month" type="month" value="${esc(o.month || '')}" /><small>Replaces that envelope's funding on that month's payday (25th) only. 0 skips it.</small></label>
+      <label class="mg-field"><span>Rp</span><input class="mg-input" id="mg-o-rp" inputmode="numeric" data-amount value="${esc(o.rp == null ? '' : Number(o.rp).toLocaleString('id-ID'))}" placeholder="0" /></label>
+      <label class="mg-field"><span>Notes</span><input class="mg-input" id="mg-o-notes" value="${esc(o.notes || '')}" placeholder="e.g. Lebaran" /></label>
+      <div class="mg-form-error" role="alert"></div>
+      <div class="mg-actions">
+        ${isNew ? '' : '<button class="mg-btn danger" id="mg-o-del">Delete</button>'}
+        <span class="grow"></span>
+        <button class="mg-btn ghost" data-close>Cancel</button>
+        <button class="mg-btn primary" id="mg-o-save">Save</button>
+      </div>`, '#mg-o-rp');
+    const save = sheet.querySelector('#mg-o-save');
+    save.addEventListener('click', () => busy(save, async () => {
+      if (!digits(val('#mg-o-rp')) && val('#mg-o-rp') === '') throw new Error('Type an amount (0 skips that payday).');
+      const body = { envelope: val('#mg-o-env'), month: val('#mg-o-month'), rp: Number(digits(val('#mg-o-rp')) || 0), notes: val('#mg-o-notes') };
+      if (!isNew) {
+        if (keyOf(body.envelope) !== keyOf(o.envelope)) {
+          // Moving it to another envelope: add there, then remove the old one.
+          await postJson('/api/cashflow-summary?action=override-save', body);
+          await postJson('/api/cashflow-summary?action=override-delete', { envelope: o.envelope, month: o.month });
+        } else {
+          await postJson('/api/cashflow-summary?action=override-save', Object.assign(body, { originalMonth: o.month }));
+        }
+      } else {
+        await postJson('/api/cashflow-summary?action=override-save', body);
+      }
+      closeSheet();
+      toast(`Saved ${body.envelope} · ${ymLabel(body.month)}`);
+      await load();
+    }));
+    const del = sheet.querySelector('#mg-o-del');
+    if (del) del.addEventListener('click', () => busy(del, async () => {
+      await postJson('/api/cashflow-summary?action=override-delete', { envelope: o.envelope, month: o.month });
+      closeSheet();
+      toast('Deleted');
+      await load();
+    }));
+  }
+
+  // Category form ----------------------------------------------------------
+  function categoryForm(c) {
+    const isNew = !c;
+    c = c || { group: '', active: true, bankLabels: [], envelope: null };
+    const groups = [...new Set((cats.categories || []).map((x) => x.group))];
+    const envNames = env.setupNeeded ? [] : (env.envelopes || []).map((e) => e.name);
+    const custom = !!c.customColour;
+    openSheet(`
+      <h2 id="mg-sheet-title">${isNew ? 'New category' : 'Edit category'}</h2>
+      <label class="mg-field"><span>Name</span><input class="mg-input" id="mg-c-name" maxlength="60" value="${esc(c.name || '')}" placeholder="e.g. Swimming lessons" />
+        ${isNew ? '' : `<small>Renaming moves its ${c.used || 0} stored reference${c.used === 1 ? '' : 's'} (transactions, payee defaults, bills, payee rules) to the new name.</small>`}</label>
+      <label class="mg-field"><span>Group</span><input class="mg-input" id="mg-c-group" list="mg-groups" value="${esc(c.group || '')}" placeholder="e.g. Family &amp; Kids" />
+        <datalist id="mg-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist></label>
+      <div class="mg-field"><span>Colour</span>
+        <div class="mg-inline"><input type="color" id="mg-c-colour" value="${esc(/^#[0-9a-f]{6}$/i.test(c.colour || '') ? c.colour : '#4b5563')}" aria-label="Colour" />
+        <label class="mg-check"><input type="checkbox" id="mg-c-groupcolour" ${custom ? '' : 'checked'} /> Use the group's colour</label></div></div>
+      <label class="mg-field"><span>Envelope</span>
+        <select class="mg-input" id="mg-c-env" ${envNames.length ? '' : 'disabled'}>
+          <option value="">None: weekly budget</option>
+          ${envNames.map((n) => `<option ${keyOf(n) === keyOf(c.envelope) ? 'selected' : ''}>${esc(n)}</option>`).join('')}
+        </select>
+        <small>${envNames.length ? 'Spending in this category comes out of that envelope instead of the weekly allowance.' : 'Add an envelope first to choose one here.'}</small></label>
+      <label class="mg-field"><span>Bank labels</span><input class="mg-input" id="mg-c-labels" value="${esc((c.bankLabels || []).join('; '))}" placeholder="e.g. Belanja; Groceries" /><small>Bank category text that means this category, separated by ";".</small></label>
+      <label class="mg-check"><input type="checkbox" id="mg-c-active" ${c.active !== false ? 'checked' : ''} /> Show in category pickers</label>
+      <div class="mg-form-error" role="alert"></div>
+      <div id="mg-confirm-slot"></div>
+      <div class="mg-actions">
+        ${isNew ? '' : '<button class="mg-btn danger" id="mg-c-del">Delete</button>'}
+        <span class="grow"></span>
+        <button class="mg-btn ghost" data-close>Cancel</button>
+        <button class="mg-btn primary" id="mg-c-save">Save</button>
+      </div>`, '#mg-c-name');
+    const colourEl = sheet.querySelector('#mg-c-colour');
+    const groupColourEl = sheet.querySelector('#mg-c-groupcolour');
+    colourEl.addEventListener('input', () => { groupColourEl.checked = false; });
+    const fields = () => ({
+      name: val('#mg-c-name'),
+      group: val('#mg-c-group'),
+      colour: groupColourEl.checked ? '' : colourEl.value,
+      envelope: val('#mg-c-env'),
+      bankLabels: val('#mg-c-labels'),
+      active: checked('#mg-c-active'),
+    });
+    const save = sheet.querySelector('#mg-c-save');
+    const send = async (merge) => {
+      const f = fields();
+      if (isNew) return postJson('/api/payees-list', { action: 'category-create', category: f });
+      if (env.setupNeeded) delete f.envelope;
+      return postJson('/api/payees-list', { action: 'category-update', name: c.name, changes: f, merge });
+    };
+    const done = async (r) => {
+      closeSheet();
+      if (isNew) toast(`Added ${r.category}`);
+      else if (r.merged) toast(`Merged ${r.merged} into ${r.category}: moved ${movedText(r.moved)}`);
+      else if (r.renamedFrom) toast(`Renamed to ${r.category}: moved ${movedText(r.moved)}`);
+      else toast(`Saved ${r.category}`);
+      await load();
+    };
+    save.addEventListener('click', () => busy(save, async () => {
+      try {
+        await done(await send(false));
+      } catch (err) {
+        if (err.status !== 409 || !err.data || !err.data.mergeInto) throw err;
+        // Renaming onto an existing category: offer a merge.
+        const slot = sheet.querySelector('#mg-confirm-slot');
+        slot.innerHTML = `<div class="mg-confirm">There's already a category called <strong>${esc(err.data.mergeInto)}</strong>. Merge <strong>${esc(c.name)}</strong> into it? Everything stored under ${esc(c.name)} moves there and ${esc(c.name)} is deleted.
+          <div class="mg-actions"><span class="grow"></span><button class="mg-btn primary" id="mg-c-merge">Merge</button></div></div>`;
+        const m = slot.querySelector('#mg-c-merge');
+        m.focus();
+        m.addEventListener('click', () => busy(m, async () => done(await send(true))));
+      }
+    }));
+    const del = sheet.querySelector('#mg-c-del');
+    if (del) del.addEventListener('click', () => {
+      const others = (cats.categories || []).filter((x) => x.name !== c.name);
+      const slot = sheet.querySelector('#mg-confirm-slot');
+      slot.innerHTML = `<div class="mg-confirm">Delete <strong>${esc(c.name)}</strong>? It has ${c.used || 0} stored reference${c.used === 1 ? '' : 's'}.
+        <label class="mg-field" style="margin:10px 0 0"><span>Move them to</span>
+          <select class="mg-input" id="mg-c-moveto"><option value="">Nothing: categorise them automatically again</option>${others.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select></label>
+        <div class="mg-actions"><span class="grow"></span><button class="mg-btn danger" id="mg-c-del-yes">Delete category</button></div></div>`;
+      const yes = slot.querySelector('#mg-c-del-yes');
+      slot.querySelector('#mg-c-moveto').focus();
+      yes.addEventListener('click', () => busy(yes, async () => {
+        const moveTo = val('#mg-c-moveto');
+        const r = await postJson('/api/payees-list', { action: 'category-delete', name: c.name, moveTo: moveTo || null });
+        closeSheet();
+        toast(`Deleted ${r.deleted}${r.movedTo ? `: moved ${movedText(r.moved)} to ${r.movedTo}` : ''}`);
+        await load();
+      }));
+    });
+  }
+
+  const ACTIONS = {
+    setup: async () => {
+      try {
+        await postJson('/api/cashflow-summary?action=envelopes-setup');
+        toast('Envelopes set up');
+        await load();
+      } catch (err) { toast(`Couldn't set up: ${err.message}`); }
+    },
+    newEnvelope: () => envelopeForm(null),
+    editEnvelope: (d) => envelopeForm((env.envelopes || []).find((e) => e.name === d.name)),
+    newOverride: () => overrideForm(null),
+    editOverride: (d) => overrideForm((env.overrides || []).find((o) => o.envelope === d.env && o.month === d.month)),
+    newCategory: () => categoryForm(null),
+    editCategory: (d) => categoryForm((cats.categories || []).find((x) => x.name === d.name)),
+  };
+
+  BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
+  KeyboardNav.mount();
+  load();
+})();
+</script>
+</body>
+</html>

@@ -28,6 +28,18 @@
 // (WS1, the "payee rule" step of api/_lib/kinds.js), stored in the Payees
 // tab's Kind column.
 //
+// Category management (the /manage page; logic in api/_lib/manage.js):
+//   GET ?action=categories&details=1 -> also each category's envelope and
+//       how many stored references (transactions, payee defaults, bills,
+//       payee rules) a rename or delete would move.
+//   POST action=category-create  { category: { name, group, colour,
+//       active, bankLabels, envelope } }
+//   POST action=category-update  { name, changes: {...same fields},
+//       merge } -- a rename moves every stored reference to the new name;
+//       renaming onto an existing category answers 409 unless merge: true.
+//   POST action=category-delete  { name, moveTo } -- references move to
+//       moveTo, or are cleared (automatic categorising again) when blank.
+//
 // POST action=backfill: seeds `Payees` (existence-only, no coordinates)
 // from every distinct payee name already in `transactions` history. Needed
 // once after this feature ships, since `Payees` starts empty -- without it
@@ -46,6 +58,7 @@ const {
   setPayeeCategory,
 } = require('./_lib/sheets');
 const { normalizeSpendingKind } = require('./_lib/kinds');
+const manage = require('./_lib/manage');
 const { sortCategories, UNCATEGORISED, normalizeCategoryName } = require('./_lib/categories');
 
 async function actionList(res) {
@@ -59,20 +72,32 @@ async function actionList(res) {
   res.status(200).json({ payees, updatedAt: new Date().toISOString() });
 }
 
-async function actionCategories(res) {
-  const { categories, fromTab } = await fetchCategoryRows(getSheetsClient());
-  res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate');
+async function actionCategories(res, withDetails) {
+  const sheets = getSheetsClient();
+  const [{ categories, fromTab }, details] = await Promise.all([
+    fetchCategoryRows(sheets),
+    withDetails ? manage.categoryDetails(sheets) : Promise.resolve(null),
+  ]);
+  // The manage page needs what it just wrote; pickers can be a minute old.
+  res.setHeader('Cache-Control', withDetails ? 'no-store' : 's-maxage=60, stale-while-revalidate');
   res.status(200).json({
-    categories: sortCategories(categories).map((c) => ({
-      name: c.name,
-      group: c.group,
-      colour: c.colour,
-      order: c.order,
-      active: c.active,
-    })),
+    categories: sortCategories(categories).map((c) => {
+      const out = {
+        name: c.name,
+        group: c.group,
+        colour: c.colour,
+        order: c.order,
+        active: c.active,
+      };
+      if (details) {
+        const d = details.byCategory[c.name.trim().replace(/\s+/g, ' ').toLowerCase()] || {};
+        Object.assign(out, { bankLabels: c.bankLabels || [], envelope: d.envelope || null, customColour: d.customColour || null, used: d.used || 0 });
+      }
+      return out;
+    }),
     uncategorised: UNCATEGORISED,
     fromTab,
-    warning: fromTab ? null : 'No Categories tab yet: showing the starter list. Run Finances > Setup > Categories… in the sheet.',
+    warning: fromTab ? null : 'No Categories tab yet: showing the starter list. Your first change here creates the tab from it.',
     updatedAt: new Date().toISOString(),
   });
 }
@@ -183,7 +208,7 @@ module.exports = async (req, res) => {
     if (req.method === 'GET') {
       const action = (req.query && req.query.action) || 'list';
       if (action === 'list') return await actionList(res);
-      if (action === 'categories') return await actionCategories(res);
+      if (action === 'categories') return await actionCategories(res, req.query && req.query.details === '1');
       res.status(400).json({ error: 'Unknown GET action. Use ?action=list (or omit action) or ?action=categories.' });
       return;
     }
@@ -203,10 +228,20 @@ module.exports = async (req, res) => {
         return await actionSetCategory(req.body, res);
       case 'backfill':
         return await actionBackfill(res);
+      case 'category-create':
+        return res.status(200).json(await manage.createCategory(getWriteSheetsClient(), (req.body && req.body.category) || {}));
+      case 'category-update':
+        return res.status(200).json(await manage.updateCategory(getWriteSheetsClient(), req.body.name, req.body.changes || {}, { merge: req.body.merge === true }));
+      case 'category-delete':
+        return res.status(200).json(await manage.deleteCategory(getWriteSheetsClient(), req.body.name, req.body.moveTo || null));
       default:
-        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill.' });
+        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill, category-create, category-update, category-delete.' });
     }
   } catch (err) {
+    if (err instanceof manage.ManageError) {
+      res.status(err.status).json({ error: err.message, mergeInto: err.mergeInto, setupNeeded: err.setupNeeded });
+      return;
+    }
     console.error(err);
     res.status(500).json({ error: err.message });
   }
