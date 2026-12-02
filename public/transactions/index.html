@@ -532,6 +532,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Card-list search (below 1024px; the table has its own in .txt-filters).
+     16px text so iOS doesn't zoom the page when the field gets focus. */
+  .lst-search {
+    display: block;
+    width: 100%;
+    margin: 0 0 12px;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid #2a2e37;
+    border-radius: 999px;
+    padding: 8px 14px;
+    font-size: 16px;
+    font-family: inherit;
+  }
+  .lst-search::placeholder { color: var(--muted); }
+  .lst-search:focus { outline: none; border-color: var(--text); }
+  @media (min-width: 1024px) { .lst-search { display: none; } }
   @media (max-width: 480px) {
     #list-filters .lfl-row { gap: 4px; }
     #list-filters .lfl-row > .ctg-filter,
@@ -566,6 +583,12 @@
          card list and the wide table, same as Upcoming / Pending: it
          filters the `visible` list renderList() hands to both. ?kind=Variable
          opens the page already filtered. -->
+    <!-- Search for the card list (payee or notes), shown below 1024px.
+         Kept in step with the table's own search box (#txt-f-search), so
+         one search term applies to whichever view is on screen. -->
+    <input type="search" id="lst-search" class="lst-search" placeholder="Search payee or notes"
+           aria-label="Search payee or notes" autocomplete="off" enterkeyhint="search" />
+
     <div id="kind-filter-slot"></div>
 
     <!-- Category filter (Category system C3, shared/category-ui.js): All /
@@ -2329,6 +2352,37 @@
       renderTable(txtLastVisible);
     });
 
+    // Card-list search. One term for both views: typing in either box copies
+    // the text to the other. The card list filters on it in renderList()
+    // (same payee + notes match as txtMatchesFilters); the table already
+    // does through its own box. Debounced so long lists stay smooth.
+    const lstSearchEl = document.getElementById('lst-search');
+    let lstSearchTimer = null;
+    function searchMatches(t, term) {
+      if (!term) return true;
+      return `${t.payee || ''} ${t.notes || ''}`.toLowerCase().includes(term);
+    }
+    lstSearchEl.addEventListener('input', () => {
+      txtFilterEls.search.value = lstSearchEl.value;
+      clearTimeout(lstSearchTimer);
+      lstSearchTimer = setTimeout(renderList, 150);
+    });
+    lstSearchEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') lstSearchEl.blur(); // closes the phone keyboard
+    });
+    // renderList() hands the table a list already narrowed by the term, so a
+    // change in the table's box re-runs the whole render (txtLastVisible
+    // would still be narrowed by the old term, e.g. after deleting letters).
+    txtFilterEls.search.addEventListener('input', () => {
+      lstSearchEl.value = txtFilterEls.search.value;
+      clearTimeout(lstSearchTimer);
+      lstSearchTimer = setTimeout(renderList, 150);
+    });
+    document.getElementById('txt-f-clear').addEventListener('click', () => {
+      lstSearchEl.value = '';
+      renderList();
+    });
+
     // Add/Edit/Delete form itself lives in shared/transaction-form.js --
     // this page only wires up the list and hands rows to it via
     // TransactionForm.open(txn).
@@ -2605,6 +2659,8 @@
       shortenFilterLabels();
       visible = visible.filter((t) => CategoryUI.matches(t, categoryFilter));
       visible = visible.filter((t) => ListFilters.matches(t, { month: monthFilter }));
+      const searchTerm = lstSearchEl.value.trim().toLowerCase();
+      visible = visible.filter((t) => searchMatches(t, searchTerm));
       listFilters.summary(visible);
 
       // Wide-viewport table (issue #65) renders from the same
@@ -2633,7 +2689,7 @@
       }
 
       if (!visible.length) {
-        const filtered = kindFilter.length || categoryFilter || monthFilter;
+        const filtered = kindFilter.length || categoryFilter || monthFilter || searchTerm;
         listEl.innerHTML = filtered
           ? `<div class="sub">No ${kindFilter.length ? kindFilter.join(' / ') + ' ' : ''}transactions match these filters.</div>`
           : '<div class="sub">No transactions yet. Tap + to add one.</div>';
