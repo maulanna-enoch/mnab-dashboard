@@ -19,7 +19,32 @@ Answers "can I spend this?" and "am I getting out of debt?" (Debt Exit WS5):
 - **Owed to the future** from `?action=debt`: the actual hole (Steals,
   reserves only) and % of salary, the projected debt-free date, how many
   days last week's over/under-spend moved it, and the date at your recent
-  pace.
+  pace. The whole card opens `/steals`.
+- **Settings** link at the bottom opens `/settings`.
+
+### Steals from the Future (`/steals`)
+
+Opened from Home's "Owed to the future" card. Two tabs (`?tab=registry`):
+
+- **Summary**: the hole, debt-free date and what's left for the hole this
+  month (`?action=debt`); this month vs last month with the trend, the streak
+  of months that came in lower and the fees paid; month by month (steals,
+  change, paid back, owed, fees, by type), which is what the `Steals Summary`
+  tab shows; and the payoff plan month by month, with day-to-day, bills and
+  the hole left.
+- **Registry**: the `Steals` log, newest first, with add / edit / delete
+  (`?action=steals`, `steal-save`, `steal-delete`; rules in
+  `api/_lib/steals.js`). The Month column is never written (it's an array
+  formula). `STEAL_TYPES` there mirrors `STEALS_CONFIG.types` in
+  `apps-script/Steals.gs`: change both together.
+
+### Settings (`/settings`)
+
+Every key of the Settings tab below, grouped, with its value (or default) and
+an editor per type. Saves one cell at a time through
+`POST ?action=settings-save` (`saveSetting()` in `api/_lib/sheets.js`);
+**Clear** blanks the cell so the default applies. Also shows the freed-bills
+preview: the paydays ahead where the weekly allowance goes up as bills end.
 ### Where it went (`/where`)
 
 Debt Exit WS8, from `GET /api/cashflow-summary?action=where`. Variable
@@ -162,10 +187,13 @@ mnab-dashboard/
   api/_lib/kinds.js                   Fixed / Variable / Transfer / Income rules (see "Fixed / variable" below)
   api/_lib/week.js                    Weekly budget engine (see "Weekly budget" below)
   api/_lib/where.js                   Where it went: spending by category / payee per week or month
+  api/_lib/steals.js                  Steals summary (mirrors the Steals Summary tab) and log writes
   api/cashflow-summary.js             Home's data: ?action=settings returns the Settings tab (typed, with defaults)
                                       ?action=week returns the weekly budget (allowance, left, history)
                                       ?action=where returns spending by category and payee (Where it went)
                                       ?action=debt returns the actual hole and debt projection
+                                      ?action=steals returns the Steals log + summary (/steals)
+                                      POST ?action=settings-save / steal-save / steal-delete
   api/push.js                         Web Push: device subscriptions + the notify call EmailImport.gs makes
   api/installments-summary.js         Sum of active Installment amounts (excludes Bills);
                                       ?action=registry lists bills with their IB-n IDs
@@ -198,7 +226,10 @@ Rows are read **by key**, so order doesn't matter and extra rows are ignored.
 
 | Key | Value | Default if blank or missing |
 |---|---|---|
-| `weekly_allowance_rp` | Weekly variable-spending allowance, e.g. `1.500.000` | not set |
+| `weekly_allowance_rp` | Weekly variable-spending allowance, e.g. `1.500.000` (ignored while `daytoday_monthly_rp` is set) | not set |
+| `daytoday_monthly_rp` | Day-to-day total per month: weekly allowance + envelopes | blank = use `weekly_allowance_rp` |
+| `freed_bills_share_pct` | When a bill or installment ends, this share of the money it freed is added to day-to-day; the rest goes to the hole | 0% = all to the hole |
+| `freed_bills_since_date` | Bills due in this date's month are the starting point for freed bills | blank = freed bills off |
 | `week_start_day` | `Wednesday` (or `Wed`) | Wednesday |
 | `rollover_enabled` | `TRUE` / `FALSE` | TRUE |
 | `rollover_cap_rp` | Max carried into next week, in Rp | blank = no cap |
@@ -212,6 +243,17 @@ Rows are read **by key**, so order doesn't matter and extra rows are ignored.
 | `thr_share_pct` | Share of the THR put toward the hole | 100% |
 | `raise_pct` | Yearly raise | 2% |
 | `first_raise_date` | When the first raise takes effect, `dd/mm/yyyy` | blank = no raises in the projection |
+| `push_budget_warn_pct` | Push a warning once this share of the week's budget is used | 70% |
+
+**Freed bills** (`api/_lib/envelopes.js`): with both freed-bills keys set,
+day-to-day for bill month *m* = `daytoday_monthly_rp` + share × max(0,
+bills(since month) − bills(*m*)), where bills(*m*) is the `installmentsbills`
+registry with the debt projection's timing. A pay cycle (25th–24th) pays the
+bills of the month after its payday, so the weekly allowance of the cycle
+starting 25 Jan uses February's bills. A new bill never takes the total below
+`daytoday_monthly_rp`, months before the since month are untouched, and the
+debt projection uses the same figure month by month, so the debt-free date
+moves with it.
 
 Rupiah can be typed as a number or with `.` separators (`5.000.000`).
 Percentages are best typed with a `%` (`1%`, `1,5%`) or in a cell formatted as

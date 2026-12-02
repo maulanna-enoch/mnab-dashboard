@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Settings · MNAB</title>
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="theme-color" content="#0f1115" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="MNAB" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<script src="/shared/pwa.js"></script>
+<link rel="stylesheet" href="/shared/responsive.css" />
+<link rel="stylesheet" href="/shared/bottom-nav.css" />
+<!--
+  The Settings tab, readable and editable without opening the sheet.
+  Reads: ?action=settings&fresh=1 (every key: typed value, cell as typed,
+  notes, schema with label/group/description) and ?action=envelopes (the
+  freed-bills preview). Writes: POST ?action=settings-save { key, value }
+  (saveSetting() in api/_lib/sheets.js); a blank value clears the cell so
+  the default applies. Opened from the link at the bottom of Home. Every
+  id/class here is prefixed st-.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115; --card: #1a1d24; --line: #2a2e37; --text: #f4f4f5;
+    --muted: #9ca3af; --dim: #6b7280; --accent: #22c55e; --warn: #fb923c; --negative: #e24b4a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    padding: 20px 16px calc(100px + env(safe-area-inset-bottom));
+  }
+  button, input, select, textarea { font: inherit; }
+  .st-wrap { max-width: var(--page-max-width); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .st-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .st-top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; }
+  .st-icon { width: 44px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 10px; }
+  .st-icon svg { width: 22px; height: 22px; }
+  .st-panel { background: var(--card); border-radius: 16px; padding: 16px; }
+  .st-panel.list { padding: 4px 16px; }
+  .st-h2 { margin: 8px 4px 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .st-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; min-height: 56px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; cursor: pointer; }
+  .st-row:last-child { border-bottom: none; }
+  .st-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .st-main { flex: 1; min-width: 0; }
+  .st-name { font-weight: 500; font-size: 0.95rem; }
+  .st-key { font-size: 0.72rem; color: var(--dim); margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.92rem; }
+  .st-val.unset { color: var(--warn); font-weight: 500; }
+  .st-val small { display: block; font-weight: 400; font-size: 0.72rem; color: var(--dim); margin-top: 2px; }
+  .st-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
+  .st-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
+  .st-warn { font-size: 0.78rem; color: var(--warn); margin-top: 6px; line-height: 1.45; }
+  .st-error { color: #f87171; font-size: 0.9rem; padding: 8px 4px; }
+  .st-loading { color: var(--muted); text-align: center; padding: 32px 0; }
+  /* Freed bills preview */
+  .st-fb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .st-fb-head strong { font-size: 0.95rem; }
+  .st-fb-head span { font-size: 0.78rem; color: var(--muted); }
+  .st-fb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .st-fb-grid div { font-size: 0.72rem; color: var(--muted); }
+  .st-fb-grid strong { display: block; font-size: 0.92rem; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .st-fb-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .st-fb-list li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+  .st-fb-list li:last-child { border-bottom: none; }
+  .st-fb-list .up { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .st-fb-list li > span:first-child { min-width: 0; }
+  /* Bottom sheet */
+  .st-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  .st-btn.primary { background: var(--accent); color: #0f1115; }
+  .st-btn.ghost { background: transparent; color: var(--text); border: 1px solid #374151; }
+  .st-btn[disabled] { opacity: 0.55; cursor: default; }
+  .st-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+  .st-overlay.open { display: flex; }
+  .st-sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); }
+  @media (min-width: 700px) { .st-overlay { align-items: center; } .st-sheet { border-radius: 18px; } }
+  .st-sheet h2 { margin: 0 0 4px; font-size: 1.1rem; }
+  .st-sheet .st-key { margin-bottom: 14px; }
+  .st-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .st-field small { font-size: 0.78rem; color: var(--muted); line-height: 1.45; }
+  .st-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+  .st-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .st-suffix { display: flex; align-items: center; gap: 8px; }
+  .st-suffix span { color: var(--muted); }
+  .st-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); border-radius: 12px; padding: 4px; }
+  .st-seg button { min-height: 40px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 500; cursor: pointer; }
+  .st-seg button[aria-checked="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+  .st-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .st-actions .grow { flex: 1; }
+  .st-form-error { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
+  .st-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: #111827; border: 1px solid #374151; color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .st-toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="st-wrap" id="st-app"><div class="st-loading">Loading…</div></div>
+<div class="st-overlay" id="st-overlay" role="dialog" aria-modal="true" aria-labelledby="st-sheet-title">
+  <div class="st-sheet" id="st-sheet"></div>
+</div>
+<div class="st-toast" id="st-toast" role="status" aria-live="polite"></div>
+<div id="bnv-root"></div>
+<script src="/shared/modal-a11y.js"></script>
+<script src="/shared/bottom-nav.js"></script>
+<script src="/shared/keyboard-nav.js"></script>
+<script>
+(function () {
+  'use strict';
+  const app = document.getElementById('st-app');
+  const overlay = document.getElementById('st-overlay');
+  const sheet = document.getElementById('st-sheet');
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const GROUPS = [
+    ['budget', 'Weekly budget'],
+    ['debt', 'Income & the hole'],
+    ['push', 'Notifications'],
+    ['other', 'Other'],
+  ];
+  const ICON = {
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    chev: '<svg class="st-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  };
+
+  let data = null; // ?action=settings&fresh=1
+  let env = null; // ?action=envelopes (freed-bills preview), null if it failed
+
+  // ---- helpers -----------------------------------------------------------
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rp = (n) => (n == null || n === '' ? '–' : 'Rp ' + Math.round(n).toLocaleString('id-ID'));
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
+  // Percent shown as points with up to 2 decimals: 0.025 -> "2.5".
+  const pctPoints = (v) => String(Math.round(v * 10000) / 100);
+  // 'YYYY-MM-DD' -> dd/mm/yyyy, from its parts (never via Date parsing).
+  const dmy = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}/${m[1]}` : ''; };
+  const ymLabel = (ym) => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  function toast(msg) {
+    const t = document.getElementById('st-toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+  async function getJson(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    const d = await res.json();
+    if (!res.ok || d.error) throw new Error(d.error || `HTTP ${res.status}`);
+    return d;
+  }
+  async function postJson(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    let d = {};
+    try { d = await res.json(); } catch (e) { /* empty */ }
+    if (!res.ok || d.error) throw new Error(d.error || `HTTP ${res.status}`);
+    return d;
+  }
+
+  function display(type, v) {
+    if (v === null || v === undefined || v === '') return null;
+    if (type === 'rupiah') return rp(v);
+    if (type === 'percent') return `${pctPoints(v)}%`;
+    if (type === 'date') return dmy(v);
+    if (type === 'boolean') return v ? 'On' : 'Off';
+    return String(v);
+  }
+  // Is the key's cell filled in? (Otherwise the default is in use.)
+  const isSet = (k) => !!(data.cells && data.cells[k] && data.cells[k].raw !== null);
+
+  // ---- data --------------------------------------------------------------
+  async function load() {
+    try {
+      const [s, e] = await Promise.all([
+        getJson('/api/cashflow-summary?action=settings&fresh=1'),
+        getJson('/api/cashflow-summary?action=envelopes').catch(() => null),
+      ]);
+      data = s;
+      env = e;
+      render();
+    } catch (err) {
+      app.innerHTML = `${headHtml()}<div class="st-error">Couldn't load: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function headHtml() {
+    return `<div class="st-top"><a class="st-icon" href="/" aria-label="Back to Home">${ICON.back}</a><h1>Settings</h1></div>`;
+  }
+
+  function rowHtml(k) {
+    const spec = data.schema[k];
+    const set = isSet(k);
+    const shown = display(spec.type, data.settings[k]);
+    let val;
+    if (shown === null) val = `<div class="st-val ${spec.optional || k === 'rollover_cap_rp' ? '' : 'unset'}">${spec.optional || k === 'rollover_cap_rp' ? '<span style="color:var(--dim);font-weight:400">Blank</span>' : 'Not set'}</div>`;
+    else val = `<div class="st-val">${esc(shown)}${set ? '' : '<small>default</small>'}</div>`;
+    return `<button class="st-row" data-key="${esc(k)}">
+        <div class="st-main"><div class="st-name">${esc(spec.label)}</div><div class="st-key">${esc(k)}</div></div>
+        ${val}${ICON.chev}
+      </button>`;
+  }
+
+  function freedHtml() {
+    if (!env || !env.freedBills) return '';
+    const fb = env.freedBills;
+    if (!fb.on) {
+      const why = fb.reason === 'needs freed_bills_since_date'
+        ? 'Set "Freed bills counted from" to switch it on.'
+        : (fb.reason === 'needs daytoday_monthly_rp' ? 'Set "Day-to-day per month" first.' : 'Off: when a bill ends, everything it freed goes to the hole.');
+      return `<div class="st-panel"><div class="st-fb-head"><strong>Freed bills</strong><span>off</span></div><div class="st-note" style="margin:8px 0 0">${esc(why)}</div></div>`;
+    }
+    const up = (fb.upcoming || []).slice(0, 8).map((u) => `<li><span>From ${esc(dmy(u.payday))}<span style="color:var(--dim)"> · bills ${rp(u.bills)}</span></span><span class="up">${rp(u.weekly)}/week</span></li>`).join('');
+    return `<div class="st-panel">
+        <div class="st-fb-head"><strong>Freed bills: ${esc(pctPoints(fb.share))}% to day-to-day</strong><span>since ${esc(fb.sinceLabel)}</span></div>
+        <div class="st-fb-grid">
+          <div>Bills ${esc(fb.sinceLabel)}<strong>${rp(fb.baselineBills)}</strong></div>
+          <div>Bills this pay cycle<strong>${rp(fb.billsNow)}</strong></div>
+          <div>Added now<strong>${rp(fb.extraNow)}/mo</strong></div>
+        </div>
+        ${up ? `<ul class="st-fb-list" aria-label="When the weekly allowance goes up">${up}</ul>
+          <div class="st-note" style="margin:8px 0 0">The weekly allowance from each payday where it goes up, at this pay cycle's envelope amounts. A payday pays the bills due before the next one.</div>`
+        : '<div class="st-note" style="margin:10px 0 0">No bill ends in the next 3 years, so the allowance stays as it is.</div>'}
+      </div>`;
+  }
+
+  function render() {
+    const keys = Object.keys(data.schema);
+    const groups = GROUPS.map(([g, title]) => {
+      const ks = keys.filter((k) => (data.schema[k].group || 'other') === g);
+      if (!ks.length) return '';
+      return `<div class="st-h2">${esc(title)}</div>
+        <section class="st-panel list" aria-label="${esc(title)}">${ks.map(rowHtml).join('')}</section>
+        ${g === 'budget' ? freedHtml() : ''}`;
+    }).join('');
+    const warn = (data.warnings || []).filter((w) => !/^(weekly_allowance_rp) is not set/.test(w));
+    app.innerHTML = `${headHtml()}
+      ${!data.tabFound ? '<div class="st-panel"><div class="st-warn" style="margin:0">There is no Settings tab in the sheet yet, so everything uses its default. Add a tab called Settings with Key, Value and Notes columns.</div></div>' : ''}
+      ${warn.length ? `<div class="st-panel">${warn.map((w) => `<div class="st-warn" style="margin:0 0 4px">${esc(w)}</div>`).join('')}</div>` : ''}
+      ${groups}
+      <p class="st-note">These are the rows of the Settings tab in your sheet. A blank value uses the default.</p>`;
+    app.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => editForm(b.dataset.key)));
+  }
+
+  // ---- sheet -------------------------------------------------------------
+  function openSheet(html, focusSel) {
+    sheet.innerHTML = html;
+    overlay.classList.add('open');
+    ModalA11y.open(overlay, { focus: focusSel ? sheet.querySelector(focusSel) : null, onClose: closeSheet });
+    sheet.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheet));
+    sheet.querySelectorAll('[data-amount]').forEach((i) => i.addEventListener('input', () => { i.value = fmtAmount(i.value); }));
+  }
+  function closeSheet() {
+    overlay.classList.remove('open');
+    ModalA11y.close(overlay);
+  }
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeSheet(); });
+  const formError = (msg) => { const el = sheet.querySelector('.st-form-error'); if (el) el.textContent = msg || ''; };
+  async function busy(btn, fn) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    formError('');
+    try { await fn(); } catch (err) { formError(err.message); } finally { btn.disabled = false; btn.textContent = label; }
+  }
+
+  function inputHtml(k, spec, v) {
+    const set = isSet(k);
+    if (spec.type === 'rupiah') {
+      return `<div class="st-suffix"><span>Rp</span><input class="st-input" id="st-in" inputmode="numeric" data-amount value="${esc(set && v != null ? fmtAmount(v) : '')}" placeholder="${spec.default != null ? esc(fmtAmount(spec.default)) : '0'}" /></div>`;
+    }
+    if (spec.type === 'percent') {
+      return `<div class="st-suffix"><input class="st-input" id="st-in" inputmode="decimal" value="${esc(set && v != null ? pctPoints(v) : '')}" placeholder="${spec.default != null ? esc(pctPoints(spec.default)) : ''}" /><span>%</span></div>`;
+    }
+    if (spec.type === 'date') {
+      return `<input class="st-input" id="st-in" type="date" value="${esc(set && v ? v : '')}" />`;
+    }
+    if (spec.type === 'weekday') {
+      return `<select class="st-input" id="st-in">${DAYS.map((d) => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+    }
+    const on = v !== false;
+    return `<div class="st-seg" role="radiogroup" aria-label="${esc(spec.label)}">
+        <button type="button" role="radio" data-bool="true" aria-checked="${on}">On</button>
+        <button type="button" role="radio" data-bool="false" aria-checked="${!on}">Off</button>
+      </div>`;
+  }
+
+  function editForm(k) {
+    const spec = data.schema[k];
+    const v = data.settings[k];
+    const cell = (data.cells && data.cells[k]) || null;
+    const defaultText = display(spec.type, spec.default);
+    const isFreedSince = k === 'freed_bills_since_date';
+    openSheet(`
+      <h2 id="st-sheet-title">${esc(spec.label)}</h2>
+      <div class="st-key">${esc(k)}</div>
+      <div class="st-field">
+        ${inputHtml(k, spec, v)}
+        <small>${esc(spec.description)}${defaultText ? ` Default: ${esc(defaultText)}.` : ''}</small>
+        ${isFreedSince ? '<small>Tip: pick today to start from the bills due this month.</small>' : ''}
+        ${cell && cell.notes ? `<small style="color:var(--dim)">Sheet note: ${esc(cell.notes)}</small>` : ''}
+      </div>
+      <div class="st-form-error" role="alert"></div>
+      <div class="st-actions">
+        ${spec.type !== 'boolean' && spec.type !== 'weekday' && isSet(k) ? '<button class="st-btn ghost" id="st-clear">Clear</button>' : ''}
+        <span class="grow"></span>
+        <button class="st-btn ghost" data-close>Cancel</button>
+        <button class="st-btn primary" id="st-save">Save</button>
+      </div>`, spec.type === 'boolean' ? '[aria-checked="true"]' : '#st-in');
+    let bool = v !== false;
+    sheet.querySelectorAll('[data-bool]').forEach((b) => b.addEventListener('click', () => {
+      bool = b.dataset.bool === 'true';
+      sheet.querySelectorAll('[data-bool]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.bool === String(bool))));
+    }));
+    const valueNow = () => {
+      if (spec.type === 'boolean') return bool;
+      const el = sheet.querySelector('#st-in');
+      if (spec.type === 'rupiah') return digits(el.value);
+      return el.value.trim();
+    };
+    const send = async (value) => {
+      const r = await postJson('/api/cashflow-summary?action=settings-save', { key: k, value });
+      closeSheet();
+      toast(value === '' ? `${spec.label}: cleared` : `${spec.label}: saved`);
+      await load();
+      return r;
+    };
+    const save = sheet.querySelector('#st-save');
+    save.addEventListener('click', () => busy(save, () => send(valueNow())));
+    const clear = sheet.querySelector('#st-clear');
+    if (clear) clear.addEventListener('click', () => busy(clear, () => send('')));
+    const input = sheet.querySelector('#st-in');
+    if (input && input.tagName === 'INPUT') input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
+  }
+
+  BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
+  KeyboardNav.mount();
+  load();
+})();
+</script>
+</body>
+</html>

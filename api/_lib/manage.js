@@ -596,6 +596,11 @@ async function deleteOverride(sheets, input) {
 
 module.exports = {
   ManageError,
+  // Shared with api/_lib/steals.js (the Steals registry writes).
+  getTabs,
+  readTab,
+  ensureRows,
+  columnLetter,
   createCategory,
   updateCategory,
   deleteCategory,

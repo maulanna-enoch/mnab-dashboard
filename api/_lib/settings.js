@@ -20,26 +20,33 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 // Every setting the app knows about. `default: null` means "no sensible
 // default -- the page should ask the user to fill it in".
 const SETTINGS_SCHEMA = {
-  weekly_allowance_rp: { type: 'rupiah', default: null, description: 'Weekly variable-spending allowance, in Rp (ignored while daytoday_monthly_rp is set)' },
+  // ---- Weekly budget ----
+  weekly_allowance_rp: { type: 'rupiah', default: null, group: 'budget', label: 'Weekly allowance (old way)', description: 'Weekly variable-spending allowance, in Rp (ignored while daytoday_monthly_rp is set)' },
   // Envelopes (api/_lib/envelopes.js): one monthly total for weekly
   // allowance + envelopes; the weekly allowance is worked out from it.
-  daytoday_monthly_rp: { type: 'rupiah', default: null, optional: true, description: 'Day-to-day total per month, in Rp: weekly allowance + envelopes. Weekly = (this - envelopes) x 12 / 52. Blank = use weekly_allowance_rp' },
-  week_start_day: { type: 'weekday', default: 'Wednesday', description: 'First day of the budget week' },
-  rollover_enabled: { type: 'boolean', default: true, description: 'Carry unspent allowance into the next week' },
-  rollover_cap_rp: { type: 'rupiah', default: null, description: 'Max carried over, in Rp (blank = no cap)' },
-  monthly_salary_rp: { type: 'rupiah', default: null, description: 'Monthly salary, in Rp' },
-  hole_start_date: { type: 'date', default: null, description: 'Date the Steals hole is counted from' },
-  budget_start_date: { type: 'date', default: null, optional: true, description: 'First day the weekly budget counts from; rollover starts that week (blank = oldest week shown)' },
+  daytoday_monthly_rp: { type: 'rupiah', default: null, optional: true, group: 'budget', label: 'Day-to-day per month', description: 'Day-to-day total per month, in Rp: weekly allowance + envelopes. Weekly = (this - envelopes) x 12 / 52. Blank = use weekly_allowance_rp' },
+  // Freed bills (api/_lib/envelopes.js): when a bill or installment ends,
+  // this share of the money it freed is added to the day-to-day total;
+  // the rest goes to the hole.
+  freed_bills_share_pct: { type: 'percent', default: 0, max: 1, optional: true, group: 'budget', label: 'Freed bills to day-to-day', description: 'When a bill ends, this share of what it freed goes to day-to-day spending; the rest goes to the hole. 0% = all to the hole' },
+  freed_bills_since_date: { type: 'date', default: null, optional: true, group: 'budget', label: 'Freed bills counted from', description: "Bills due in this date's month are the starting point; only bills that end after it free up money" },
+  week_start_day: { type: 'weekday', default: 'Wednesday', group: 'budget', label: 'Week starts on', description: 'First day of the budget week' },
+  rollover_enabled: { type: 'boolean', default: true, group: 'budget', label: 'Roll over unspent money', description: 'Carry unspent allowance into the next week' },
+  rollover_cap_rp: { type: 'rupiah', default: null, group: 'budget', label: 'Rollover cap', description: 'Max carried over, in Rp (blank = no cap)' },
+  budget_start_date: { type: 'date', default: null, optional: true, group: 'budget', label: 'Budget starts', description: 'First day the weekly budget counts from; rollover starts that week (blank = oldest week shown)' },
+  // ---- Income and the hole ----
+  monthly_salary_rp: { type: 'rupiah', default: null, group: 'debt', label: 'Monthly salary', description: 'Monthly salary, in Rp' },
+  hole_start_date: { type: 'date', default: null, group: 'debt', label: 'Hole counted from', description: 'Date the Steals hole is counted from' },
   // Debt projection (WS6). Mirror the Claude Sheet's Assumptions tab.
-  hole_fee_pct: { type: 'percent', default: 0.01, max: 0.1, optional: true, description: 'Lender fee on the hole per 30 days, e.g. 1%' },
-  job_start_date: { type: 'date', default: null, optional: true, description: 'Start date at the current job (for the prorated THR)' },
-  thr_date: { type: 'date', default: null, optional: true, description: 'Date the THR is paid (blank = no THR in the projection)' },
-  thr_rp: { type: 'rupiah', default: null, optional: true, description: 'THR amount in Rp (blank = worked out from job_start_date and salary)' },
-  thr_share_pct: { type: 'percent', default: 1, max: 1, optional: true, description: 'Share of the THR put toward the hole, e.g. 100%' },
-  raise_pct: { type: 'percent', default: 0.02, max: 0.5, optional: true, description: 'Yearly raise, e.g. 2%' },
-  first_raise_date: { type: 'date', default: null, optional: true, description: 'When the first raise takes effect (blank = no raises in the projection)' },
-  // Push notifications (WS8).
-  push_budget_warn_pct: { type: 'percent', default: 0.7, max: 0.99, optional: true, description: "Push a warning once this share of the week's budget is used, e.g. 70%" },
+  hole_fee_pct: { type: 'percent', default: 0.01, max: 0.1, optional: true, group: 'debt', label: 'Lender fee per month', description: 'Lender fee on the hole per 30 days, e.g. 1%' },
+  job_start_date: { type: 'date', default: null, optional: true, group: 'debt', label: 'Job start date', description: 'Start date at the current job (for the prorated THR)' },
+  thr_date: { type: 'date', default: null, optional: true, group: 'debt', label: 'THR date', description: 'Date the THR is paid (blank = no THR in the projection)' },
+  thr_rp: { type: 'rupiah', default: null, optional: true, group: 'debt', label: 'THR amount', description: 'THR amount in Rp (blank = worked out from job_start_date and salary)' },
+  thr_share_pct: { type: 'percent', default: 1, max: 1, optional: true, group: 'debt', label: 'THR to the hole', description: 'Share of the THR put toward the hole, e.g. 100%' },
+  raise_pct: { type: 'percent', default: 0.02, max: 0.5, optional: true, group: 'debt', label: 'Yearly raise', description: 'Yearly raise, e.g. 2%' },
+  first_raise_date: { type: 'date', default: null, optional: true, group: 'debt', label: 'First raise', description: 'When the first raise takes effect (blank = no raises in the projection)' },
+  // ---- Push notifications (WS8) ----
+  push_budget_warn_pct: { type: 'percent', default: 0.7, max: 0.99, optional: true, group: 'push', label: 'Budget warning at', description: "Push a warning once this share of the week's budget is used, e.g. 70%" },
 };
 
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -132,6 +139,9 @@ function parseSettings(rows) {
   const values = {};
   const warnings = [];
   const seen = {};
+  // What each known key's cell holds as typed, its notes and its row, for
+  // the Settings page (key -> { raw, notes, rowNumber }).
+  const cells = {};
   Object.keys(SETTINGS_SCHEMA).forEach((k) => { values[k] = SETTINGS_SCHEMA[k].default; });
 
   if (!rows) {
@@ -149,6 +159,7 @@ function parseSettings(rows) {
       }
       seen[key] = rowNumber;
       const raw = row[1];
+      cells[key] = { raw: isBlank(raw) ? null : raw, notes: isBlank(row[2]) ? '' : String(row[2]), rowNumber };
       if (isBlank(raw)) return; // blank = default
       const parsed = PARSERS[spec.type](raw);
       if (parsed === undefined) {
@@ -171,10 +182,67 @@ function parseSettings(rows) {
   });
 
   values.week_start_index = WEEKDAYS.indexOf(values.week_start_day);
-  return { values, warnings, tabFound: !!rows };
+  return { values, warnings, tabFound: !!rows, cells };
+}
+
+// A value from the Settings page -> what to write into column B (RAW), so
+// that parseSettings() reads it back as the same value. Blank (null, '')
+// clears the cell, which means "use the default". Throws on a value the
+// key's parser rejects, with a message for the page.
+//   rupiah   a number or digits ("5.000.000" too)    -> number
+//   percent  percentage points (50 or "50%")         -> text "50%"
+//   date     'YYYY-MM-DD' or dd/mm/yyyy              -> text 'YYYY-MM-DD'
+//   weekday  a name or prefix                         -> the full name
+//   boolean  true / false                             -> boolean
+// Percent and date are written as text on purpose: parseSettings() reads
+// "50%" and 'YYYY-MM-DD' exactly, whatever the cell's format or the
+// sheet's locale.
+function badSetting(message) {
+  const err = new Error(message);
+  err.status = 400;
+  return err;
+}
+
+function settingCellValue(key, input) {
+  const spec = SETTINGS_SCHEMA[normalizeKey(key)];
+  if (!spec) throw badSetting(`Unknown setting "${key}".`);
+  if (input === null || input === undefined || (typeof input === 'string' && input.trim() === '')) {
+    return { cell: '', value: spec.default };
+  }
+  let cell;
+  let value;
+  if (spec.type === 'percent') {
+    const s = String(input).trim().replace(/%$/, '').replace(',', '.');
+    if (!/^\d+(\.\d+)?$/.test(s)) throw badSetting('Type a percentage, e.g. 50.');
+    const points = Number(s);
+    cell = `${points}%`;
+    value = points / 100;
+  } else if (spec.type === 'rupiah') {
+    value = typeof input === 'number' ? parseRupiah(input) : parseRupiah(String(input).replace(/[^\d]/g, '') || 'x');
+    if (value === undefined) throw badSetting('Type an amount in rupiah.');
+    cell = value;
+  } else if (spec.type === 'date') {
+    value = parseDate(input);
+    if (value === undefined) throw badSetting('Type a date.');
+    cell = value;
+  } else if (spec.type === 'weekday') {
+    value = parseWeekday(input);
+    if (value === undefined) throw badSetting('Pick a day of the week.');
+    cell = value;
+  } else {
+    value = parseBoolean(input);
+    if (value === undefined) throw badSetting('Choose on or off.');
+    cell = value;
+  }
+  if (typeof spec.max === 'number' && value > spec.max) {
+    throw badSetting(`That's more than ${Math.round(spec.max * 100)}%.`);
+  }
+  return { cell, value };
 }
 
 module.exports = {
+  settingCellValue,
+  normalizeKey,
   SETTINGS_TAB,
   SETTINGS_RANGE,
   SETTINGS_SCHEMA,

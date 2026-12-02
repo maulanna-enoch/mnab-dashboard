@@ -41,9 +41,11 @@
 // fraction of salary; MNAB runs it in rupiah. Same function either way.
 //
 // Inputs that differ from the sheet only in where they come from:
-//   - dayToDay  = day_to_day_monthly_rp when the caller worked it out
-//                 (api/_lib/envelopes.js: daytoday_monthly_rp, or the
-//                 weekly allowance * 52 / 12 + envelope funding); else
+//   - dayToDay  = month by month from inputs.dayToDayFor when the caller
+//                 has it (api/_lib/envelopes.js: daytoday_monthly_rp plus
+//                 the freed-bills boost, which grows as bills end); else
+//                 day_to_day_monthly_rp when the caller worked it out
+//                 (weekly allowance * 52 / 12 + envelope funding); else
 //                 weekly_allowance_rp * 52 / 12 (the sheet's weekly
 //                 allowance is the monthly figure * 12 / 52)
 //   - split     = this month's salary - bills - dayToDay: what's left for
@@ -259,7 +261,9 @@ function extraIncomeFn(settings, salary) {
 
 // The Payoff plan, month by month.
 // p: { startMonth, months, hole, salary, feeRate, dayToDay,
-//      billsFor(month), extraFor(month) }
+//      billsFor(month), extraFor(month), dayToDayFor(month) }
+// dayToDayFor, when given, replaces dayToDay month by month; dayToDayDelta
+// (optional) is added on top either way ("at your pace").
 function simulate(p) {
   const months = Number.isInteger(p.months) && p.months > 0 ? p.months : DEFAULT_HORIZON_MONTHS;
   const eps = PAID_OFF_EPSILON * (p.salary || 1);
@@ -271,10 +275,11 @@ function simulate(p) {
     const extra = p.extraFor ? p.extraFor(month) : 0;
     const holeStart = hole;
     const fee = holeStart * p.feeRate;
-    const capacity = p.salary + extra - bills - p.dayToDay;
+    const dayToDay = (p.dayToDayFor ? p.dayToDayFor(month) : p.dayToDay) + (p.dayToDayDelta || 0);
+    const capacity = p.salary + extra - bills - dayToDay;
     const holeLeft = Math.max(0, holeStart + fee - capacity);
     const spare = Math.max(0, capacity - (holeStart + fee));
-    rows.push({ month, bills, extra, holeStart, fee, capacity, paidDown: holeStart + fee - holeLeft, holeLeft, spare });
+    rows.push({ month, bills, extra, dayToDay, holeStart, fee, capacity, paidDown: holeStart + fee - holeLeft, holeLeft, spare });
     hole = holeLeft;
   }
 
@@ -344,6 +349,7 @@ function publicRows(rows, salary) {
   return rows.map((r) => ({
     month: r.month,
     bills: round(r.bills),
+    dayToDay: round(r.dayToDay),
     extraIncome: round(r.extra),
     holeStart: round(r.holeStart),
     fee: round(r.fee),
@@ -361,6 +367,7 @@ function publicRows(rows, salary) {
 //   isCardRow     (row) => boolean
 //   week          computeWeek() result (for pace and last week), optional
 //   today         'YYYY-MM-DD' (Jakarta)
+//   dayToDayFor   (month) -> day-to-day total, optional (fetchBudgetContext)
 // }
 // options: { months, paceWeeks, includeMonths }
 function projectDebt(inputs, options = {}) {
@@ -411,13 +418,17 @@ function projectDebt(inputs, options = {}) {
   const billsFor = planBillsFn(inputs.billRows, inputs.isCardRow);
   const extra = extraIncomeFn(s, salary);
   extra.warnings.forEach((w) => warnings.push(w));
-  const dayToDay = dayToDaySet ? s.day_to_day_monthly_rp : allowance * WEEKS_PER_MONTH;
+  const dayToDayFor = typeof inputs.dayToDayFor === 'function' ? inputs.dayToDayFor : null;
+  const flatDayToDay = dayToDaySet ? s.day_to_day_monthly_rp : allowance * WEEKS_PER_MONTH;
+  // This calendar month's figure (the split below); the projection itself
+  // goes month by month.
+  const dayToDay = dayToDayFor ? dayToDayFor(currentMonth) : flatDayToDay;
   const envelopeFunding = typeof s.envelope_funding_monthly_rp === 'number' ? s.envelope_funding_monthly_rp : 0;
   const startMonth = addMonths(currentMonth, 1);
   const months = Number.isInteger(options.months) && options.months > 0 ? Math.min(options.months, 240) : DEFAULT_HORIZON_MONTHS;
-  const base = { startMonth, months, salary, feeRate, billsFor, extraFor: extra.fn };
+  const base = { startMonth, months, salary, feeRate, billsFor, extraFor: extra.fn, dayToDay: flatDayToDay, dayToDayFor };
 
-  const plan = simulate({ ...base, hole: hole.amount, dayToDay });
+  const plan = simulate({ ...base, hole: hole.amount });
 
   out.inputs = {
     salary: round(salary),
@@ -425,6 +436,8 @@ function projectDebt(inputs, options = {}) {
     envelopeFunding: round(envelopeFunding),
     dayToDayMonthly: round(dayToDay),
     dayToDayPct: pct(dayToDay, salary),
+    dayToDayBase: typeof s.daytoday_monthly_rp === 'number' ? round(s.daytoday_monthly_rp) : null,
+    dayToDayGrows: !!dayToDayFor && plan.rows.some((r) => Math.round(r.dayToDay) !== Math.round(dayToDay)),
     feeRate,
     billsThisMonth: round(billsFor(currentMonth)),
     billsThisMonthPct: pct(billsFor(currentMonth), salary),
@@ -441,6 +454,8 @@ function projectDebt(inputs, options = {}) {
     salary: round(salary),
     bills: round(billsNow),
     dayToDay: round(dayToDay),
+    // Part of dayToDay that comes from bills that have ended (freed bills).
+    freed: typeof s.daytoday_monthly_rp === 'number' && dayToDayFor ? round(dayToDay - s.daytoday_monthly_rp) : 0,
     weekly: allowance === null ? null : round(allowance),
     envelopes: round(envelopeFunding),
     towardHole: round(towardHole),
@@ -471,7 +486,7 @@ function projectDebt(inputs, options = {}) {
   const recent = devs.slice(-paceWeeks);
   if (recent.length) {
     const avg = recent.reduce((a, w) => a + w.deviation, 0) / recent.length;
-    const paced = simulate({ ...base, hole: hole.amount, dayToDay: dayToDay + avg * WEEKS_PER_MONTH });
+    const paced = simulate({ ...base, hole: hole.amount, dayToDayDelta: avg * WEEKS_PER_MONTH });
     out.pace = {
       weeks: recent.length,
       avgWeeklyDeviation: round(avg),
@@ -484,7 +499,7 @@ function projectDebt(inputs, options = {}) {
   // Last week: its over/under-spend added to (or taken off) today's hole.
   const lw = devs[devs.length - 1];
   if (lw) {
-    const moved = simulate({ ...base, hole: Math.max(0, hole.amount + lw.deviation), dayToDay });
+    const moved = simulate({ ...base, hole: Math.max(0, hole.amount + lw.deviation) });
     out.lastWeek = {
       start: lw.start,
       end: lw.end,
@@ -507,6 +522,7 @@ module.exports = {
   DEFAULT_HORIZON_MONTHS,
   DEFAULT_PACE_WEEKS,
   isReserveType,
+  reserveTypeOf,
   actualHole,
   firstFreeMonth,
   planBillsFn,
