@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Settings · MNAB</title>
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="theme-color" content="#0f1115" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="MNAB" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<script src="/shared/pwa.js"></script>
+<link rel="stylesheet" href="/shared/responsive.css" />
+<link rel="stylesheet" href="/shared/bottom-nav.css" />
+<link rel="stylesheet" href="/shared/page-kit.css" />
+<!--
+  The Settings tab, editable without opening the sheet. Opened from the link
+  at the bottom of Home. Reads ?action=settings&fresh=1 (values, each cell as
+  typed, schema with label/group) and ?action=envelopes (freed-bills
+  preview); writes POST ?action=settings-save { key, value }, where a blank
+  value clears the cell so the default applies.
+-->
+<style>
+  .st-key { font-size: 0.72rem; color: var(--dim); margin-top: 2px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st-unset { color: var(--warn); font-weight: 500; }
+  .st-fb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.78rem; color: var(--muted); }
+  .st-fb-head strong { font-size: 0.95rem; color: var(--text); }
+  .st-fb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; font-size: 0.72rem; color: var(--muted); }
+  .st-fb-grid strong { display: block; font-size: 0.92rem; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .st-fb-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .st-fb-list li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+  .st-fb-list li:last-child { border-bottom: none; }
+</style>
+</head>
+<body>
+<div class="pk-wrap" id="st-app"><div class="pk-loading">Loading…</div></div>
+<div id="bnv-root"></div>
+<script src="/shared/modal-a11y.js"></script>
+<script src="/shared/page-kit.js"></script>
+<script src="/shared/bottom-nav.js"></script>
+<script src="/shared/keyboard-nav.js"></script>
+<script>
+(function () {
+  'use strict';
+  const { esc, rp, digits, fmtAmount, dmy, getJson, postJson, toast, sheet, icon } = PageKit;
+  const app = document.getElementById('st-app');
+  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  const GROUPS = [['budget', 'Weekly budget'], ['debt', 'Income & the hole'], ['push', 'Notifications'], ['other', 'Other']];
+
+  let data = null; // ?action=settings&fresh=1
+  let env = null; // ?action=envelopes, null if it failed
+
+  const pctPoints = (v) => String(Math.round(v * 10000) / 100); // 0.025 -> "2.5"
+  function display(type, v) {
+    if (v === null || v === undefined || v === '') return null;
+    if (type === 'rupiah') return rp(v);
+    if (type === 'percent') return `${pctPoints(v)}%`;
+    if (type === 'date') return dmy(v);
+    if (type === 'boolean') return v ? 'On' : 'Off';
+    return String(v);
+  }
+  // Filled in? Otherwise the default is in use.
+  const isSet = (k) => !!(data.cells && data.cells[k] && data.cells[k].raw !== null);
+  const head = `<div class="pk-top"><a class="pk-icon" href="/" aria-label="Back to Home">${icon.back}</a><h1>Settings</h1></div>`;
+
+  async function load() {
+    try {
+      [data, env] = await Promise.all([
+        getJson('/api/cashflow-summary?action=settings&fresh=1'),
+        getJson('/api/cashflow-summary?action=envelopes').catch(() => null),
+      ]);
+      render();
+    } catch (err) {
+      app.innerHTML = `${head}<div class="pk-error">Couldn't load: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function rowHtml(k) {
+    const spec = data.schema[k];
+    const shown = display(spec.type, data.settings[k]);
+    const blankOk = spec.optional || k === 'rollover_cap_rp';
+    const val = shown === null
+      ? `<div class="pk-amt ${blankOk ? '' : 'st-unset'}">${blankOk ? '<span style="color:var(--dim);font-weight:400">Blank</span>' : 'Not set'}</div>`
+      : `<div class="pk-amt">${esc(shown)}${isSet(k) ? '' : '<small>default</small>'}</div>`;
+    return `<button class="pk-row" data-key="${esc(k)}">
+        <div class="pk-main"><div class="pk-name">${esc(spec.label)}</div><div class="st-key">${esc(k)}</div></div>${val}${icon.chev}
+      </button>`;
+  }
+
+  function freedHtml() {
+    const fb = env && env.freedBills;
+    if (!fb) return '';
+    if (!fb.on) {
+      const why = { 'needs freed_bills_since_date': 'Set "Freed bills counted from" to switch it on.', 'needs daytoday_monthly_rp': 'Set "Day-to-day per month" first.' }[fb.reason]
+        || 'Off: when a bill ends, everything it freed goes to the hole.';
+      return `<div class="pk-panel"><div class="st-fb-head"><strong>Freed bills</strong>off</div><p class="pk-note" style="margin:8px 0 0">${esc(why)}</p></div>`;
+    }
+    const up = (fb.upcoming || []).slice(0, 8).map((u) => `<li><span>From ${esc(dmy(u.payday))}<span style="color:var(--dim)"> · bills ${rp(u.bills)}</span></span><span class="pk-amt pk-good">${rp(u.weekly)}/week</span></li>`).join('');
+    return `<div class="pk-panel">
+        <div class="st-fb-head"><strong>Freed bills: ${esc(pctPoints(fb.share))}% to day-to-day</strong>since ${esc(fb.sinceLabel)}</div>
+        <div class="st-fb-grid">
+          <div>Bills ${esc(fb.sinceLabel)}<strong>${rp(fb.baselineBills)}</strong></div>
+          <div>Bills this pay cycle<strong>${rp(fb.billsNow)}</strong></div>
+          <div>Added now<strong>${rp(fb.extraNow)}/mo</strong></div>
+        </div>
+        ${up ? `<ul class="st-fb-list" aria-label="When the weekly allowance goes up">${up}</ul>
+          <p class="pk-note" style="margin:8px 0 0">The weekly allowance from each payday where it goes up, at this pay cycle's envelope amounts. A payday pays the bills due before the next one.</p>`
+        : '<p class="pk-note" style="margin:10px 0 0">No bill ends in the next 3 years, so the allowance stays as it is.</p>'}
+      </div>`;
+  }
+
+  function render() {
+    const keys = Object.keys(data.schema);
+    const groups = GROUPS.map(([g, title]) => {
+      const ks = keys.filter((k) => (data.schema[k].group || 'other') === g);
+      return ks.length ? `<div class="pk-h2">${esc(title)}</div>
+        <section class="pk-panel list" aria-label="${esc(title)}">${ks.map(rowHtml).join('')}</section>${g === 'budget' ? freedHtml() : ''}` : '';
+    }).join('');
+    const warn = data.warnings || [];
+    app.innerHTML = `${head}
+      ${data.tabFound ? '' : '<div class="pk-panel"><div class="pk-warn" style="margin:0">There is no Settings tab in the sheet yet, so everything uses its default. Add a tab called Settings with Key, Value and Notes columns.</div></div>'}
+      ${warn.length ? `<div class="pk-panel">${warn.map((w) => `<div class="pk-warn" style="margin:0 0 4px">${esc(w)}</div>`).join('')}</div>` : ''}
+      ${groups}
+      <p class="pk-note">These are the rows of the Settings tab in your sheet. A blank value uses the default.</p>`;
+    app.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => editForm(b.dataset.key)));
+  }
+
+  function inputHtml(k, spec, v) {
+    const set = isSet(k);
+    if (spec.type === 'rupiah') return `<div class="pk-suffix"><span>Rp</span><input class="pk-input" id="st-in" inputmode="numeric" data-amount value="${esc(set && v != null ? fmtAmount(v) : '')}" placeholder="${spec.default != null ? esc(fmtAmount(spec.default)) : '0'}" /></div>`;
+    if (spec.type === 'percent') return `<div class="pk-suffix"><input class="pk-input" id="st-in" inputmode="decimal" value="${esc(set && v != null ? pctPoints(v) : '')}" placeholder="${spec.default != null ? esc(pctPoints(spec.default)) : ''}" /><span>%</span></div>`;
+    if (spec.type === 'date') return `<input class="pk-input" id="st-in" type="date" value="${esc(set && v ? v : '')}" />`;
+    if (spec.type === 'weekday') return `<select class="pk-input" id="st-in">${DAYS.map((d) => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
+    return `<div class="pk-seg" role="radiogroup" aria-label="${esc(spec.label)}">
+        <button type="button" role="radio" data-bool="true" aria-checked="${v !== false}">On</button>
+        <button type="button" role="radio" data-bool="false" aria-checked="${v === false}">Off</button>
+      </div>`;
+  }
+
+  function editForm(k) {
+    const spec = data.schema[k];
+    const v = data.settings[k];
+    const notes = data.cells && data.cells[k] && data.cells[k].notes;
+    const def = display(spec.type, spec.default);
+    const clearable = spec.type !== 'boolean' && spec.type !== 'weekday' && isSet(k);
+    sheet.open(`
+      <h2 id="pk-sheet-title" style="margin-bottom:2px">${esc(spec.label)}</h2>
+      <div class="st-key" style="margin-bottom:14px">${esc(k)}</div>
+      <div class="pk-field">
+        ${inputHtml(k, spec, v)}
+        <small>${esc(spec.description)}${def ? ` Default: ${esc(def)}.` : ''}</small>
+        ${k === 'freed_bills_since_date' ? '<small>Tip: pick today to start from the bills due this month.</small>' : ''}
+        ${notes ? `<small style="color:var(--dim)">Sheet note: ${esc(notes)}</small>` : ''}
+      </div>
+      <div class="pk-form-error" role="alert"></div>
+      <div class="pk-actions">
+        ${clearable ? '<button class="pk-btn ghost" id="st-clear">Clear</button>' : ''}
+        <span class="grow"></span>
+        <button class="pk-btn ghost" data-close>Cancel</button>
+        <button class="pk-btn primary" id="st-save">Save</button>
+      </div>`, spec.type === 'boolean' ? '[aria-checked="true"]' : '#st-in');
+    const el = sheet.el;
+    let bool = v !== false;
+    el.querySelectorAll('[data-bool]').forEach((b) => b.addEventListener('click', () => {
+      bool = b.dataset.bool === 'true';
+      el.querySelectorAll('[data-bool]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.bool === String(bool))));
+    }));
+    const valueNow = () => {
+      if (spec.type === 'boolean') return bool;
+      const s = sheet.val('#st-in');
+      return spec.type === 'rupiah' ? digits(s) : s.trim();
+    };
+    const send = async (value) => {
+      await postJson('/api/cashflow-summary?action=settings-save', { key: k, value });
+      sheet.close();
+      toast(`${spec.label}: ${value === '' ? 'cleared' : 'saved'}`);
+      await load();
+    };
+    const save = el.querySelector('#st-save');
+    save.addEventListener('click', () => sheet.busy(save, () => send(valueNow())));
+    const clear = el.querySelector('#st-clear');
+    if (clear) clear.addEventListener('click', () => sheet.busy(clear, () => send('')));
+    const input = el.querySelector('input#st-in');
+    if (input) input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save.click(); });
+  }
+
+  BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
+  KeyboardNav.mount();
+  load();
+})();
+</script>
+</body>
+</html>

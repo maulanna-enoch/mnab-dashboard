@@ -7,6 +7,11 @@
 // GET ?action=settings        -> the Settings tab, typed and defaulted
 //                                (see api/_lib/settings.js). Lives here
 //                                because the 12-function cap is full.
+//     &fresh=1                -> no CDN cache, plus each key's cell as
+//                                typed and its notes (the /settings page)
+// POST ?action=settings-save   { key, value } -> writes one value into the
+//                                Settings tab (saveSetting() in sheets.js);
+//                                blank value = clear it (use the default).
 //
 // GET ?action=week            -> the weekly budget (Debt Exit WS4): this
 //                                week's Variable spending, allowance +
@@ -64,13 +69,25 @@
 //   ?action=envelope-delete  { name }
 //   ?action=override-save    { envelope, month, rp, notes, originalMonth }
 //   ?action=override-delete  { envelope, month }
+//
+// Steals from the Future (the /steals page; logic in api/_lib/steals.js):
+// GET ?action=steals          -> the Steals log as a registry (newest
+//                                first), the month-by-month summary the
+//                                Steals Summary tab shows, and the type and
+//                                direction lists for the form.
+//     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
+// POST ?action=steal-save     { rowNumber | null, original, steal } -- add
+//                                a log row (rowNumber null) or edit one.
+// POST ?action=steal-delete   { rowNumber, original }
+//   original = { date, direction, amount } as the page showed them; a row
+//   that no longer matches is refused with 409.
 const {
   fetchSettings,
   fetchClassifiedTransactionRows,
   fetchStealsRows,
-  fetchInstallmentRows,
-  fetchAccountRows,
+  fetchStealsLog,
   fetchBudgetContext,
+  saveSetting,
   setupEnvelopes,
   getWriteSheetsClient,
 } = require('./_lib/sheets');
@@ -79,17 +96,77 @@ const { computeWeek, jakartaToday, isoFromDay } = require('./_lib/week');
 const { projectDebt } = require('./_lib/debt');
 const { computeWhere } = require('./_lib/where');
 const manage = require('./_lib/manage');
-const { KIND_CARD_BILL } = require('./_lib/bills');
+const steals = require('./_lib/steals');
 
-async function actionSettings(res) {
-  const { values, warnings, tabFound } = await fetchSettings();
+async function actionSettings(req, res) {
+  const q = req.query || {};
+  const { values, warnings, tabFound, cells } = await fetchSettings();
   const schema = {};
   Object.keys(SETTINGS_SCHEMA).forEach((k) => {
-    schema[k] = { type: SETTINGS_SCHEMA[k].type, default: SETTINGS_SCHEMA[k].default, description: SETTINGS_SCHEMA[k].description };
+    const spec = SETTINGS_SCHEMA[k];
+    schema[k] = { type: spec.type, default: spec.default, description: spec.description, label: spec.label || k, group: spec.group || 'other', optional: !!spec.optional, max: typeof spec.max === 'number' ? spec.max : null };
   });
+  if (q.fresh) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ settings: values, warnings, tabFound, schema, cells, updatedAt: new Date().toISOString() });
+    return;
+  }
   // Short cache: an edit in the sheet should show up within a minute.
   res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate');
   res.status(200).json({ settings: values, warnings, tabFound, schema, updatedAt: new Date().toISOString() });
+}
+
+async function actionSettingsSave(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Use POST for ?action=settings-save' });
+    return;
+  }
+  const b = req.body || {};
+  try {
+    const result = await saveSetting(getWriteSheetsClient(), b.key, b.value);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ ok: true, ...result });
+  } catch (err) {
+    if (err.status === 400) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+}
+
+async function actionSteals(req, res) {
+  const q = req.query || {};
+  if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
+    res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
+    return;
+  }
+  const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
+  const [log, { values }] = await Promise.all([fetchStealsLog(), fetchSettings()]);
+  res.setHeader('Cache-Control', 'no-store');
+  const base = {
+    today,
+    types: steals.STEAL_TYPES,
+    directions: steals.STEAL_DIRECTIONS,
+    reserveTypes: steals.RESERVE_TYPES,
+    holeStartDate: values.hole_start_date || null,
+    updatedAt: new Date().toISOString(),
+  };
+  if (!log) {
+    res.status(200).json({ ...base, tabFound: false, rows: [], columns: {}, summary: null, sources: [] });
+    return;
+  }
+  const opts = { today, startDate: values.hole_start_date || null };
+  const sources = [...new Set(log.rows.map((r) => r.source).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  res.status(200).json({
+    ...base,
+    tabFound: true,
+    columns: log.columns,
+    rows: steals.registryRows(log.rows, opts),
+    summary: steals.summarizeSteals(log.rows, opts),
+    sources,
+  });
 }
 
 async function actionWeek(req, res) {
@@ -164,20 +241,11 @@ async function actionDebt(req, res) {
     return;
   }
   const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
-  const [ctx, stealsRows, billRows, accounts] = await Promise.all([
+  const [ctx, stealsRows] = await Promise.all([
     fetchBudgetContext({ asOf: today }),
     fetchStealsRows(),
-    fetchInstallmentRows(),
-    fetchAccountRows(),
   ]);
-  const { settings: values, settingsWarnings, rows: txRows } = ctx;
-
-  // Paid by card: a Card bill, or anything whose SOF is a credit card
-  // account (same "type contains credit" test as everywhere else).
-  const creditNames = new Set(accounts
-    .filter((a) => String(a.type || '').toLowerCase().includes('credit'))
-    .map((a) => String(a.name).trim().toLowerCase()));
-  const isCardRow = (r) => r.kind === KIND_CARD_BILL || creditNames.has(String(r.sof || '').trim().toLowerCase());
+  const { settings: values, settingsWarnings, rows: txRows, billRows, isCardRow, dayToDayFor } = ctx;
 
   let week = null;
   try {
@@ -188,7 +256,7 @@ async function actionDebt(req, res) {
   }
 
   const result = projectDebt(
-    { settings: values, stealsRows, billRows, isCardRow, week, today },
+    { settings: values, stealsRows, billRows, isCardRow, week, today, dayToDayFor },
     {
       months: q.months !== undefined ? parseInt(q.months, 10) : undefined,
       paceWeeks: q.pace !== undefined ? parseInt(q.pace, 10) : undefined,
@@ -211,6 +279,8 @@ async function actionEnvelopes(req, res) {
 }
 
 const MANAGE_ACTIONS = {
+  'steal-save': (s, b) => steals.saveSteal(s, b),
+  'steal-delete': (s, b) => steals.deleteSteal(s, b),
   'envelope-save': (s, b) => manage.saveEnvelope(s, b.original || null, b.envelope || {}),
   'envelope-delete': (s, b) => manage.deleteEnvelope(s, b.name),
   'override-save': (s, b) => manage.saveOverride(s, b),
@@ -249,7 +319,9 @@ async function actionEnvelopesSetup(req, res) {
 
 module.exports = async (req, res) => {
   try {
-    if (req.query && req.query.action === 'settings') return await actionSettings(res);
+    if (req.query && req.query.action === 'settings') return await actionSettings(req, res);
+    if (req.query && req.query.action === 'settings-save') return await actionSettingsSave(req, res);
+    if (req.query && req.query.action === 'steals') return await actionSteals(req, res);
     if (req.query && req.query.action === 'week') return await actionWeek(req, res);
     if (req.query && req.query.action === 'debt') return await actionDebt(req, res);
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
@@ -257,7 +329,7 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'envelopes-setup') return await actionEnvelopesSetup(req, res);
     if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
 
-    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes or ?action=settings.' });
+    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes, ?action=steals or ?action=settings.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

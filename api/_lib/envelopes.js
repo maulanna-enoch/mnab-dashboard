@@ -51,8 +51,25 @@
 //     weeks before the first envelope keep the whole total. When it's
 //     blank, weekly_allowance_rp is used as typed and envelopes come on
 //     top of it (with a warning).
-//   - The debt projection's day-to-day spending is daytoday_monthly_rp, or
-//     weekly_allowance_rp * 52 / 12 + this cycle's envelope funding.
+//   - Freed bills (Dec 2026): with freed_bills_share_pct and
+//     freed_bills_since_date set, the day-to-day total grows as bills and
+//     installments end:
+//       freed(m)    = share * max(0, bills(since month) - bills(m))
+//       day-to-day  = daytoday_monthly_rp + freed(m)
+//     bills(m) is the installmentsbills registry with the debt projection's
+//     timing (api/_lib/debt.js planBillsFn: what's paid in month m; a card
+//     bill stops in its "first statement free" month). A pay cycle pays the
+//     bills of the month after its payday (the 25 Nov payday pays what's
+//     due 1-24 Dec), so cycle C uses freed(C + 1), and the debt projection,
+//     which runs on bill months, uses freed(m). Months before the since
+//     month get nothing, so past weeks don't change when it's switched on.
+//     A new bill that pushes the total above the since month's never
+//     shrinks the budget below daytoday_monthly_rp. The rest of what's
+//     freed stays in "left for the hole". Needs daytoday_monthly_rp;
+//     ignored (with a warning) without it.
+//   - The debt projection's day-to-day spending is day-to-day(month) above,
+//     month by month, or weekly_allowance_rp * 52 / 12 + this cycle's
+//     envelope funding.
 //
 // Pure functions only, no Sheets API. Reads are in sheets.js
 // (fetchEnvelopeTabs / fetchBudgetContext); the one-tap setup that creates
@@ -330,6 +347,65 @@ function stripDay(line) {
   return rest;
 }
 
+// Freed bills -> { forBillMonth(m), forCycle(c), summary(currentCycle,
+// funding) }. Both are 0 when switched off. Rounded to whole rupiah.
+const FREED_LOOKAHEAD_MONTHS = 36;
+function freedBillsFn(s, dayToDay, billsFor, warnings) {
+  const share = typeof s.freed_bills_share_pct === 'number' ? s.freed_bills_share_pct : 0;
+  const since = typeof s.freed_bills_since_date === 'string' ? s.freed_bills_since_date.slice(0, 7) : null;
+  const off = (reason) => ({
+    forBillMonth: () => 0,
+    forCycle: () => 0,
+    summary: () => ({ on: false, share, sinceMonth: since, reason }),
+  });
+  if (!(share > 0)) return off(null);
+  if (dayToDay === null) {
+    warnings.push('freed_bills_share_pct needs daytoday_monthly_rp -- no freed-bills boost.');
+    return off('needs daytoday_monthly_rp');
+  }
+  if (!since) {
+    warnings.push('freed_bills_share_pct is set but freed_bills_since_date isn\'t -- no freed-bills boost yet.');
+    return off('needs freed_bills_since_date');
+  }
+  if (typeof billsFor !== 'function') return off('bills not available');
+  const baseline = billsFor(since);
+  const cache = new Map();
+  const forBillMonth = (m) => {
+    if (!m || m < since) return 0;
+    if (!cache.has(m)) cache.set(m, Math.round(share * Math.max(0, baseline - billsFor(m))));
+    return cache.get(m);
+  };
+  const forCycle = (cycle) => forBillMonth(addMonths(cycle, 1));
+  const summary = (currentCycle, funding) => {
+    const weekly = (extra) => Math.max(0, Math.round((dayToDay + extra - funding) / WEEKS_PER_MONTH));
+    // The paydays ahead where the boost changes, with the weekly allowance
+    // they'd give at this cycle's envelope funding.
+    const upcoming = [];
+    let prev = forCycle(currentCycle);
+    for (let i = 1; i <= FREED_LOOKAHEAD_MONTHS; i += 1) {
+      const c = addMonths(currentCycle, i);
+      const x = forCycle(c);
+      if (x !== prev) {
+        upcoming.push({ cycle: c, payday: cycleRange(c).payday, bills: billsFor(addMonths(c, 1)), extra: x, weekly: weekly(x) });
+        prev = x;
+      }
+    }
+    const now = forCycle(currentCycle);
+    return {
+      on: true,
+      share,
+      sinceMonth: since,
+      sinceLabel: monthLabel(since),
+      baselineBills: baseline,
+      billsNow: billsFor(addMonths(currentCycle, 1)),
+      extraNow: now,
+      weeklyNow: weekly(now),
+      upcoming,
+    };
+  };
+  return { forBillMonth, forCycle, summary };
+}
+
 // The whole envelope picture plus what the weekly budget needs from it.
 //
 // inputs: {
@@ -338,6 +414,9 @@ function stripDay(line) {
 //   overrideValues  `Envelope overrides` tab, null = missing
 //   categoryValues  `Categories` tab A1:Z (header first), null = missing
 //   rows            fetchClassifiedTransactionRows()
+//   billsFor        (month 'YYYY-MM') -> bills that month (debt.js
+//                   planBillsFn), optional: without it there's no freed-
+//                   bills boost
 // }
 // options: { nowMs, asOf ('YYYY-MM-DD') }
 //
@@ -347,6 +426,9 @@ function stripDay(line) {
 //                 envelope_funding_monthly_rp, for computeWeek/projectDebt
 //   weekOptions   { envelopeOf(line), allowanceFor(weekStartDay) } for
 //                 computeWeek
+//   dayToDayFor   (bill month) -> day-to-day total, freed bills included,
+//                 for the debt projection (month m = the cycle paid on the
+//                 25th of m - 1); null without daytoday_monthly_rp.
 //   summary       for the page: envelopes, totals, warnings, setup state
 // }
 function applyEnvelopes(inputs, options = {}) {
@@ -397,13 +479,18 @@ function applyEnvelopes(inputs, options = {}) {
   runs.forEach((r) => r.cycles.forEach((c) => fundingByCycle.set(c.cycle, (fundingByCycle.get(c.cycle) || 0) + c.funded)));
   const fundingNow = fundingByCycle.get(currentCycle) || 0;
 
+  // Freed bills: extra day-to-day money per cycle as bills end.
+  const freed = freedBillsFn(s, dayToDay, inputs.billsFor, warnings);
+  const dayToDayForCycle = (cycle) => dayToDay + freed.forCycle(cycle);
+  const dayToDayFor = dayToDay === null ? null : (billMonth) => dayToDay + freed.forBillMonth(billMonth);
+
   // Weekly allowance per week, from the cycle its first day falls in.
   let allowanceFor = null;
   if (dayToDay !== null) {
-    const weeklyFor = (cycle) => Math.max(0, Math.round((dayToDay - (fundingByCycle.get(cycle) || 0)) / WEEKS_PER_MONTH));
+    const weeklyFor = (cycle) => Math.max(0, Math.round((dayToDayForCycle(cycle) - (fundingByCycle.get(cycle) || 0)) / WEEKS_PER_MONTH));
     allowanceFor = (weekStartDay) => weeklyFor(cycleOfDay(weekStartDay));
     s.weekly_allowance_rp = weeklyFor(currentCycle);
-    if (dayToDay < fundingNow) warnings.push('Envelopes take more than daytoday_monthly_rp this pay cycle -- the weekly allowance is 0.');
+    if (dayToDayForCycle(currentCycle) < fundingNow) warnings.push('Envelopes take more than the day-to-day total this pay cycle -- the weekly allowance is 0.');
     if (typedWeekly !== null && typedWeekly !== s.weekly_allowance_rp) {
       warnings.push('weekly_allowance_rp is ignored while daytoday_monthly_rp is set -- the weekly allowance is worked out from the day-to-day total.');
     }
@@ -412,7 +499,7 @@ function applyEnvelopes(inputs, options = {}) {
   }
   s.envelope_funding_monthly_rp = fundingNow;
   s.day_to_day_monthly_rp = dayToDay !== null
-    ? dayToDay
+    ? dayToDayForCycle(currentCycle)
     : (typedWeekly !== null ? Math.round(typedWeekly * WEEKS_PER_MONTH) + fundingNow : null);
 
   const cur = cycleRange(currentCycle);
@@ -462,6 +549,7 @@ function applyEnvelopes(inputs, options = {}) {
   return {
     settings: s,
     weekOptions: { envelopeOf, allowanceFor },
+    dayToDayFor,
     summary: {
       setupNeeded: !tabFound || !cats.columnFound,
       tabFound,
@@ -469,6 +557,7 @@ function applyEnvelopes(inputs, options = {}) {
       cycle: { month: currentCycle, label: monthLabel(currentCycle), payday: cur.payday, end: cur.end },
       dayToDayMonthly: s.day_to_day_monthly_rp,
       dayToDaySet: dayToDay !== null,
+      freedBills: freed.summary(currentCycle, fundingNow),
       envelopeFunding: fundingNow,
       weeklyAllowance: typeof s.weekly_allowance_rp === 'number' ? s.weekly_allowance_rp : null,
       weeklyDerived: dayToDay !== null,
@@ -511,6 +600,7 @@ module.exports = {
   KIND_SINKING,
   PAYROLL_DAY,
   applyEnvelopes,
+  freedBillsFn,
   parseEnvelopeRows,
   parseOverrideRows,
   parseCategoryEnvelopes,

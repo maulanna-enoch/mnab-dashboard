@@ -142,7 +142,19 @@ function committedInMonth(rows, month, counts = activeInMonth) {
   return { month, total, byKind, count: items.length, items };
 }
 
+// Paid by card: a Card bill, or any row whose SOF is a credit card account
+// (an Accounts row whose Type contains "credit"). accounts: fetchAccountRows().
+// The debt projection and the freed-bills boost both time a bill's last
+// month with this (api/_lib/debt.js firstFreeMonth()).
+function isCardRowFn(accounts) {
+  const creditNames = new Set((accounts || [])
+    .filter((a) => String(a.type || '').toLowerCase().includes('credit'))
+    .map((a) => String(a.name).trim().toLowerCase()));
+  return (r) => r.kind === KIND_CARD_BILL || creditNames.has(String(r.sof || '').trim().toLowerCase());
+}
+
 module.exports = {
+  isCardRowFn,
   BILL_YEAR_THRESHOLD,
   BILL_KINDS,
   KIND_CASH_BILL,

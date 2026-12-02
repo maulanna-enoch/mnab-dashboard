@@ -1,6 +1,6 @@
 const { google } = require('googleapis');
 const { wrapClient } = require('./read-batcher');
-const { SETTINGS_RANGE, parseSettings } = require('./settings');
+const { SETTINGS_TAB, SETTINGS_RANGE, SETTINGS_SCHEMA, parseSettings, settingCellValue, normalizeKey: normalizeSettingKey } = require('./settings');
 const {
   KIND_COLUMN,
   KIND_RULE_COLUMN,
@@ -9,7 +9,8 @@ const {
   payeeKindMap,
   normalizeSpendingKind,
 } = require('./kinds');
-const { BILL_YEAR_THRESHOLD, resolveKind, totalMonths } = require('./bills');
+const { BILL_YEAR_THRESHOLD, resolveKind, totalMonths, isCardRowFn } = require('./bills');
+const { planBillsFn } = require('./debt');
 const {
   CATEGORY_COLUMN,
   CATEGORY_RULE_COLUMN,
@@ -724,11 +725,57 @@ async function fetchSettings(sheetsClient) {
   return parseSettings(rows);
 }
 
+// Writes one Settings value (the /settings page, POST ?action=settings-save).
+// The row is found by key in column A, like parseSettings() reads it (the
+// first row for a key wins); a key with no row yet is appended with its
+// description as the note. settingCellValue() checks the value and says
+// what to write. Returns { key, value, created }.
+async function saveSetting(writeSheetsClient, key, input) {
+  const sheets = writeSheetsClient || getWriteSheetsClient();
+  const spreadsheetId = process.env.SHEET_ID;
+  const k = normalizeSettingKey(key);
+  const { cell, value } = settingCellValue(k, input);
+  let rows;
+  try {
+    rows = (await sheets.spreadsheets.values.get({ spreadsheetId, range: `${SETTINGS_TAB}!A1:A`, valueRenderOption: 'UNFORMATTED_VALUE' })).data.values || [];
+  } catch (err) {
+    if (/unable to parse range/i.test(String((err && err.message) || ''))) {
+      const e = new Error('There is no Settings tab in the sheet yet.');
+      e.status = 400;
+      throw e;
+    }
+    throw err;
+  }
+  const i = rows.findIndex((r, n) => n > 0 && normalizeSettingKey(r && r[0]) === k);
+  if (i > 0) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId, range: `${SETTINGS_TAB}!B${i + 1}`, valueInputOption: 'RAW', requestBody: { values: [[cell]] },
+    });
+    return { key: k, value, created: false, rowNumber: i + 1 };
+  }
+  await sheets.spreadsheets.values.append({
+    spreadsheetId,
+    range: `${SETTINGS_TAB}!A:C`,
+    valueInputOption: 'RAW',
+    insertDataOption: 'INSERT_ROWS',
+    requestBody: { values: [[k, cell, SETTINGS_SCHEMA[k].description]] },
+  });
+  return { key: k, value, created: true };
+}
+
 // Steals log (apps-script/Steals.gs) -- the actual hole (WS6). Columns are
-// found by header name (Date, Direction, Type, Source, Amount), so the tab's
-// column order doesn't matter. Returns null when the tab doesn't exist yet.
+// found by header name (Date, Direction, Type, Source, Amount, plus the
+// optional Fee, Reason, Notes and Due Date), so the tab's column order
+// doesn't matter. Returns null when the tab doesn't exist yet.
 // Dates come back as 'YYYY-MM-DD' built from the serial's calendar parts.
 async function fetchStealsRows(sheetsClient) {
+  const log = await fetchStealsLog(sheetsClient);
+  return log ? log.rows : null;
+}
+
+// The same, plus which optional columns the tab has:
+// { rows, columns: { source, fee, reason, notes, dueDate } (booleans) }.
+async function fetchStealsLog(sheetsClient) {
   const sheets = sheetsClient || getSheetsClient();
   let all;
   try {
@@ -746,7 +793,10 @@ async function fetchStealsRows(sheetsClient) {
   const headers = (all[0] || []).map((h) => String(h || '').trim().toLowerCase());
   const idx = (name) => headers.indexOf(name);
   // Due Date is optional (WS8 push reminders); older tabs don't have it.
-  const col = { date: idx('date'), direction: idx('direction'), type: idx('type'), source: idx('source'), amount: idx('amount'), dueDate: idx('due date') };
+  const col = {
+    date: idx('date'), direction: idx('direction'), type: idx('type'), source: idx('source'), amount: idx('amount'),
+    fee: idx('fee'), reason: idx('reason'), notes: idx('notes'), dueDate: idx('due date'),
+  };
   if (col.date < 0 || col.direction < 0 || col.type < 0 || col.amount < 0) {
     throw new Error('The "Steals" tab is missing a Date, Direction, Type or Amount column.');
   }
@@ -756,20 +806,27 @@ async function fetchStealsRows(sheetsClient) {
     const d = serialToDate(Math.floor(raw));
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
   };
-  return all.slice(1).map((row, i) => {
-    const date = isoFromSerial(row[col.date]);
-    const dueDate = col.dueDate >= 0 ? isoFromSerial(row[col.dueDate]) : null;
-    const amount = typeof row[col.amount] === 'number' ? row[col.amount] : parseFloat(row[col.amount]);
-    return {
-      rowNumber: i + 2,
-      date,
-      direction: String(row[col.direction] || '').trim(),
-      type: String(row[col.type] || '').trim(),
-      source: col.source >= 0 ? String(row[col.source] || '').trim() : '',
-      amount: Number.isFinite(amount) ? amount : 0,
-      dueDate,
-    };
-  }).filter((r) => r.direction || r.amount);
+  const num = (raw) => {
+    const n = typeof raw === 'number' ? raw : parseFloat(raw);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const text = (c, row) => (c >= 0 ? String(row[c] == null ? '' : row[c]).trim() : '');
+  const rows = all.slice(1).map((row, i) => ({
+    rowNumber: i + 2,
+    date: isoFromSerial(row[col.date]),
+    direction: text(col.direction, row),
+    type: text(col.type, row),
+    source: text(col.source, row),
+    amount: num(row[col.amount]),
+    fee: col.fee >= 0 ? num(row[col.fee]) : 0,
+    reason: text(col.reason, row),
+    notes: text(col.notes, row),
+    dueDate: col.dueDate >= 0 ? isoFromSerial(row[col.dueDate]) : null,
+  })).filter((r) => r.direction || r.amount);
+  return {
+    rows,
+    columns: { source: col.source >= 0, fee: col.fee >= 0, reason: col.reason >= 0, notes: col.notes >= 0, dueDate: col.dueDate >= 0 },
+  };
 }
 
 // ---- Envelopes (api/_lib/envelopes.js) ----------------------------------
@@ -801,25 +858,35 @@ async function fetchEnvelopeTabs(sheetsClient) {
   return { envelopeValues, overrideValues, categoryValues };
 }
 
-// Settings + classified transactions + envelopes, read together (one batched
-// read) and combined: what every weekly-budget consumer should use, so Home,
-// the debt card and the push alerts all agree on the weekly allowance and
-// on which spending comes out of envelopes.
+// Settings + classified transactions + envelopes + the bill registry, read
+// together (one batched read) and combined: what every weekly-budget
+// consumer should use, so Home, the debt card and the push alerts all agree
+// on the weekly allowance, on which spending comes out of envelopes and on
+// how much ended bills add to day-to-day (freed bills, envelopes.js).
 // Returns { settings, settingsWarnings, rows, envelopes (summary),
-//           weekOptions (pass to computeWeek) }.
+//           weekOptions (pass to computeWeek), dayToDayFor(month),
+//           billRows, isCardRow(row), billsFor(month) }.
 async function fetchBudgetContext(options = {}) {
-  const [{ values, warnings: settingsWarnings }, rows, tabs] = await Promise.all([
+  const [{ values, warnings: settingsWarnings }, rows, tabs, billRows, accounts] = await Promise.all([
     fetchSettings(),
     fetchClassifiedTransactionRows(),
     fetchEnvelopeTabs(),
+    fetchInstallmentRows(),
+    fetchAccountRows(),
   ]);
-  const applied = applyEnvelopes({ settings: values, rows, ...tabs }, { asOf: options.asOf });
+  const isCardRow = isCardRowFn(accounts);
+  const billsFor = planBillsFn(billRows, isCardRow);
+  const applied = applyEnvelopes({ settings: values, rows, billsFor, ...tabs }, { asOf: options.asOf });
   return {
     settings: applied.settings,
     settingsWarnings,
     rows,
     envelopes: applied.summary,
     weekOptions: applied.weekOptions,
+    dayToDayFor: applied.dayToDayFor,
+    billRows,
+    isCardRow,
+    billsFor,
   };
 }
 
@@ -955,6 +1022,8 @@ module.exports = {
   fetchBudgetContext,
   setupEnvelopes,
   fetchStealsRows,
+  fetchStealsLog,
+  saveSetting,
   fetchSettings,
   fetchInstallmentRows,
   fetchAccountRows,
