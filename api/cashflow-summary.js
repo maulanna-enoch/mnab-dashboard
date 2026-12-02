@@ -98,8 +98,8 @@ async function actionWeek(req, res) {
       includeTransactions: q.transactions !== '0',
       ...ctx.weekOptions,
     });
-    const w = computeWhere(rows, values, { period: 'week', asOf: q.date ? String(q.date) : undefined, topPayees: 3 });
-    where = { start: w.start, end: w.end, total: w.total, count: w.count, compare: w.compare, categories: w.categories, payees: w.payees };
+    const w = computeWhere(rows, values, { period: 'week', asOf: q.date ? String(q.date) : undefined, topPayees: 3, ...ctx.weekOptions });
+    where = { start: w.start, end: w.end, total: w.total, count: w.count, compare: w.compare, categories: w.categories, payees: w.payees, envelopes: w.envelopes };
   } catch (err) {
     res.status(400).json({ error: err.message });
     return;
@@ -125,10 +125,10 @@ async function actionWhere(req, res) {
     res.status(400).json({ error: 'Invalid "period" -- expected week or month' });
     return;
   }
-  const [{ values, warnings: settingsWarnings }, rows] = await Promise.all([
-    fetchSettings(),
-    fetchClassifiedTransactionRows(),
-  ]);
+  // Same inputs as ?action=week, so envelope spending and the allowance
+  // match the weekly budget exactly.
+  const ctx = await fetchBudgetContext({ asOf: q.date ? String(q.date) : undefined });
+  const { settings: values, settingsWarnings, rows } = ctx;
   let result;
   try {
     result = computeWhere(rows, values, {
@@ -136,6 +136,7 @@ async function actionWhere(req, res) {
       offset: q.offset !== undefined ? Number(q.offset) : 0,
       asOf: q.date ? String(q.date) : undefined,
       category: q.category ? String(q.category) : undefined,
+      ...ctx.weekOptions,
     });
   } catch (err) {
     res.status(400).json({ error: err.message });

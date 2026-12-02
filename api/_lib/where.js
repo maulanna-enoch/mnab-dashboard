@@ -19,7 +19,17 @@
 // Wednesday morning isn't measured against a whole week.
 //
 // Allowance: weekly_allowance_rp for a week; for a month the weekly
-// allowance × days in the month / 7. Null when it isn't set.
+// allowance × days in the month / 7. Null when it isn't set. With envelopes
+// (api/_lib/envelopes.js), options.allowanceFor(weekStartDay) gives each
+// week its own allowance (the day-to-day total minus that pay cycle's
+// envelope funding), and a month adds up its days at 1/7 of their week's.
+//
+// Envelopes: options.envelopeOf(line) names the envelope a line is paid
+// from (null = the weekly budget). Those lines are left out of the totals,
+// categories, payees and comparison -- so "Where it went" counts exactly
+// what the weekly budget counts -- and listed apart in `envelopes`. A
+// category detail still covers all of the category's lines, and says which
+// envelope pays for them (`detail.envelope`).
 //
 // Pure functions only; the endpoint is
 // GET /api/cashflow-summary?action=where (api/cashflow-summary.js).
@@ -116,7 +126,8 @@ function summariseByCategory(lines) {
 // rows: classified transaction rows (fetchClassifiedTransactionRows).
 // settings: parseSettings() values.
 // options: { period: 'week'|'month', offset (<= 0), asOf 'YYYY-MM-DD',
-//            nowMs, category, topPayees }
+//            nowMs, category, topPayees,
+//            envelopeOf(line), allowanceFor(weekStartDay) }  (fetchBudgetContext().weekOptions)
 function computeWhere(rows, settings, options = {}) {
   const s = settings || {};
   const warnings = [];
@@ -136,8 +147,18 @@ function computeWhere(rows, settings, options = {}) {
     today = d;
   }
 
-  const { lines: all, excluded, undatedCount } = variableLines(rows);
+  const { lines: everything, excluded, undatedCount } = variableLines(rows);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted.`);
+  const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
+  const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
+  // Budget lines (what the weekly budget counts) vs envelope lines.
+  const all = [];
+  const envAll = [];
+  everything.forEach((l) => {
+    const env = envelopeOf ? envelopeOf(l) : null;
+    if (env) envAll.push({ ...l, envelope: env });
+    else all.push(l);
+  });
 
   const cur = periodBounds(period, today, offset, weekStartIndex);
   const prev = periodBounds(period, today, offset - 1, weekStartIndex);
@@ -160,7 +181,51 @@ function computeWhere(rows, settings, options = {}) {
   const rest = payeesAll.slice(top);
 
   let allowance = null;
-  if (weekly !== null) allowance = period === 'week' ? weekly : Math.round((weekly * daysTotal) / 7);
+  if (allowanceFor) {
+    if (period === 'week') allowance = allowanceFor(cur.start);
+    else {
+      let a = 0;
+      for (let d = cur.start; d <= cur.end; d += 1) a += allowanceFor(weekStartFor(d, weekStartIndex)) / 7;
+      allowance = Math.round(a);
+    }
+  } else if (weekly !== null) allowance = period === 'week' ? weekly : Math.round((weekly * daysTotal) / 7);
+
+  // Envelope spending in this period, by envelope and category.
+  const envLines = envAll.filter(inRange(cur.start, cur.end));
+  const envPrev = envAll.filter(inRange(prev.start, prevEnd));
+  const envMap = new Map();
+  envLines.forEach((l) => {
+    const e = envMap.get(l.envelope) || { name: l.envelope, amount: 0, count: 0, lines: [] };
+    e.amount += l.amount;
+    e.count += 1;
+    e.lines.push(l);
+    envMap.set(l.envelope, e);
+  });
+  const envPrevBy = new Map();
+  envPrev.forEach((l) => envPrevBy.set(l.envelope, (envPrevBy.get(l.envelope) || 0) + l.amount));
+  const envelopes = {
+    total: sum(envLines),
+    count: envLines.length,
+    compareTotal: sum(envPrev),
+    items: Array.from(envMap.values())
+      .map((e) => ({
+        name: e.name,
+        amount: e.amount,
+        count: e.count,
+        compareAmount: envPrevBy.get(e.name) || 0,
+        // compareAmount: all of the category's spending in the comparison
+        // period, envelope or not (as the category detail compares), so a
+        // first envelope week isn't shown as "new".
+        categories: byCategory(e.lines).map((c) => ({
+          name: c.name,
+          group: c.group,
+          amount: c.amount,
+          count: c.count,
+          compareAmount: sum(everything.filter((l) => l.day >= prev.start && l.day <= prevEnd && lineCategory(l) === c.name)),
+        })),
+      }))
+      .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+  };
 
   const out = {
     period,
@@ -180,6 +245,7 @@ function computeWhere(rows, settings, options = {}) {
       partial: inProgress,
     },
     allowance,
+    envelopes,
     categories,
     payees: payeesAll.slice(0, top),
     morePayees: { count: rest.length, amount: sum(rest) },
@@ -190,20 +256,32 @@ function computeWhere(rows, settings, options = {}) {
   if (options.category) {
     const want = String(options.category).trim().toLowerCase();
     const match = (l) => lineCategory(l).toLowerCase() === want;
-    const mine = lines.filter(match);
+    // All of the category's lines, budget and envelope alike.
+    const both = everything.map((l) => {
+      const env = envelopeOf ? envelopeOf(l) : null;
+      return env ? { ...l, envelope: env } : l;
+    });
+    const mine = both.filter((l) => l.day >= cur.start && l.day <= cur.end && match(l));
+    const mineEnvelopes = [...new Set(mine.filter((l) => l.envelope).map((l) => l.envelope))];
     const history = [];
     for (let i = HISTORY_PERIODS - 1; i >= 0; i -= 1) {
       const b = periodBounds(period, today, offset - i, weekStartIndex);
-      const amt = sum(all.filter((l) => l.day >= b.start && l.day <= b.end && match(l)));
+      const amt = sum(both.filter((l) => l.day >= b.start && l.day <= b.end && match(l)));
       history.push({ start: isoFromDay(b.start), end: isoFromDay(b.end), amount: amt, current: i === 0 });
     }
     const found = categories.find((c) => c.name.toLowerCase() === want);
+    const prevBoth = both.filter((l) => l.day >= prev.start && l.day <= prevEnd && match(l));
+    const named = found || mine.find((l) => l.category) || null;
     out.detail = {
-      name: found ? found.name : String(options.category).trim(),
-      group: found ? found.group : null,
+      name: found ? found.name : (named && named.category ? named.category : String(options.category).trim()),
+      group: found ? found.group : (named && named.category ? (named.categoryGroup || null) : null),
       amount: sum(mine),
       count: mine.length,
-      compareAmount: found ? found.compareAmount : sum(prevLines.filter(match)),
+      compareAmount: sum(prevBoth),
+      // The envelope paying for this category in this period (null = the
+      // weekly budget), and how much of it came from there.
+      envelope: mineEnvelopes.length ? mineEnvelopes.join(', ') : null,
+      envelopeAmount: sum(mine.filter((l) => l.envelope)),
       history,
       payees: byPayee(mine).map(({ category, ...p }) => p),
       transactions: mine
