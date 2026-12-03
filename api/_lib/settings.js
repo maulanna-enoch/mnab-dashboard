@@ -32,6 +32,7 @@ const SETTINGS_SCHEMA = {
   freed_bills_since_date: { type: 'date', default: null, optional: true, group: 'budget', label: 'Freed bills counted from', description: "Bills due in this date's month are the starting point; only bills that end after it free up money" },
   week_start_day: { type: 'weekday', default: 'Wednesday', group: 'budget', label: 'Week starts on', description: 'First day of the budget week' },
   rollover_enabled: { type: 'boolean', default: true, group: 'budget', label: 'Roll over unspent money', description: 'Carry unspent allowance into the next week' },
+  daily_soft_budget_enabled: { type: 'boolean', default: true, optional: true, group: 'budget', label: "Today's soft budget", description: "Show today's budget on Home and warn (and push) when a day's spending goes over it" },
   rollover_cap_rp: { type: 'rupiah', default: null, group: 'budget', label: 'Rollover cap', description: 'Max carried over, in Rp (blank = no cap)' },
   budget_start_date: { type: 'date', default: null, optional: true, group: 'budget', label: 'Budget starts', description: 'First day the weekly budget counts from; rollover starts that week (blank = oldest week shown)' },
   // ---- Income and the hole ----
