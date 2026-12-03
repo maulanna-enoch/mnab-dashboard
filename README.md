@@ -243,6 +243,7 @@ Rows are read **by key**, so order doesn't matter and extra rows are ignored.
 | `thr_share_pct` | Share of the THR put toward the hole | 100% |
 | `raise_pct` | Yearly raise | 2% |
 | `first_raise_date` | When the first raise takes effect, `dd/mm/yyyy` | blank = no raises in the projection |
+| `daily_soft_budget_enabled` | Show today's soft budget on Home (ring + "Today Rp x of Rp y left") and warn, on Home and by push, when a day's spending goes over it | TRUE |
 | `push_budget_warn_pct` | Push a warning once this share of the week's budget is used | 70% |
 
 **Freed bills** (`api/_lib/envelopes.js`): with both freed-bills keys set,

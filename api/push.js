@@ -23,12 +23,13 @@
 //      (its own Vercel cron). See api/_lib/alerts.js.
 // POST action=budget-check   { dryRun }               -> the weekly budget
 //      warning (push_budget_warn_pct, 70% by default) or the over-budget
-//      push, at most once per week each (PushLog tab); an alert whose level
+//      push, at most once per week each, and the over-today's-budget push,
+//      at most once per day (PushLog tab); an alert whose level
 //      no longer holds (spending went back down) is cleared so it can fire
 //      again. Called by
 //      shared/transaction-form.js after every save; action=notify runs the
 //      same check after an email import. Not authenticated, like the other
-//      dashboard writes: it can only ever send these two deduped messages.
+//      dashboard writes: it can only ever send these deduped messages.
 //
 // Debt Exit WS8 added evening, budget-check, the week-start "Allowance
 // ready" morning variant and Steals due dates (the Steals tab's optional
@@ -174,8 +175,11 @@ async function runBudgetCheck(sheets, rows, dryRun) {
       console.error('Clearing stale budget alerts failed (non-fatal):', err);
     }
   }
-  const note = alerts.budgetNotification(week, settings, sentKeys);
-  const status = { level: level ? level.level : 'no-allowance', weekStart: week.start };
+  const note = alerts.mergeBudgetNotes(
+    alerts.dayOverNotification(week, sentKeys),
+    alerts.budgetNotification(week, settings, sentKeys),
+  );
+  const status = { level: level ? level.level : 'no-allowance', weekStart: week.start, overToday: !!week.overToday };
   if (cleared.length > 0) status[dryRun ? 'wouldClear' : 'cleared'] = cleared;
   if (!note) return { ...status, sent: false };
   if (dryRun) return { ...status, sent: false, dryRun: true, payload: note.payload, markKeys: note.markKeys.map((k) => k.key) };

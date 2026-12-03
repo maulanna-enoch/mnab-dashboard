@@ -126,6 +126,24 @@
   /* ---- WS5: weekly budget hero, adherence strip, debt card (prefix hm-) ---- */
   .hm-hint { font-size: 0.95rem; color: var(--text); margin-top: 6px; }
   .hm-hint strong { font-weight: 600; }
+  /* Today's soft budget (week.todayBudget): a small ring with the share of
+     today's budget left (or how far over, "+24"), then "Today Rp x of Rp y
+     left". The ring is a fixed size, so it reads the same at every width. */
+  .hm-today { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+  .hm-today[hidden] { display: none; }
+  .hm-ring { position: relative; width: 34px; height: 34px; flex: none; }
+  .hm-ring svg { display: block; width: 34px; height: 34px; transform: rotate(-90deg); }
+  .hm-ring .hm-ring-track { stroke: #2a2e37; }
+  .hm-ring .hm-ring-arc { stroke: var(--accent); transition: stroke-dashoffset .25s; }
+  .hm-ring.low .hm-ring-arc, .hm-ring.over .hm-ring-arc { stroke: #fb923c; }
+  .hm-ring-num { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 0.68rem; font-weight: 600; }
+  .hm-ring.over .hm-ring-num { color: #fb923c; }
+  .hm-today-k, .hm-today-of { color: var(--muted); }
+  .hm-today-v { font-weight: 600; }
+  .hm-today-v.over { color: #fb923c; }
+  .hm-day-over { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 6px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(251, 146, 60, 0.12); border: 1px solid rgba(251, 146, 60, 0.35); color: #fb923c; font-size: 0.85rem; line-height: 1.4; }
+  .hm-day-over[hidden] { display: none; }
+  .hm-day-over strong { font-weight: 600; }
   .hm-week-range { font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
   .hm-msg { font-size: 0.85rem; color: var(--muted); }
   .hm-txns { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -241,7 +259,6 @@
   .he-btn[disabled] { opacity: 0.6; cursor: default; }
   .he-done { list-style: none; padding: 0; margin: 10px 0 0; font-size: 0.85rem; }
   .he-done li { padding: 3px 0; }
-  .hm-env-note { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
   .hm-split-detail { display: block; font-size: 0.75rem; color: var(--muted); font-weight: 400; margin-top: 2px; }
 
 </style>
@@ -260,8 +277,15 @@
     <div class="label" id="hm-left-label">Left this week</div>
     <div class="hero-total" id="hm-left">Loading…</div>
     <div class="hm-hint" id="hm-perday"></div>
+    <div class="hm-today" id="hm-today" hidden>
+      <span class="hm-ring" id="hm-ring" aria-hidden="true">
+        <svg viewBox="0 0 34 34"><circle class="hm-ring-track" cx="17" cy="17" r="14.5" fill="none" stroke-width="3"/><circle class="hm-ring-arc" id="hm-ring-arc" cx="17" cy="17" r="14.5" fill="none" stroke-width="3" stroke-linecap="round" stroke-dasharray="91.11" stroke-dashoffset="0"/></svg>
+        <span class="hm-ring-num" id="hm-ring-num"></span>
+      </span>
+      <span><span class="hm-today-k">Today</span> <span class="hm-today-v" id="hm-today-v"></span> <span class="hm-today-of" id="hm-today-of"></span></span>
+    </div>
+    <div class="hm-day-over" id="hm-day-over" role="status" hidden></div>
     <div class="hm-week-range" id="hm-week-meta"></div>
-    <div class="hm-env-note" id="hm-env-note" hidden></div>
     <!-- Spread income (week.boosts): Income rows spread over several weeks. -->
     <details class="hm-boost" id="hm-boost" hidden>
       <summary id="hm-boost-summary"></summary>
@@ -390,25 +414,27 @@
       const range = `${shortDay(w.start)} – ${shortDay(w.end)}`;
 
       if (w.left === null || w.left === undefined) {
+        renderToday(null);
         document.getElementById('hm-left-label').textContent = 'Spent this week';
         leftEl.textContent = formatIDR(w.spent);
         leftEl.style.color = 'var(--text)';
+        perDayEl.hidden = false;
         perDayEl.innerHTML = '<span class="hm-msg">Set <code>daytoday_monthly_rp</code> (or <code>weekly_allowance_rp</code>) in the Settings tab to see what\'s left.</span>';
         metaEl.textContent = range;
       } else {
         document.getElementById('hm-left-label').textContent = 'Left this week';
         leftEl.textContent = formatIDR(w.left);
         leftEl.style.color = w.left >= 0 ? 'var(--accent)' : 'var(--negative)';
-        const days = w.daysLeft === 1 ? 'today only' : `${w.daysLeft} days left`;
-        perDayEl.innerHTML = w.left > 0
-          ? `≈ <strong>${formatIDR(w.perDay)}</strong> / day · ${days}`
-          : (w.left === 0 ? `Nothing left · ${days}` : `Over by <strong>${formatIDR(-w.left)}</strong> · ${days}`);
+        const days = w.daysLeft === 1 ? 'last day' : `${w.daysLeft} days left`;
+        // Over the week: the red hero says it; today's budget is 0 then.
+        perDayEl.innerHTML = w.left < 0 ? `Over by <strong>${formatIDR(-w.left)}</strong>` : '';
+        perDayEl.hidden = w.left >= 0;
+        renderToday(w.left < 0 ? null : w);
         const carry = w.carryIn ? ` · ${w.carryIn > 0 ? '+' : '−'}${formatIDR(Math.abs(w.carryIn))} rolled over` : '';
-        metaEl.textContent = `${range} · spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${carry}`;
+        metaEl.textContent = `${range} · ${days} · spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${carry}`;
       }
 
       renderBoost(w);
-      renderEnvNote(w, data.envelopes);
       renderEnvelopes(data.envelopes);
 
       const txns = w.transactions || [];
@@ -484,15 +510,44 @@
 
     // ---- Envelopes ----
     // Under the hero: which spending this week came out of envelopes.
-    function renderEnvNote(w, env) {
-      const el = document.getElementById('hm-env-note');
-      const names = ((env && env.envelopes) || []).filter((e) => e.active && e.started).map((e) => e.name);
-      if (!names.length) { el.hidden = true; return; }
-      el.hidden = false;
-      const spent = w.envelopeSpent || 0;
-      el.textContent = spent
-        ? `+ ${formatIDR(spent)} this week from envelopes (${names.join(', ')}), not counted here`
-        : `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'} paid from ${names.length === 1 ? 'its envelope' : 'envelopes'}, not this allowance`;
+    // Today's soft budget (api/_lib/week.js todaySoftBudget). w = null, or a
+    // week without todayBudget (setting off), hides the row and banner.
+    const RING_C = 2 * Math.PI * 14.5;
+    function renderToday(w) {
+      const row = document.getElementById('hm-today');
+      const banner = document.getElementById('hm-day-over');
+      if (!w || w.todayBudget === null || w.todayBudget === undefined) {
+        row.hidden = true;
+        banner.hidden = true;
+        return;
+      }
+      row.hidden = false;
+      const over = !!w.overToday;
+      const budget = w.todayBudget;
+      const left = w.todayLeft;
+      const frac = budget > 0 ? Math.max(0, Math.min(1, left / budget)) : 0;
+      const ring = document.getElementById('hm-ring');
+      ring.classList.toggle('over', over);
+      ring.classList.toggle('low', !over && frac <= 0.2);
+      document.getElementById('hm-ring-arc').style.strokeDashoffset = String(over ? 0 : RING_C * (1 - frac));
+      const overPct = budget > 0 ? Math.round((-left / budget) * 100) : null;
+      document.getElementById('hm-ring-num').textContent = over
+        ? (overPct === null || overPct > 999 ? '+' : `+${overPct}`)
+        : `${Math.round(frac * 100)}%`;
+      const v = document.getElementById('hm-today-v');
+      v.textContent = left < 0 ? `−${formatIDR(-left)}` : formatIDR(left);
+      v.classList.toggle('over', over);
+      document.getElementById('hm-today-of').textContent = `of ${formatIDR(budget)} left`;
+      row.setAttribute('aria-label', over
+        ? `Today: over today's budget of ${formatIDR(budget)} by ${formatIDR(-left)}`
+        : `Today: ${formatIDR(left)} of ${formatIDR(budget)} left`);
+
+      banner.hidden = !over;
+      if (over) {
+        banner.innerHTML = w.nextPerDay === null || w.nextPerDay === undefined
+          ? "<strong>Over today's budget.</strong>"
+          : `<strong>Over today's budget.</strong><span>From tomorrow: ${formatIDR(w.nextPerDay)}/day</span>`;
+      }
     }
 
     function renderEnvelopes(env) {

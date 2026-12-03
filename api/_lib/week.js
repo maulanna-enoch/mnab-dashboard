@@ -204,6 +204,33 @@ function boostForWeek(boosts, ws) {
   return { total, from };
 }
 
+// Today's soft budget: the per-day figure as it stood at the end of
+// yesterday -- (available - spent before today) / days left, today
+// included -- so it holds still all day instead of dropping with each
+// purchase like perDay does. On the week's first day that's available / 7.
+// Nothing is blocked: overToday only drives a warning (Home's amber banner
+// and the day-over push in ./alerts.js). nextPerDay is what each day after
+// today gets from what's left of the week (null on the last day).
+// All null when there's no allowance or the setting is off.
+function todaySoftBudget(week, lines, today, daysLeft, enabled) {
+  const none = { todayBudget: null, spentToday: null, todayLeft: null, overToday: false, nextPerDay: null };
+  if (!enabled || week.left === null || week.available === null) return none;
+  let spentBefore = 0;
+  let spentToday = 0;
+  lines.forEach((l) => {
+    if (l.day < today) spentBefore += l.amount;
+    else if (l.day === today) spentToday += l.amount;
+  });
+  const todayBudget = Math.max(0, Math.floor((week.available - spentBefore) / daysLeft));
+  return {
+    todayBudget,
+    spentToday,
+    todayLeft: todayBudget - spentToday,
+    overToday: spentToday > todayBudget,
+    nextPerDay: daysLeft > 1 ? Math.max(0, Math.floor(week.left / (daysLeft - 1))) : null,
+  };
+}
+
 function stripDay(line) {
   const { day, ...rest } = line;
   return rest;
@@ -311,6 +338,7 @@ function computeWeek(rows, settings, options = {}) {
   current.today = isoFromDay(today);
   current.daysLeft = daysLeft;
   current.perDay = current.left === null ? null : Math.max(0, Math.floor(current.left / daysLeft));
+  Object.assign(current, todaySoftBudget(current, linesByWeek.get(currentStart) || [], today, daysLeft, s.daily_soft_budget_enabled !== false));
   // Not settled until the week ends.
   delete current.carryOut;
   delete current.kept;
@@ -359,6 +387,7 @@ function computeWeek(rows, settings, options = {}) {
 
 module.exports = {
   computeWeek,
+  todaySoftBudget,
   variableLines,
   spreadBoosts,
   boostForWeek,
