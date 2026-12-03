@@ -2159,9 +2159,10 @@
       `;
     }).join('');
 
+    const txnByRow = new Map(dtxLastVisible.map((t) => [t.rowNumber, t]));
     dtxTableBodyEl.querySelectorAll('tr[data-row]').forEach((row) => {
       const rowNumber = parseInt(row.dataset.row, 10);
-      const txn = dtxLastVisible.find((t) => t.rowNumber === rowNumber);
+      const txn = txnByRow.get(rowNumber);
       if (!txn) return;
 
       row.querySelectorAll('td.dtx-editable').forEach((td) => {
@@ -2172,8 +2173,7 @@
       if (checkboxEl) {
         checkboxEl.addEventListener('click', (e) => e.stopPropagation());
         checkboxEl.addEventListener('change', () => {
-          BulkSelect.toggle(rowNumber);
-          renderDetailTxnList(currentAccountTxns); // keeps the mobile card list in sync too
+          toggleDetailRowSelection(rowNumber); // syncs the mobile card list's checkbox too
         });
       }
 
@@ -2339,6 +2339,39 @@
     }
   }
 
+  // The card list's own "select all" scope (see renderDetailTxnList()),
+  // kept so a single-row tick can refresh the link without a re-render.
+  let detailVisibleRowNumbers = [];
+  function detailUpdateSelectAllLink() {
+    const selectAllRow = document.getElementById('detail-select-all-row');
+    const selectAllLink = document.getElementById('detail-select-all-link');
+    const rowNumbers = detailVisibleRowNumbers;
+    if (!rowNumbers.length) {
+      selectAllRow.style.display = 'none';
+      return;
+    }
+    selectAllRow.style.display = 'flex';
+    const allSelected = BulkSelect.isAllVisibleSelected(rowNumbers);
+    selectAllLink.textContent = allSelected ? 'Deselect all' : `Select all (${rowNumbers.length})`;
+    selectAllLink.onclick = () => {
+      if (BulkSelect.isAllVisibleSelected(rowNumbers)) BulkSelect.deselectAllVisible(rowNumbers);
+      else BulkSelect.selectAllVisible(rowNumbers);
+      renderDetailTxnList(currentAccountTxns);
+    };
+  }
+
+  // One row ticked or unticked (checkbox in either view, or the S key).
+  // Updates only its checkboxes in both views, the two "select all"
+  // controls and the bulk bar (toggle() does that one), instead of
+  // rebuilding every row of both views -- that made each tick take about
+  // a second on a long account.
+  function toggleDetailRowSelection(rowNumber) {
+    BulkSelect.toggle(rowNumber);
+    BulkSelect.syncRowChecks(rowNumber);
+    dtxUpdateSelectAllCheckbox();
+    detailUpdateSelectAllLink();
+  }
+
   function renderDetailTxnList(rows) {
     txnHighlightIndex = -1;
     const listEl = document.getElementById('detail-txn-list');
@@ -2386,21 +2419,8 @@
     // "select all" scope is `visible` (Upcoming/Pending-filtered), same
     // convention as the Transactions page, and -- like the table -- never
     // includes transfer legs (see renderDetailTable's comment on why).
-    const selectAllRow = document.getElementById('detail-select-all-row');
-    const selectAllLink = document.getElementById('detail-select-all-link');
-    const visibleRowNumbers = visible.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
-    if (visibleRowNumbers.length) {
-      selectAllRow.style.display = 'flex';
-      const allSelected = BulkSelect.isAllVisibleSelected(visibleRowNumbers);
-      selectAllLink.textContent = allSelected ? 'Deselect all' : `Select all (${visibleRowNumbers.length})`;
-      selectAllLink.onclick = () => {
-        if (allSelected) BulkSelect.deselectAllVisible(visibleRowNumbers);
-        else BulkSelect.selectAllVisible(visibleRowNumbers);
-        renderDetailTxnList(currentAccountTxns);
-      };
-    } else {
-      selectAllRow.style.display = 'none';
-    }
+    detailVisibleRowNumbers = visible.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
+    detailUpdateSelectAllLink();
 
     if (!visible.length) {
       listEl.innerHTML = (detailListFilterState.uncat || detailListFilterState.month)
@@ -2477,8 +2497,7 @@
     listEl.querySelectorAll('.txn-row-check').forEach((cb) => {
       cb.addEventListener('click', (e) => e.stopPropagation());
       cb.addEventListener('change', () => {
-        BulkSelect.toggle(parseInt(cb.dataset.row, 10));
-        renderDetailTxnList(currentAccountTxns);
+        toggleDetailRowSelection(parseInt(cb.dataset.row, 10));
       });
     });
 
@@ -3631,9 +3650,7 @@
         if (!txn || isLinkedLeg(txn)) return; // linked transfer legs are excluded from bulk-select entirely (disabled checkbox)
         e.preventDefault();
         const rowNumber = txn.rowNumber;
-        BulkSelect.toggle(rowNumber);
-        renderDetailTable(dtxLastVisible);
-        dtxRestoreHighlightByRowNumber(rowNumber);
+        toggleDetailRowSelection(rowNumber);
       } else if (e.key === 'Enter') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
         const txn = dtxCurrentHighlightedTxn();
@@ -3679,9 +3696,7 @@
       if (!txn || isLinkedLeg(txn)) return; // linked transfer legs are excluded from bulk-select entirely (disabled checkbox)
       e.preventDefault();
       const rowNumber = txn.rowNumber;
-      BulkSelect.toggle(rowNumber);
-      renderDetailTxnList(currentAccountTxns);
-      restoreTxnHighlightByRowNumber(rowNumber);
+      toggleDetailRowSelection(rowNumber);
     } else if (e.key === 'Enter') {
       if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
       const txn = currentHighlightedTxn();

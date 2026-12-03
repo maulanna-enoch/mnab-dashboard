@@ -138,6 +138,19 @@
     update();
   }
 
+  // Flips one row's checkboxes in place (the card list and the wide table
+  // each render one for the same rowNumber) to match the selection, so a
+  // single tick doesn't need the host to rebuild its whole list. Rebuilding
+  // every row on each tick took about a second once the sheet held a few
+  // thousand transactions. Hosts still re-render for the bulk paths
+  // (select all, actions, refetch), which change many rows at once.
+  function syncRowChecks(rowNumber) {
+    const on = selected.has(rowNumber);
+    document.querySelectorAll(`input.blk-check[data-row="${rowNumber}"]`).forEach((cb) => {
+      cb.checked = on;
+    });
+  }
+
   // -- Keeping rows out from under the bar --
   // The bar is fixed above the bottom nav and is taller than the room each
   // page leaves under its list (that padding was sized for the + button),
@@ -604,6 +617,7 @@
   global.BulkSelect = {
     mount,
     toggle,
+    syncRowChecks,
     isSelected,
     selectAllVisible,
     deselectAllVisible,
