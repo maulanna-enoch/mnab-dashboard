@@ -9,6 +9,10 @@
 //     below a level that already fired (a bill payment matched to its bill,
 //     a row re-kinded as Fixed), that level's log entry is cleared so it can
 //     fire again this week -- see budgetKeysToClear().
+//   - Over today's soft budget (week.overToday, ./week.js todaySoftBudget):
+//     at most once per day, same checks and PushLog dedupe. Not sent once
+//     the whole week is over -- the over-budget push covers that. When it's
+//     due together with the 70% warning, the two go out as one push.
 //   - Evening reminder: bills and installments due tomorrow, plus Steals
 //     rows whose Due Date is tomorrow (a loan to roll over or repay). Sent
 //     by the evening cron only when there's something to say.
@@ -133,7 +137,41 @@ function budgetKeysToClear(week, settings, sentKeys) {
   const clear = [];
   if (b.level !== 'over' && sent.has(keys.over)) clear.push(keys.over);
   if (b.level === 'ok' && sent.has(keys.warn)) clear.push(keys.warn);
+  if (week.today && !week.overToday && sent.has(dayOverKey(week))) clear.push(dayOverKey(week));
   return clear;
+}
+
+// ── Today's soft budget ───────────────────────────────────────────────
+
+// One per Jakarta day.
+function dayOverKey(week) {
+  return `budget-day-over:${week.today}`;
+}
+
+// The "over today's budget" push, or null. Same shape as
+// budgetNotification(). Nothing when the week itself is over (left < 0):
+// that push already says so.
+function dayOverNotification(week, sentKeys) {
+  if (!week || !week.overToday || week.todayBudget === null || week.todayBudget === undefined) return null;
+  if (week.left === null || week.left === undefined || week.left < 0) return null;
+  const key = dayOverKey(week);
+  if ((sentKeys || new Set()).has(key)) return null;
+  const title = `Over today's budget by ${formatRupiah(week.spentToday - week.todayBudget)}`;
+  const lines = [`Spent ${formatRupiah(week.spentToday)} of today's ${formatRupiah(week.todayBudget)}.`];
+  if (week.nextPerDay === null || week.nextPerDay === undefined) lines.push(`Last day of the week: ${formatRupiah(week.left)} left.`);
+  else lines.push(`From tomorrow: ${formatRupiah(week.nextPerDay)}/day for ${week.daysLeft - 1} day(s).`);
+  return { payload: { title, body: lines.join('\n'), url: '/' }, markKeys: [{ key, title }] };
+}
+
+// One push out of the day-over and weekly notes (either may be null): the
+// day-over title leads and the weekly title becomes the last line.
+function mergeBudgetNotes(dayNote, weekNote) {
+  if (!dayNote) return weekNote || null;
+  if (!weekNote) return dayNote;
+  return {
+    payload: { ...dayNote.payload, body: `${dayNote.payload.body}\n${weekNote.payload.title}.` },
+    markKeys: [...dayNote.markKeys, ...weekNote.markKeys],
+  };
 }
 
 // ── Steals due dates ──────────────────────────────────────────────────
@@ -214,6 +252,9 @@ module.exports = {
   budgetKeys,
   budgetNotification,
   budgetKeysToClear,
+  dayOverKey,
+  dayOverNotification,
+  mergeBudgetNotes,
   stealsDueOn,
   stealsLines,
   composeEvening,
