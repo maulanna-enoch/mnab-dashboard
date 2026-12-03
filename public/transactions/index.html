@@ -1347,9 +1347,10 @@
       // as its own affordance rather than a double-click, since a
       // double-click on an already-editable cell just re-targets the input
       // its own first click opened.
+      const txnByRow = new Map(transactions.map((t) => [t.rowNumber, t]));
       txtTableBodyEl.querySelectorAll('tr[data-row]').forEach((row) => {
         const rowNumber = parseInt(row.dataset.row, 10);
-        const txn = transactions.find((t) => t.rowNumber === rowNumber);
+        const txn = txnByRow.get(rowNumber);
         if (!txn) return;
 
         row.querySelectorAll('td.txt-editable').forEach((td) => {
@@ -1363,8 +1364,7 @@
         const checkboxEl = row.querySelector('.txt-row-check');
         checkboxEl.addEventListener('click', (e) => e.stopPropagation());
         checkboxEl.addEventListener('change', () => {
-          BulkSelect.toggle(rowNumber);
-          renderList(); // keeps the mobile card list's checkboxes in sync too
+          toggleRowSelection(rowNumber); // syncs the mobile card list's checkbox too
         });
 
         const statusTd = row.querySelector('td.txt-status-col');
@@ -2107,9 +2107,7 @@
           if (!txn) return;
           e.preventDefault();
           const rowNumber = txn.rowNumber;
-          BulkSelect.toggle(rowNumber);
-          renderList();
-          lstRestoreHighlightByRowNumber(rowNumber);
+          toggleRowSelection(rowNumber);
         } else if (e.key === 'Enter') {
           if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
           const txn = lstCurrentHighlightedTxn();
@@ -2151,9 +2149,7 @@
         if (!txn) return;
         e.preventDefault();
         const rowNumber = txn.rowNumber;
-        BulkSelect.toggle(rowNumber);
-        renderList();
-        txtRestoreHighlightByRowNumber(rowNumber);
+        toggleRowSelection(rowNumber);
       } else if (e.key === 'Enter') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
         const txn = txtCurrentHighlightedTxn();
@@ -2599,6 +2595,39 @@
     // doesn't need a refetch. Sorted descending by date so "today" is what
     // actually sits on top once future-dated rows are filtered out, rather
     // than trusting whatever order the API happens to return.
+    // The card list's own "select all" scope (see renderList()), kept so a
+    // single-row tick can refresh the link without a re-render.
+    let lstVisibleRowNumbers = [];
+    function lstUpdateSelectAllLink() {
+      const listSelectAllRow = document.getElementById('list-select-all-row');
+      const listSelectAllLink = document.getElementById('list-select-all-link');
+      const rowNumbers = lstVisibleRowNumbers;
+      if (!rowNumbers.length) {
+        listSelectAllRow.style.display = 'none';
+        return;
+      }
+      listSelectAllRow.style.display = 'flex';
+      const allSelected = BulkSelect.isAllVisibleSelected(rowNumbers);
+      listSelectAllLink.textContent = allSelected ? 'Deselect all' : `Select all (${rowNumbers.length})`;
+      listSelectAllLink.onclick = () => {
+        if (BulkSelect.isAllVisibleSelected(rowNumbers)) BulkSelect.deselectAllVisible(rowNumbers);
+        else BulkSelect.selectAllVisible(rowNumbers);
+        renderList();
+      };
+    }
+
+    // One row ticked or unticked (checkbox in either view, or the S key).
+    // Updates only what a single row's selection touches -- its checkboxes in
+    // both views, the two "select all" controls and the bulk bar (toggle()
+    // does that one) -- instead of renderList(), which rebuilt every row of
+    // both views and made each tick take about a second.
+    function toggleRowSelection(rowNumber) {
+      BulkSelect.toggle(rowNumber);
+      BulkSelect.syncRowChecks(rowNumber);
+      txtUpdateSelectAllCheckbox();
+      lstUpdateSelectAllLink();
+    }
+
     function renderList() {
       const listEl = document.getElementById('list');
       const todayStr = TransactionForm.todayISO();
@@ -2672,21 +2701,8 @@
       // "select all" scope, deliberately the Upcoming/Pending-filtered
       // `visible` list (this view's own idea of "currently shown"), not the
       // table's further-filtered txtVisibleRowNumbers.
-      const listSelectAllRow = document.getElementById('list-select-all-row');
-      const listSelectAllLink = document.getElementById('list-select-all-link');
-      const visibleRowNumbers = visible.map((t) => t.rowNumber);
-      if (visibleRowNumbers.length) {
-        listSelectAllRow.style.display = 'flex';
-        const allSelected = BulkSelect.isAllVisibleSelected(visibleRowNumbers);
-        listSelectAllLink.textContent = allSelected ? 'Deselect all' : `Select all (${visibleRowNumbers.length})`;
-        listSelectAllLink.onclick = () => {
-          if (allSelected) BulkSelect.deselectAllVisible(visibleRowNumbers);
-          else BulkSelect.selectAllVisible(visibleRowNumbers);
-          renderList();
-        };
-      } else {
-        listSelectAllRow.style.display = 'none';
-      }
+      lstVisibleRowNumbers = visible.map((t) => t.rowNumber);
+      lstUpdateSelectAllLink();
 
       if (!visible.length) {
         const filtered = kindFilter.length || categoryFilter || monthFilter || searchTerm;
@@ -2752,8 +2768,7 @@
       document.querySelectorAll('.txn-row-check').forEach((cb) => {
         cb.addEventListener('click', (e) => e.stopPropagation());
         cb.addEventListener('change', () => {
-          BulkSelect.toggle(parseInt(cb.dataset.row, 10));
-          renderList();
+          toggleRowSelection(parseInt(cb.dataset.row, 10));
         });
       });
 
