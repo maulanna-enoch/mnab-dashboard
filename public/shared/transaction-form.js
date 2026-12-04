@@ -134,7 +134,7 @@
         <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
           <label class="txf-spread-toggle">
             <input type="checkbox" id="txf-spread-cb" />
-            <span>Add to weekly budget</span>
+            <span id="txf-spread-label">Add to weekly budget</span>
           </label>
           <div class="txf-spread-row" id="txf-spread-row">
             <span>Spread over</span>
@@ -744,11 +744,14 @@
     return null;
   }
 
-  // ── Spread income (Debt Exit: api/_lib/week.js) ─────────────────────────
-  // A plain Income row can be spread over N budget weeks, starting with the
+  // ── Spread income / spread expense (Debt Exit: api/_lib/week.js) ───────
+  // A plain Income row (adds to the weekly budget) or a Variable Expense row
+  // (counts against it) can be spread over N budget weeks, starting with the
   // week of its date: floor(amount / N) a week, the last week taking the
-  // remainder. Shown only for plain Income -- not a transfer, not an offset
-  // (income with a spending category), which the server ignores anyway.
+  // remainder. Shown only for those two -- not a transfer, an offset
+  // (income with a spending category) or a Fixed bill, which the server
+  // ignores anyway. An expense whose category is paid from an envelope
+  // isn't spread: the envelope pays it whole.
   // On Edit, spreadWeeks is only sent when it differs from what the row had,
   // so pages whose rows don't carry the field never clear it.
   const SPREAD_MAX = 52;
@@ -774,6 +777,15 @@
     const k = staticKind();
     return !!(k && k.kind === 'Income');
   }
+  // An Expense row that counts toward the weekly allowance.
+  function isSpreadableExpense() {
+    if (getToggle('txf-type-toggle', 'type') !== 'Expense') return false;
+    if (staticKind()) return false; // a transfer leg
+    return effectiveKind().kind === 'Variable';
+  }
+  function canSpread() {
+    return isPlainIncome() || isSpreadableExpense();
+  }
 
   const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   function shortDate(d) { return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`; }
@@ -795,10 +807,13 @@
 
   function renderSpread() {
     if (!state || !state.spreadGroup) return;
-    const show = isPlainIncome();
+    const income = isPlainIncome();
+    const show = income || isSpreadableExpense();
     state.spreadGroup.style.display = show ? '' : 'none';
     if (!show) return;
     loadSpreadWeekStart();
+    state.spreadLabelEl.textContent = income ? 'Add to weekly budget' : 'Spread over several weeks';
+    state.spreadGroup.classList.toggle('txf-spread-out', !income);
     state.spreadCb.checked = state.spreadOn;
     state.spreadRow.style.display = state.spreadOn ? '' : 'none';
     state.spreadNEl.textContent = String(state.spreadN);
@@ -806,7 +821,7 @@
     state.spreadRow.querySelector('[data-spread-step="-1"]').disabled = state.spreadN <= 1;
     state.spreadRow.querySelector('[data-spread-step="1"]').disabled = state.spreadN >= SPREAD_MAX;
     if (!state.spreadOn) {
-      setHtml(state.spreadHintEl, 'Off: this income doesn’t change Left this week.');
+      setHtml(state.spreadHintEl, income ? 'Off: this income doesn’t change Left this week.' : '');
       return;
     }
     const plan = spreadPlan();
@@ -817,8 +832,9 @@
     const rp = (n) => 'Rp ' + formatAmountDisplay(String(n));
     const tail = plan.lastPart !== plan.per && state.spreadN > 1 ? ` (last week ${rp(plan.lastPart)})` : '';
     const range = `${shortDate(plan.first)} – ${shortDate(plan.last)}`;
-    setHtml(state.spreadHintEl,
-      `<b>+${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}. Starts the week of its date and adds to Left this week.`);
+    setHtml(state.spreadHintEl, income
+      ? `<b>+${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}. Starts the week of its date and adds to Left this week.`
+      : `<b>−${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}`);
   }
 
   function onSpreadToggle() {
@@ -834,11 +850,11 @@
     renderSpread();
   }
 
-  // Adds spreadWeeks to a save payload. Add: only when on (plain Income).
-  // Edit: only when it changed -- a number, or null to clear (also when the
-  // row stopped being plain Income).
+  // Adds spreadWeeks to a save payload. Add: only when on (plain Income or
+  // a Variable Expense). Edit: only when it changed -- a number, or null to
+  // clear (also when the row stopped being either).
   function addSpreadToPayload(payload, isEdit) {
-    const want = payload.type === 'Income' && isPlainIncome() && state.spreadOn ? state.spreadN : null;
+    const want = (payload.type === 'Income' || payload.type === 'Expense') && canSpread() && state.spreadOn ? state.spreadN : null;
     if (!isEdit) {
       if (want) payload.spreadWeeks = want;
       return;
@@ -1829,6 +1845,7 @@
       spreadNEl: rootEl.querySelector('#txf-spread-n'),
       spreadUnitEl: rootEl.querySelector('#txf-spread-unit'),
       spreadHintEl: rootEl.querySelector('#txf-spread-hint'),
+      spreadLabelEl: rootEl.querySelector('#txf-spread-label'),
       spreadOn: false,
       spreadN: 4,
       spreadOriginal: null,

@@ -42,8 +42,8 @@ module.exports = async (req, res) => {
         category: r.category,
         categoryGroup: r.categoryGroup,
         categoryRule: r.categoryRule,
-        // Spread income (api/_lib/week.js): weeks this Income row is spread
-        // over, or null.
+        // Spread income / spread expense (api/_lib/week.js): weeks this row
+        // is spread over, or null.
         spreadWeeks: r.spreadWeeks,
       })),
       updatedAt: new Date().toISOString(),

@@ -110,12 +110,13 @@ module.exports = async (req, res) => {
       }
     }
 
-    // Spread income (api/_lib/week.js): only on an Income row, and only
-    // when asked. Readers ignore it on anything that isn't plain Income
-    // (a transfer, an offset), so it's safe even if Kind changes later.
-    // Best-effort, like Kind and Category above.
+    // Spread income / spread expense (api/_lib/week.js): on an Income or
+    // Expense row, only when asked. Readers use it only on plain Income and
+    // on Variable Expense rows outside an envelope, and ignore it anywhere
+    // else (a transfer, an offset, a Fixed bill), so it's safe even if Kind
+    // changes later. Best-effort, like Kind and Category above.
     let spreadResult = null;
-    if (rowNumber && row[1] === 'Income' && parseSpreadWeeks(spreadWeeks)) {
+    if (rowNumber && (row[1] === 'Income' || row[1] === 'Expense') && parseSpreadWeeks(spreadWeeks)) {
       try {
         await writeTransactionSpread(sheets, rowNumber, spreadWeeks);
         spreadResult = parseSpreadWeeks(spreadWeeks);

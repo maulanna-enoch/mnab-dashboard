@@ -45,6 +45,17 @@
 //     (never below 0). Unspent boost is NOT cut by rollover_cap_rp: the cap
 //     applies to the allowance part only (carry-out <= cap + that week's
 //     boost).
+//   - Spread expenses (the mirror of spread income): a Variable Expense row
+//     (not an offset) with `Spread Weeks` = N counts in N budget weeks,
+//     starting with the week of its Date, split the same way (floor(amount /
+//     N) a week, the last week taking the remainder). Part 1 stays on the
+//     purchase day; each later part sits on its week's first day and is
+//     flagged `spreadCarried`, so today's soft budget treats it as spent
+//     before today. Only weekly-budget lines spread: a line paid from an
+//     envelope counts there whole, on its date. Parts beyond the current
+//     week aren't spent yet; the current week reports them as
+//     `spreadAhead`. Each part carries `spread: { weeks, weekNumber, total,
+//     remaining, lastWeekEnds }`.
 //
 // Dates are handled as whole day numbers (days since 1970-01-01) built from
 // date parts -- never toISOString() on a local Date, which shifts WIB dates
@@ -129,6 +140,8 @@ function variableLines(rows) {
       kindRule: r.kindRule || null,
       category: r.category || null,
       categoryGroup: r.categoryGroup || null,
+      // Spread expense (see spreadExpenseLines): Expense rows only.
+      spreadWeeks: r.type === 'Income' ? null : parseSpreadWeeks(r.spreadWeeks),
     };
     if (isProposedImportDuplicate(r)) {
       excluded.push({ ...line, reason: 'proposed-duplicate', matchId: r.matchId });
@@ -204,6 +217,33 @@ function boostForWeek(boosts, ws) {
   return { total, from };
 }
 
+// Spread expenses: weekly-budget lines -> the same lines with every spread
+// expense (spreadWeeks >= 2, positive, not an offset) replaced by its N
+// weekly parts. Call it on budget lines only, after envelope lines have
+// been taken out, so a part dated after an envelope's start never moves
+// into that envelope.
+function spreadExpenseLines(lines, weekStartIndex) {
+  const out = [];
+  (lines || []).forEach((l) => {
+    const n = l.spreadWeeks;
+    if (!Number.isInteger(n) || n < 2 || l.offset || !(l.amount > 0)) { out.push(l); return; }
+    const per = Math.floor(l.amount / n);
+    const first = weekStartFor(l.day, weekStartIndex);
+    const lastWeekEnds = isoFromDay(first + n * 7 - 1);
+    for (let i = 0; i < n; i += 1) {
+      const last = i === n - 1;
+      out.push({
+        ...l,
+        day: i === 0 ? l.day : first + i * 7,
+        amount: last ? l.amount - per * (n - 1) : per,
+        spreadCarried: i > 0,
+        spread: { weeks: n, weekNumber: i + 1, total: l.amount, remaining: last ? 0 : l.amount - per * (i + 1), lastWeekEnds },
+      });
+    }
+  });
+  return out;
+}
+
 // Today's soft budget: the per-day figure as it stood at the end of
 // yesterday -- (available - spent before today) / days left, today
 // included -- so it holds still all day instead of dropping with each
@@ -218,7 +258,8 @@ function todaySoftBudget(week, lines, today, daysLeft, enabled) {
   let spentBefore = 0;
   let spentToday = 0;
   lines.forEach((l) => {
-    if (l.day < today) spentBefore += l.amount;
+    // A carried spread part was bought in an earlier week: never "today's".
+    if (l.day < today || l.spreadCarried) spentBefore += l.amount;
     else if (l.day === today) spentToday += l.amount;
   });
   const todayBudget = Math.max(0, Math.floor((week.available - spentBefore) / daysLeft));
@@ -276,13 +317,14 @@ function computeWeek(rows, settings, options = {}) {
 
   const { lines: allLines, excluded, undatedCount } = variableLines(rows);
   const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
-  const lines = [];
+  const budgetLines = [];
   const envelopeLines = [];
   allLines.forEach((l) => {
     const env = envelopeOf ? envelopeOf(l) : null;
     if (env) envelopeLines.push({ ...l, envelope: env });
-    else lines.push(l);
+    else budgetLines.push(l);
   });
+  const lines = spreadExpenseLines(budgetLines, weekStartIndex);
   const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
   const boosts = spreadBoosts(rows, weekStartIndex);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted in any week.`);
@@ -291,8 +333,10 @@ function computeWeek(rows, settings, options = {}) {
   const firstWeek = Math.min(chainStart, windowStart);
   const spentByWeek = new Map();
   const linesByWeek = new Map();
+  let spreadAhead = 0;
   lines.forEach((l) => {
     const ws = weekStartFor(l.day, weekStartIndex);
+    if (ws > currentStart && l.spreadCarried) spreadAhead += l.amount;
     if (ws < firstWeek || ws > currentStart) return;
     spentByWeek.set(ws, (spentByWeek.get(ws) || 0) + l.amount);
     if (!linesByWeek.has(ws)) linesByWeek.set(ws, []);
@@ -337,6 +381,10 @@ function computeWeek(rows, settings, options = {}) {
   const daysLeft = currentStart + 6 - today + 1; // today included
   current.today = isoFromDay(today);
   current.daysLeft = daysLeft;
+  // Spread expenses: what this week carries in from earlier purchases, and
+  // what's still to come in the weeks after it.
+  current.spreadIn = (linesByWeek.get(currentStart) || []).filter((l) => l.spreadCarried).reduce((a, l) => a + l.amount, 0);
+  current.spreadAhead = spreadAhead;
   current.perDay = current.left === null ? null : Math.max(0, Math.floor(current.left / daysLeft));
   Object.assign(current, todaySoftBudget(current, linesByWeek.get(currentStart) || [], today, daysLeft, s.daily_soft_budget_enabled !== false));
   // Not settled until the week ends.
@@ -391,6 +439,7 @@ module.exports = {
   variableLines,
   spreadBoosts,
   boostForWeek,
+  spreadExpenseLines,
   parseSpreadWeeks,
   MAX_SPREAD_WEEKS,
   weekStartFor,

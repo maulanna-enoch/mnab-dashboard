@@ -618,16 +618,16 @@ module.exports = async (req, res) => {
       console.error('Kind write failed (non-fatal):', kindErr);
     }
 
-    // Spread income (api/_lib/week.js). Only touched when the request says
-    // so -- inline cell edits, swipe-to-clear and bulk actions never send
-    // `spreadWeeks`, so they keep whatever is there. Saved as Expense, it's
-    // cleared. Readers ignore it on anything but plain Income anyway.
-    // Best-effort.
+    // Spread income / spread expense (api/_lib/week.js). Only touched when
+    // the request says so -- inline cell edits, swipe-to-clear and bulk
+    // actions never send `spreadWeeks`, so they keep whatever is there.
+    // Kept on Income and Expense rows; readers use it only on plain Income
+    // and Variable Expense rows outside an envelope. Best-effort.
     let spreadResult;
     const body = req.body || {};
     if (Object.prototype.hasOwnProperty.call(body, 'spreadWeeks')) {
       try {
-        const n = row[1] === 'Income' ? parseSpreadWeeks(body.spreadWeeks) : null;
+        const n = row[1] === 'Income' || row[1] === 'Expense' ? parseSpreadWeeks(body.spreadWeeks) : null;
         await writeTransactionSpread(sheets, rowNumber, n);
         spreadResult = n;
       } catch (spreadErr) {
