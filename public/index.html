@@ -48,21 +48,6 @@
     margin: 16px 0 20px;
     text-align: center;
   }
-  h1 {
-    font-size: 1.1rem;
-    font-weight: 500;
-    color: var(--muted);
-    margin: 0 0 16px;
-    text-align: center;
-  }
-  /* "Cash Flow" heading row; also holds the Notifications bell (shared/push.js),
-     pinned to the content column's right edge so the centered title stays put. */
-  .home-heading {
-    position: relative;
-    width: 100%;
-    max-width: var(--page-max-width);
-  }
-  .home-heading .psh-bell { position: absolute; right: 0; top: -9px; }
   select#month {
     width: 100%;
     max-width: var(--page-max-width);
@@ -210,6 +195,12 @@
   .hm-settings-link svg { width: 18px; height: 18px; }
   .hm-settings-link:hover { color: var(--text); }
   .hm-settings-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Footer row: Notifications + Settings. The bell is a link-style button
+     here (no circle); green while notifications are on (.psh-on). */
+  .hm-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 20px; }
+  .hm-foot .hm-settings-link { margin-top: 0; }
+  .hm-bell { background: none; border: 0; font: inherit; font-size: 0.9rem; cursor: pointer; }
+  .hm-bell.psh-on { color: var(--accent); }
   .hm-sub-pct { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
 
   /* ---- WS8: Where it went card (links to /where) ---- */
@@ -274,12 +265,6 @@
 </head>
 <body>
   <div class="app-title">MNAB · Maulanna Needs A Budget</div>
-  <div class="home-heading">
-    <h1>This week</h1>
-    <button type="button" class="psh-bell" id="psh-bell" aria-label="Notifications">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
-    </button>
-  </div>
 
   <!-- WS5 hero: "Left this week" from GET /api/cashflow-summary?action=week (WS4). -->
   <div class="card" id="hm-week-card">
@@ -355,11 +340,17 @@
 
   <button class="refresh" onclick="refreshHome()">Refresh</button>
 
-  <!-- Settings: the Settings tab, editable (/settings). -->
+  <!-- Footer links: Notifications (shared/push.js) and Settings (/settings). -->
+  <div class="hm-foot">
+  <button type="button" class="hm-settings-link hm-bell" id="psh-bell" aria-label="Notifications">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+    Notifications
+  </button>
   <a class="hm-settings-link" href="/settings">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
     Settings
   </a>
+  </div>
 
   <div id="txf-root"></div>
   <div id="bnv-root"></div>
@@ -559,7 +550,7 @@
       const overPct = budget > 0 ? Math.round((-left / budget) * 100) : null;
       document.getElementById('hm-ring-num').textContent = over
         ? (overPct === null || overPct > 999 ? '+' : `+${overPct}`)
-        : `${Math.round(frac * 100)}%`;
+        : (Math.round(frac * 100) >= 100 ? '100' : `${Math.round(frac * 100)}%`);
       const v = document.getElementById('hm-today-v');
       v.textContent = left < 0 ? `−${formatIDR(-left)}` : formatIDR(left);
       v.classList.toggle('over', over);
