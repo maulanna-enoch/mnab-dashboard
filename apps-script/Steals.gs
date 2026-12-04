@@ -275,7 +275,9 @@ function steals_summaryFormulas_(L, R) {
       '=IFERROR(LET(m, FILTER(' + mon + ', ISNUMBER(' + mon + ')), s, MIN(m), ' +
       'e, MAX(MAX(m), ' + thisCycle + '), ' +
       'n, (YEAR(e) - YEAR(s)) * 12 + MONTH(e) - MONTH(s) + 1, ' +
-      'DATE(YEAR(s), MONTH(s) + SEQUENCE(n) - 1, 1)), "")',
+      // DATE() only works through a list inside ARRAYFORMULA; without it only
+      // the first cycle shows.
+      'ARRAYFORMULA(DATE(YEAR(s), MONTH(s) + SEQUENCE(n) - 1, 1))), "")',
     steals: '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", ' + stealsIn('m') + ')))',
     delta:
       '=MAP(' + A + ', ' + B + ', LAMBDA(m, b, IF(OR(m = "", m = $A$' + R + '), "", ' +
