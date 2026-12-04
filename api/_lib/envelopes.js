@@ -426,6 +426,7 @@ function freedBillsFn(s, dayToDay, billsFor, warnings) {
 //                 envelope_funding_monthly_rp, for computeWeek/projectDebt
 //   weekOptions   { envelopeOf(line), allowanceFor(weekStartDay) } for
 //                 computeWeek
+//   fundingFor    (cycle 'YYYY-MM') -> envelope funding that cycle
 //   dayToDayFor   (bill month) -> day-to-day total, freed bills included,
 //                 for the debt projection (month m = the cycle paid on the
 //                 25th of m - 1); null without daytoday_monthly_rp.
@@ -550,6 +551,9 @@ function applyEnvelopes(inputs, options = {}) {
     settings: s,
     weekOptions: { envelopeOf, allowanceFor },
     dayToDayFor,
+    // Envelope funding of one pay cycle ('YYYY-MM'), for cycles up to the
+    // current one (later cycles aren't worked out: 0).
+    fundingFor: (cycle) => fundingByCycle.get(cycle) || 0,
     summary: {
       setupNeeded: !tabFound || !cats.columnFound,
       tabFound,
