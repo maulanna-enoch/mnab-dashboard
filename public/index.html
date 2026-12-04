@@ -465,8 +465,12 @@
       const spreadNote = (t) => (t.spread
         ? `<span class="hm-txn-spread">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${escapeHtml(formatIDR(t.spread.total))}</span>`
         : '');
+      // One line of a split transaction: its category (and memo).
+      const splitNote = (t) => (t.splitLine
+        ? `<span class="hm-txn-spread">${escapeHtml([t.category, t.splitMemo].filter(Boolean).join(' · '))}</span>`
+        : '');
       document.getElementById('hm-week-txns').innerHTML = txns.map((t) => `
-        <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${spreadNote(t)}</span>
+        <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${splitNote(t)}${spreadNote(t)}</span>
         <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></li>`).join('');
 
       renderStrip(data);
