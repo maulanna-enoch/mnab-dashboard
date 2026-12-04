@@ -1,6 +1,6 @@
 /* shared/push.css: the Notifications bell + sheet (shared/push.js). */
-/* Size and look only; the host page positions it (see .home-heading in
-   public/index.html). */
+/* Size and look only; the host page positions it. Home uses its own
+   link-style footer button (.hm-bell in public/index.html) instead. */
 .psh-bell {
   width: 38px;
   height: 38px;
