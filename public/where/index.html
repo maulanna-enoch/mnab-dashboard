@@ -138,6 +138,7 @@
   .txn-day div:last-child { font-size: 1rem; font-weight: 600; }
   .row-amt.neg { color: var(--accent); }
   .tag-offset { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
+  .tag-split { border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
   .tag-pending { border: 1px solid var(--up); color: var(--up); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .set-btn {
     flex: none; background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent);
@@ -503,11 +504,11 @@
     const list = x.transactions || [];
     const txRows = list.slice(0, SHOW).map((t) => `
       <div class="txrow">
-        <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="Move ${esc(t.payee || 'transaction')} to another category">
+        <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-split="${t.splitLine ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="${t.splitLine ? 'Edit the split of ' + esc(t.payee || 'transaction') : 'Move ' + esc(t.payee || 'transaction') + ' to another category'}">
           <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
           <div class="row-main">
             <div class="row-name">${esc(t.payee || '(no payee)')}</div>
-            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}</span></div>
+            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}${t.splitLine ? `<span class="tag-split">Split ${t.splitLine}/${t.splitCount}</span>` : ''}${t.splitMemo ? `<span>${esc(t.splitMemo)}</span>` : ''}</span></div>
             ${t.spread ? `<div class="row-meta spread-note">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${esc(rp(t.spread.total))}</div>` : ''}
           </div>
           <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
@@ -556,8 +557,29 @@
     if (el) el.textContent = msg;
   }
 
+  // The full editor needs the whole row (type, month, notes, cleared...),
+  // which the where summary doesn't carry: fetch it from the same list
+  // the Transactions page uses, then open the shared form.
+  async function openEditor(rowNumber, b) {
+    b.disabled = true;
+    try {
+      const res = await fetch('/api/transactions-list', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+      const txn = (data.transactions || []).find((t) => t.rowNumber === rowNumber);
+      if (!txn) throw new Error('that transaction has moved, refresh and try again');
+      TransactionForm.open(txn);
+    } catch (err) {
+      toast(`Couldn't open: ${err.message}`);
+    } finally {
+      b.disabled = false;
+    }
+  }
+
   function bindDetail(d) {
     app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', async () => {
+      // One line of a split: its category is changed in the split itself.
+      if (b.dataset.split) { openEditor(Number(b.dataset.row), b); return; }
       const choice = await CategoryUI.pick({
         title: `Category for ${b.dataset.payeeName || 'this transaction'}`,
         current: d.detail.name === UNCAT ? '' : d.detail.name,
@@ -572,25 +594,7 @@
         load();
       } catch (err) { toast(`Couldn't save: ${err.message}`); }
     }));
-    // The full editor needs the whole row (type, month, notes, cleared...),
-    // which the where summary doesn't carry: fetch it from the same list
-    // the Transactions page uses, then open the shared form.
-    app.querySelectorAll('[data-edit-row]').forEach((b) => b.addEventListener('click', async () => {
-      const rowNumber = Number(b.dataset.editRow);
-      b.disabled = true;
-      try {
-        const res = await fetch('/api/transactions-list', { cache: 'no-store' });
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
-        const txn = (data.transactions || []).find((t) => t.rowNumber === rowNumber);
-        if (!txn) throw new Error('that transaction has moved, refresh and try again');
-        TransactionForm.open(txn);
-      } catch (err) {
-        toast(`Couldn't open: ${err.message}`);
-      } finally {
-        b.disabled = false;
-      }
-    }));
+    app.querySelectorAll('[data-edit-row]').forEach((b) => b.addEventListener('click', () => openEditor(Number(b.dataset.editRow), b)));
     app.querySelectorAll('[data-payee]').forEach((b) => b.addEventListener('click', async () => {
       const name = b.dataset.payee;
       const choice = await CategoryUI.pick({ title: `Default category for ${name}`, type: 'Expense' });
