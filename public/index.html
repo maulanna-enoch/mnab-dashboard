@@ -131,7 +131,13 @@
   .hm-day-over { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 6px; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(251, 146, 60, 0.12); border: 1px solid rgba(251, 146, 60, 0.35); color: var(--warn); font-size: 0.85rem; line-height: 1.4; }
   .hm-day-over[hidden] { display: none; }
   .hm-day-over strong { font-weight: 600; }
-  .hm-week-range { font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
+  /* Hero top: header row (label · week range ›), figure, "of Rp total ·
+     rolled over", today's ring. The whole block links to /where. */
+  .hm-hero-link { display: block; color: inherit; text-decoration: none; border-radius: 10px; }
+  .hm-hero-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .hm-hero-link .hw-head { margin-bottom: 8px; }
+  .hm-week-sub { font-size: 0.85rem; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .hm-week-sub:empty { display: none; }
   .hm-msg { font-size: 0.85rem; color: var(--muted); }
   .hm-txns { list-style: none; margin: 8px 0 0; padding: 0; }
   .hm-txns li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.85rem; padding: 4px 0; }
@@ -236,7 +242,8 @@
   .he-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .he-head .label { margin-bottom: 0; }
   .he-cycle { font-size: 0.78rem; color: var(--muted); flex: 1; text-align: right; }
-  .he-manage { font-size: 0.8rem; color: var(--accent); text-decoration: none; padding: 6px 0 6px 8px; }
+  .he-manage { font-size: 0.8rem; color: var(--muted); text-decoration: none; padding: 6px 0 6px 8px; display: inline-flex; align-items: center; gap: 2px; }
+  .he-manage svg { width: 14px; height: 14px; }
   /* Phones: the pay cycle drops under the title and shows dates only. */
   .he-cyc-short { display: none; }
   @media (max-width: 479px) {
@@ -268,8 +275,15 @@
 
   <!-- WS5 hero: "Left this week" from GET /api/cashflow-summary?action=week (WS4). -->
   <div class="card" id="hm-week-card">
-    <div class="label" id="hm-left-label">Left this week</div>
+    <!-- Top of the hero opens Where it went (this week). The banner and the
+         two <details> lists stay outside the link. -->
+    <a class="hm-hero-link" href="/where" aria-label="Left this week: open Where it went">
+    <div class="hw-head">
+      <div class="label" id="hm-left-label">Left this week</div>
+      <span class="hw-open"><span id="hm-week-meta"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></span>
+    </div>
     <div class="hero-total" id="hm-left">Loading…</div>
+    <div class="hm-week-sub" id="hm-week-sub"></div>
     <div class="hm-hint" id="hm-perday"></div>
     <div class="hm-today" id="hm-today" hidden>
       <span class="hm-ring" id="hm-ring" aria-hidden="true">
@@ -278,8 +292,8 @@
       </span>
       <span><span class="hm-today-k">Today</span> <span class="hm-today-v" id="hm-today-v"></span> <span class="hm-today-of" id="hm-today-of"></span></span>
     </div>
+    </a>
     <div class="hm-day-over" id="hm-day-over" role="status" hidden></div>
-    <div class="hm-week-range" id="hm-week-meta"></div>
     <!-- Spread income (week.boosts): Income rows spread over several weeks. -->
     <details class="hm-boost" id="hm-boost" hidden>
       <summary id="hm-boost-summary"></summary>
@@ -297,7 +311,7 @@
     <div class="he-head">
       <div class="label">Envelopes</div>
       <span class="he-cycle" id="he-cycle"></span>
-      <a class="he-manage" href="/manage" aria-label="Manage envelopes and categories">Manage</a>
+      <a class="he-manage" href="/manage" aria-label="Manage envelopes and categories">Manage<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
     </div>
     <div id="he-body"></div>
   </div>
@@ -386,6 +400,14 @@
       const d = parseIsoDay(s);
       return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
     }
+    // "2–8 Dec", or "30 Dec – 5 Jan" across months.
+    function weekRange(a, b) {
+      const x = parseIsoDay(a), y = parseIsoDay(b);
+      if (!x || !y) return '';
+      return x.getMonth() === y.getMonth() && x.getFullYear() === y.getFullYear()
+        ? `${x.getDate()}–${dayMonth(b)}`
+        : `${dayMonth(a)} – ${dayMonth(b)}`;
+    }
     // Envelopes header: full on wide screens, dates only on phones (CSS picks one).
     function cycleLabel(c) {
       return `<span class="he-cyc-long">Pay cycle ${escapeHtml(shortDay(c.payday))} – ${escapeHtml(shortDay(c.end))}</span>`
@@ -420,7 +442,8 @@
       const leftEl = document.getElementById('hm-left');
       const perDayEl = document.getElementById('hm-perday');
       const metaEl = document.getElementById('hm-week-meta');
-      const range = `${shortDay(w.start)} – ${shortDay(w.end)}`;
+      const subEl = document.getElementById('hm-week-sub');
+      const range = weekRange(w.start, w.end);
 
       if (w.left === null || w.left === undefined) {
         renderToday(null);
@@ -430,6 +453,7 @@
         perDayEl.hidden = false;
         perDayEl.innerHTML = '<span class="hm-msg">Set <code>daytoday_monthly_rp</code> (or <code>weekly_allowance_rp</code>) in the Settings tab to see what\'s left.</span>';
         metaEl.textContent = range;
+        subEl.textContent = '';
       } else {
         document.getElementById('hm-left-label').textContent = 'Left this week';
         leftEl.textContent = formatIDR(w.left);
@@ -440,7 +464,8 @@
         perDayEl.hidden = w.left >= 0;
         renderToday(w.left < 0 ? null : w);
         const carry = w.carryIn ? ` · ${w.carryIn > 0 ? '+' : '−'}${formatIDR(Math.abs(w.carryIn))} rolled over` : '';
-        metaEl.textContent = `${range} · ${days} · spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${carry}`;
+        metaEl.textContent = `${range} · ${days}`;
+        subEl.textContent = `of ${formatIDR(w.available)}${carry}`;
       }
 
       renderBoost(w);
