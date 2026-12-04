@@ -328,8 +328,10 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
     if (req.query && req.query.action === 'envelopes-setup') return await actionEnvelopesSetup(req, res);
     if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
+    // WS8 payday screen: rules and fetch live in api/_lib/payday.js.
+    if (req.query && req.query.action === 'payday') return await require('./_lib/payday').handlePayday(req, res);
 
-    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes, ?action=steals or ?action=settings.' });
+    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes, ?action=payday, ?action=steals or ?action=settings.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

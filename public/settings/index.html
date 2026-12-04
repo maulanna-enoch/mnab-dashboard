@@ -60,6 +60,7 @@
     if (type === 'percent') return `${pctPoints(v)}%`;
     if (type === 'date') return dmy(v);
     if (type === 'boolean') return v ? 'On' : 'Off';
+    if (type === 'dayOfMonth') return `Day ${v}`;
     return String(v);
   }
   // Filled in? Otherwise the default is in use.
@@ -133,6 +134,7 @@
     if (spec.type === 'rupiah') return `<div class="pk-suffix"><span>Rp</span><input class="pk-input" id="st-in" inputmode="numeric" data-amount value="${esc(set && v != null ? fmtAmount(v) : '')}" placeholder="${spec.default != null ? esc(fmtAmount(spec.default)) : '0'}" /></div>`;
     if (spec.type === 'percent') return `<div class="pk-suffix"><input class="pk-input" id="st-in" inputmode="decimal" value="${esc(set && v != null ? pctPoints(v) : '')}" placeholder="${spec.default != null ? esc(pctPoints(spec.default)) : ''}" /><span>%</span></div>`;
     if (spec.type === 'date') return `<input class="pk-input" id="st-in" type="date" value="${esc(set && v ? v : '')}" />`;
+    if (spec.type === 'dayOfMonth') return `<input class="pk-input" id="st-in" inputmode="numeric" value="${esc(set && v != null ? v : '')}" placeholder="${spec.default != null ? esc(spec.default) : ''}" />`;
     if (spec.type === 'weekday') return `<select class="pk-input" id="st-in">${DAYS.map((d) => `<option ${d === v ? 'selected' : ''}>${d}</option>`).join('')}</select>`;
     return `<div class="pk-seg" role="radiogroup" aria-label="${esc(spec.label)}">
         <button type="button" role="radio" data-bool="true" aria-checked="${v !== false}">On</button>

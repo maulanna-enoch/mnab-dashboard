@@ -866,7 +866,8 @@ async function fetchEnvelopeTabs(sheetsClient) {
 // how much ended bills add to day-to-day (freed bills, envelopes.js).
 // Returns { settings, settingsWarnings, rows, envelopes (summary),
 //           weekOptions (pass to computeWeek), dayToDayFor(month),
-//           billRows, isCardRow(row), billsFor(month) }.
+//           billRows, isCardRow(row), billsFor(month),
+//           envelopesAsOf(asOf) -> applyEnvelopes() as of that date }.
 async function fetchBudgetContext(options = {}) {
   const [{ values, warnings: settingsWarnings }, rows, tabs, billRows, accounts] = await Promise.all([
     fetchSettings(),
@@ -877,7 +878,8 @@ async function fetchBudgetContext(options = {}) {
   ]);
   const isCardRow = isCardRowFn(accounts);
   const billsFor = planBillsFn(billRows, isCardRow);
-  const applied = applyEnvelopes({ settings: values, rows, billsFor, ...tabs }, { asOf: options.asOf });
+  const envelopeInputs = { settings: values, rows, billsFor, ...tabs };
+  const applied = applyEnvelopes(envelopeInputs, { asOf: options.asOf });
   return {
     settings: applied.settings,
     settingsWarnings,
@@ -888,6 +890,10 @@ async function fetchBudgetContext(options = {}) {
     billRows,
     isCardRow,
     billsFor,
+    // The same envelope rules as of another date, without reading the
+    // sheet again (the payday screen looks at the coming pay cycle when
+    // salary lands before the 25th).
+    envelopesAsOf: (asOf) => applyEnvelopes(envelopeInputs, { asOf }),
   };
 }
 
