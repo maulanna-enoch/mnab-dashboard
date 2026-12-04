@@ -246,6 +246,16 @@
   .he-head .label { margin-bottom: 0; }
   .he-cycle { font-size: 0.78rem; color: var(--muted); flex: 1; text-align: right; }
   .he-manage { font-size: 0.8rem; color: var(--accent); text-decoration: none; padding: 6px 0 6px 8px; }
+  /* Phones: the pay cycle drops under the title and shows dates only. */
+  .he-cyc-short { display: none; }
+  @media (max-width: 479px) {
+    .he-head { flex-wrap: wrap; }
+    .he-head .label { order: 1; flex: 1; }
+    .he-manage { order: 2; }
+    .he-cycle { order: 3; flex-basis: 100%; text-align: left; margin-top: -4px; }
+    .he-cyc-long { display: none; }
+    .he-cyc-short { display: inline; }
+  }
   .he-env { padding: 12px 0 0; }
   .he-env + .he-env { border-top: 1px solid var(--line); margin-top: 12px; }
   .he-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
@@ -385,6 +395,15 @@
     function shortDay(s) {
       const d = parseIsoDay(s);
       return d ? d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '';
+    }
+    function dayMonth(s) {
+      const d = parseIsoDay(s);
+      return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '';
+    }
+    // Envelopes header: full on wide screens, dates only on phones (CSS picks one).
+    function cycleLabel(c) {
+      return `<span class="he-cyc-long">Pay cycle ${escapeHtml(shortDay(c.payday))} – ${escapeHtml(shortDay(c.end))}</span>`
+        + `<span class="he-cyc-short">${escapeHtml(dayMonth(c.payday))} – ${escapeHtml(dayMonth(c.end))}</span>`;
     }
     function longDay(s) {
       const d = parseIsoDay(s);
@@ -573,7 +592,7 @@
         document.getElementById('he-setup-btn').addEventListener('click', setupEnvelopes);
         return;
       }
-      cycleEl.textContent = env.cycle ? `Pay cycle ${shortDay(env.cycle.payday)} – ${shortDay(env.cycle.end)}` : '';
+      cycleEl.innerHTML = env.cycle ? cycleLabel(env.cycle) : '';
       const list = env.envelopes || [];
       const parts = list.map((e) => {
         if (!e.active) {
