@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <link rel="stylesheet" href="/shared/transaction-form.css" />
+<link rel="stylesheet" href="/shared/page-kit.css" />
 <style>
   :root {
     color-scheme: light dark;
@@ -223,6 +224,11 @@
   .cycle-total .b { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
   .cycle-note { font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
   .cycle-note:empty { display: none; }
+  .ib-head { width: 100%; max-width: var(--page-max-width); margin: 0 0 12px; }
+  #commitments { width: 100%; max-width: var(--page-max-width); }
+  .pk-seg.ib-kinds { grid-template-columns: repeat(3, 1fr); }
+  .pk-sheet .pk-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pk-sheet .pk-two .pk-input { min-width: 0; }
 </style>
 </head>
 <body>
@@ -261,6 +267,7 @@
 
   <!-- Commitments: what you're signed up for, by how it's paid. -->
   <section class="panel" id="panel-commitments" hidden>
+    <div class="pk-h2 ib-head"><span>Registry</span><button type="button" class="pk-pill" id="add-bill">+ Add bill</button></div>
     <div id="commitments"></div>
   </section>
 
@@ -284,6 +291,7 @@
   <div id="bnv-root"></div>
 
   <script src="/shared/modal-a11y.js"></script>
+  <script src="/shared/page-kit.js"></script>
   <script src="/shared/transaction-form.js"></script>
   <script src="/shared/bottom-nav.js"></script>
   <script src="/shared/keyboard-nav.js"></script>
@@ -530,7 +538,7 @@
 
     // ── Commitments ────────────────────────────────────────────────────────
     function commitmentRow(i) {
-      const meta = [i.dayOfMonth ? `day ${i.dayOfMonth}` : 'no day set', installmentMeta(i),
+      const meta = [i.dayOfMonth ? `day ${i.dayOfMonth}` : 'no day set', i.startsMonth ? `starts ${monthLabel(i.startsMonth)}` : '', installmentMeta(i),
         i.endsMonth ? `ends ${monthLabel(i.endsMonth)}` : '',
         i.remainingTotal !== null && i.remainingTotal !== undefined ? `${formatIDR(i.remainingTotal)} left` : ''].filter(Boolean).join(' · ');
       return `<li><div class="row"><div><div class="name">${esc(i.name)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div></div>
@@ -611,6 +619,119 @@
         heroMetaEl.innerHTML = `<span class="error">${esc(err.message)}</span>`;
       }
     }
+
+    // ── Add bill ───────────────────────────────────────────────────────────
+    // Adds a row to installmentsbills: POST ?action=bill-add (rules in
+    // api/_lib/bills-write.js). Card bills list credit cards only, cash
+    // bills everything else, installments any account.
+    const KINDS = ['Cash bill', 'Card bill', 'Installment'];
+    let formData = null; // { accounts, categories }, loaded on first open
+    async function loadFormData() {
+      if (formData) return formData;
+      const [a, c] = await Promise.all([
+        PageKit.getJson('/api/accounts-list'),
+        PageKit.getJson('/api/payees-list?action=categories').catch(() => ({ categories: [] })),
+      ]);
+      formData = {
+        accounts: (a.accounts || []).map((x) => ({ name: String(x.name), credit: String(x.type || '').toLowerCase().includes('credit') })),
+        categories: (c.categories || []).filter((x) => x.active !== false && x.group !== 'Income'),
+      };
+      return formData;
+    }
+    function thisMonth() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+    function plusMonths(ym, n) {
+      const [y, m] = ym.split('-').map(Number);
+      const t = y * 12 + (m - 1) + n;
+      return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
+    }
+
+    async function openAddBill() {
+      const { esc: e, sheet } = PageKit;
+      let data;
+      try { data = await loadFormData(); } catch (err) { PageKit.toast(`Couldn't load accounts: ${err.message}`); return; }
+      const groups = [];
+      const byGroup = {};
+      data.categories.forEach((c) => { if (!byGroup[c.group]) { byGroup[c.group] = []; groups.push(c.group); } byGroup[c.group].push(c); });
+      const catOptions = '<option value="">None</option>' + groups.map((g) => `<optgroup label="${e(g)}">${byGroup[g].map((c) => `<option>${e(c.name)}</option>`).join('')}</optgroup>`).join('');
+      sheet.open(`
+        <h2 id="pk-sheet-title">Add bill</h2>
+        <div class="pk-field"><span>Kind</span>
+          <div class="pk-seg ib-kinds" role="radiogroup" aria-label="Kind">${KINDS.map((k, i) => `<button type="button" role="radio" data-kind="${e(k)}" aria-checked="${i === 0}">${e(k)}</button>`).join('')}</div>
+        </div>
+        <label class="pk-field"><span>Name</span><input class="pk-input" id="ib-name" autocomplete="off" /></label>
+        <div class="pk-two">
+          <label class="pk-field"><span id="ib-amount-label">Amount / month</span><input class="pk-input" id="ib-amount" inputmode="numeric" data-amount placeholder="0" /></label>
+          <label class="pk-field"><span>Day of month</span><input class="pk-input" id="ib-day" type="number" inputmode="numeric" min="1" max="31" /></label>
+        </div>
+        <label class="pk-field"><span>Paid from</span><select class="pk-input" id="ib-sof"></select></label>
+        <div class="pk-two">
+          <label class="pk-field"><span>Starts</span><input class="pk-input" id="ib-starts" type="month" value="${thisMonth()}" /></label>
+          <label class="pk-field" id="ib-ends-field"><span>Ends</span><input class="pk-input" id="ib-ends" type="month" /><small>Optional</small></label>
+          <label class="pk-field" id="ib-payments-field" hidden><span>Payments</span><input class="pk-input" id="ib-payments" type="number" inputmode="numeric" min="1" max="120" placeholder="12" /><small id="ib-last"></small></label>
+        </div>
+        <label class="pk-field"><span>Category</span><select class="pk-input" id="ib-category">${catOptions}</select></label>
+        <label class="pk-field"><span>Remarks</span><input class="pk-input" id="ib-remarks" autocomplete="off" placeholder="Optional" /></label>
+        <div class="pk-form-error" role="alert"></div>
+        <div class="pk-actions"><span class="grow"></span>
+          <button type="button" class="pk-btn ghost" data-close>Cancel</button>
+          <button type="button" class="pk-btn primary" id="ib-save">Add</button>
+        </div>`, '#ib-name');
+
+      const el = sheet.el;
+      let kind = KINDS[0];
+      const sofSel = el.querySelector('#ib-sof');
+      function fillSof() {
+        const want = kind === 'Card bill' ? (a) => a.credit : kind === 'Cash bill' ? (a) => !a.credit : () => true;
+        const keep = sofSel.value;
+        const list = data.accounts.filter(want);
+        sofSel.innerHTML = '<option value="">Choose…</option>' + list.map((a) => `<option>${e(a.name)}</option>`).join('');
+        if (list.some((a) => a.name === keep)) sofSel.value = keep;
+      }
+      function showLast() {
+        const n = Number(el.querySelector('#ib-payments').value);
+        const s = el.querySelector('#ib-starts').value;
+        el.querySelector('#ib-last').textContent = Number.isInteger(n) && n >= 1 && s ? `Last ${PageKit.monthLabel(plusMonths(s, n - 1))}` : '';
+      }
+      function setKind(k) {
+        kind = k;
+        el.querySelectorAll('[data-kind]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.kind === k)));
+        const inst = k === 'Installment';
+        el.querySelector('#ib-ends-field').hidden = inst;
+        el.querySelector('#ib-payments-field').hidden = !inst;
+        fillSof();
+        showLast();
+      }
+      el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => setKind(b.dataset.kind)));
+      el.querySelector('#ib-payments').addEventListener('input', showLast);
+      el.querySelector('#ib-starts').addEventListener('input', showLast);
+      setKind(kind);
+
+      const save = el.querySelector('#ib-save');
+      save.addEventListener('click', () => sheet.busy(save, async () => {
+        const v = sheet.val;
+        const bill = {
+          kind,
+          name: v('#ib-name'),
+          amount: PageKit.digits(v('#ib-amount')),
+          dayOfMonth: v('#ib-day'),
+          sof: v('#ib-sof'),
+          starts: v('#ib-starts'),
+          category: v('#ib-category'),
+          remarks: v('#ib-remarks'),
+        };
+        if (kind === 'Installment') bill.payments = v('#ib-payments');
+        else bill.ends = v('#ib-ends');
+        const r = await PageKit.postJson('/api/installments-summary?action=bill-add', { bill });
+        sheet.close();
+        PageKit.toast(`Added ${r.bill.name} (${r.id})`);
+        showTab('commitments');
+        load();
+      }));
+    }
+    document.getElementById('add-bill').addEventListener('click', openAddBill);
 
     TransactionForm.mount(document.getElementById('txf-root'), {
       supportEditDelete: true,

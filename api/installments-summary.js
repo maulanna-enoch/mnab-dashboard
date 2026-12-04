@@ -1,4 +1,6 @@
-const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, getSheetsClient } = require('./_lib/sheets');
+const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, getSheetsClient, getWriteSheetsClient } = require('./_lib/sheets');
+const { ManageError } = require('./_lib/manage');
+const { addBill } = require('./_lib/bills-write');
 const { fetchAccountsForReconcile, todayWIBDate } = require('./_lib/reconcile');
 const { buildBillsPage, buildCycle, MAX_CYCLE_OFFSET } = require('./_lib/bills-page');
 const { activeInMonth, committedInMonth, currentJakartaMonth, parseMonth, addMonths, monthOf, isOpenEndDate } = require('./_lib/bills');
@@ -112,8 +114,32 @@ async function actionCycle(req, res) {
   res.status(200).json({ cycle, updatedAt: new Date().toISOString() });
 }
 
+// POST ?action=bill-add { bill: { kind, name, sof, amount, dayOfMonth,
+// starts, ends | payments, category, remarks } } -- adds a row to
+// installmentsbills (rules in api/_lib/bills-write.js). Returns { id,
+// rowNumber, bill }.
+async function actionBillAdd(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Use POST for ?action=bill-add' });
+    return;
+  }
+  try {
+    const result = await addBill(getWriteSheetsClient(), req.body || {});
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof ManageError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+}
+
 module.exports = async (req, res) => {
   try {
+    if (req.query && req.query.action === 'bill-add') return await actionBillAdd(req, res);
     if (req.query && req.query.action === 'page') return await actionPage(req, res);
     if (req.query && req.query.action === 'cycle') return await actionCycle(req, res);
     if (req.query && req.query.action === 'registry') return await actionRegistry(res);
