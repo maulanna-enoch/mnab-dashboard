@@ -8,6 +8,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="MNAB" />
@@ -33,6 +35,7 @@
   .st-fb-list { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--line); }
   .st-fb-list li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
   .st-fb-list li:last-child { border-bottom: none; }
+  .st-theme { grid-template-columns: repeat(3, 1fr); }
 </style>
 </head>
 <body>
@@ -75,7 +78,8 @@
       ]);
       render();
     } catch (err) {
-      app.innerHTML = `${head}<div class="pk-error">Couldn't load: ${esc(err.message)}</div>`;
+      app.innerHTML = `${head}${themeHtml()}<div class="pk-error">Couldn't load: ${esc(err.message)}</div>`;
+      bindTheme();
     }
   }
 
@@ -113,6 +117,22 @@
       </div>`;
   }
 
+  // Appearance: per device (shared/theme.js), not a Settings-tab row.
+  const THEMES = [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']];
+  function themeHtml() {
+    const cur = MNABTheme.get();
+    return `<div class="pk-h2">Appearance</div>
+      <div class="pk-seg st-theme" role="radiogroup" aria-label="Appearance">${THEMES.map(([v, label]) =>
+        `<button type="button" role="radio" data-theme-pick="${v}" aria-checked="${v === cur}">${label}</button>`).join('')}</div>
+      <p class="pk-note">This device only.</p>`;
+  }
+  function bindTheme() {
+    app.querySelectorAll('[data-theme-pick]').forEach((b) => b.addEventListener('click', () => {
+      MNABTheme.set(b.dataset.themePick);
+      app.querySelectorAll('[data-theme-pick]').forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+    }));
+  }
+
   function render() {
     const keys = Object.keys(data.schema);
     const groups = GROUPS.map(([g, title]) => {
@@ -122,11 +142,13 @@
     }).join('');
     const warn = data.warnings || [];
     app.innerHTML = `${head}
+      ${themeHtml()}
       ${data.tabFound ? '' : '<div class="pk-panel"><div class="pk-warn" style="margin:0">There is no Settings tab in the sheet yet, so everything uses its default. Add a tab called Settings with Key, Value and Notes columns.</div></div>'}
       ${warn.length ? `<div class="pk-panel">${warn.map((w) => `<div class="pk-warn" style="margin:0 0 4px">${esc(w)}</div>`).join('')}</div>` : ''}
       ${groups}
       <p class="pk-note">These are the rows of the Settings tab in your sheet. A blank value uses the default.</p>`;
     app.querySelectorAll('[data-key]').forEach((b) => b.addEventListener('click', () => editForm(b.dataset.key)));
+    bindTheme();
   }
 
   function inputHtml(k, spec, v) {

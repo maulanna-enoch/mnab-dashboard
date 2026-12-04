@@ -1,0 +1,134 @@
+/* Shared colour tokens and the light theme. Loaded on every page, paired with
+ * shared/theme.js, which sets <html data-theme="light|dark"> before first
+ * paint (System follows the device; Light/Dark are a per-device override
+ * picked on /settings).
+ *
+ * Every colour a page or shared module uses comes from a token here. Pages
+ * still declare their own :root core tokens (--bg, --card, --text...) with
+ * the dark values; the [data-theme] selectors below are more specific, so
+ * they win in either order. Don't hard-code a hex in a page: add or reuse a
+ * token, and give it a light value too.
+ */
+:root {
+  /* Dark (the default, and what pages fall back to without theme.js) */
+  --bg: #0f1115;
+  --card: #1a1d24;
+  --card-hover: #1f232b;
+  --line: #2a2e37;
+  --line-soft: #22262f;
+  --border: #374151;
+  --border-hover: #3a3f4b;
+  --border-strong: #4b5563;
+  --nav-bg: #14161b;
+  --toast-bg: #111827;
+  --chip-bg: #1f2937;
+  --ov: 255, 255, 255;            /* hover/zebra overlays: rgba(var(--ov), a) */
+
+  --text: #f4f4f5;
+  --text-2: #e5e7eb;
+  --text-3: #d1d5db;
+  --muted: #9ca3af;
+  --dim: #6b7280;
+
+  --accent: #22c55e;
+  --on-accent: #0f1115;           /* text on an accent (or other bright) fill */
+  --negative: #e24b4a;
+  --warn: #fb923c;
+  --good-text: #4ade80;
+  --good-text-2: #86efac;
+  --good-bg: #14532d;
+  --good-border: #14532d;
+  --bad-text: #f87171;
+  --bad-text-2: #fca5a5;
+  --bad-bg: #450a0a;
+  --bad-border: #5b1d1d;
+  --warn-border: #7c2d12;
+  --confirm-bg: #24180f;
+  --confirm-border: #5b3a1a;
+  --notice-bg: #2a2316;
+  --yellow: #fbbf24;
+  --yellow-strong: #eab308;
+  --yellow-text: #fde68a;
+  --yellow-bg: #422006;
+  --blue: #60a5fa;
+  --blue-text: #93c5fd;
+  --blue-text-2: #bfdbfe;
+  --blue-bg: #1e3a8a;
+  --purple: #a78bfa;
+  --purple-text: #e9d5ff;
+  --purple-bg: #3b0764;
+  --teal: #2dd4bf;
+  --sky: #7dd3fc;
+  --add-border: #166534;
+  --add-text: #bbf7d0;
+  --track: #111318;
+  --short-bg: #2a1a10;
+  --left-bg: #10241a;
+  --why-bg: rgba(0, 0, 0, 0.25);
+  --upcoming: var(--blue);         /* Upcoming / scheduled rows */
+  --pending: var(--purple);        /* Pending review rows */
+}
+
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f6;
+  --card: #ffffff;
+  --card-hover: #f9fafb;
+  --line: #e5e7eb;
+  --line-soft: #eef0f3;
+  --border: #d1d5db;
+  --border-hover: #9ca3af;
+  --border-strong: #9ca3af;
+  --nav-bg: #ffffff;
+  --toast-bg: #ffffff;
+  --chip-bg: #f3f4f6;
+  --ov: 0, 0, 0;
+
+  --text: #111827;
+  --text-2: #1f2937;
+  --text-3: #374151;
+  --muted: #5f6673;
+  --dim: #8b919c;
+
+  --accent: #15803d;
+  --on-accent: #ffffff;
+  --negative: #dc2626;
+  --warn: #c2410c;
+  --good-text: #15803d;
+  --good-text-2: #166534;
+  --good-bg: #dcfce7;
+  --good-border: #86efac;
+  --bad-text: #b91c1c;
+  --bad-text-2: #991b1b;
+  --bad-bg: #fee2e2;
+  --bad-border: #fca5a5;
+  --warn-border: #fdba74;
+  --confirm-bg: #fff7ed;
+  --confirm-border: #fed7aa;
+  --notice-bg: #fef9c3;
+  --yellow: #a16207;
+  --yellow-strong: #eab308;
+  --yellow-text: #854d0e;
+  --yellow-bg: #fef3c7;
+  --blue: #2563eb;
+  --blue-text: #1d4ed8;
+  --blue-text-2: #1e40af;
+  --blue-bg: #dbeafe;
+  --purple: #7c3aed;
+  --purple-text: #6b21a8;
+  --purple-bg: #f3e8ff;
+  --teal: #0f766e;
+  --sky: #0369a1;
+  --add-border: #86efac;
+  --add-text: #166534;
+  --track: #e5e7eb;
+  --short-bg: #fff7ed;
+  --left-bg: #f0fdf4;
+  --why-bg: #fef9c3;
+}
+
+/* Cards sit on a near-white page in light mode: give them an edge. */
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .pk-panel { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.04); }

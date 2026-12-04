@@ -26,7 +26,7 @@
   height: 56px;
   border-radius: 50%;
   background: var(--accent);
-  color: #0f1115;
+  color: var(--on-accent);
   border: none;
   font-size: 28px;
   line-height: 56px;
@@ -42,7 +42,7 @@
   bottom: calc(var(--bnv-height, 64px) + 88px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  background: #2a2e37;
+  background: var(--line);
   color: var(--text);
   font-size: 12px;
   padding: 8px 16px;
@@ -96,7 +96,7 @@
   width: 100%;
   background: var(--bg);
   color: var(--text);
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 9px 10px;
   font-size: 14px;
@@ -107,7 +107,7 @@
   flex: 1;
   padding: 8px;
   border-radius: 8px;
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   background: var(--bg);
   color: var(--muted);
   font-size: 13px;
@@ -141,7 +141,7 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   background: var(--bg);
   color: var(--muted);
   display: none;
@@ -196,7 +196,7 @@
   text-align: center;
   padding: 0;
 }
-.txf-amount-rule { height: 1px; background: #374151; margin-top: 8px; }
+.txf-amount-rule { height: 1px; background: var(--border); margin-top: 8px; }
 .txf-row-2 { display: flex; gap: 10px; }
 .txf-row-2 > div { flex: 1; min-width: 0; }
 .txf-save-btn {
@@ -205,7 +205,7 @@
   border-radius: 10px;
   border: none;
   background: var(--accent);
-  color: #0f1115;
+  color: var(--on-accent);
   font-size: 14px;
   font-weight: 600;
   margin-bottom: 8px;
@@ -219,7 +219,7 @@
   cursor: pointer;
   padding: 4px;
 }
-.txf-error { color: #f87171; font-size: 0.9rem; }
+.txf-error { color: var(--bad-text); font-size: 0.9rem; }
 
 /* Proposed-match banner (issue #51) -- shown only when editing a row that
    EmailImport.gs stamped with a shared Match ID against a manually-entered
@@ -243,13 +243,13 @@
   cursor: pointer;
 }
 .txf-match-decline-btn {
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   background: var(--bg);
   color: var(--muted);
 }
 .txf-match-confirm-btn {
   border: 1px solid transparent;
-  background: #eab308;
+  background: var(--yellow-strong);
   color: #0f1115;
 }
 
@@ -258,11 +258,11 @@
    of this transfer (same amount, opposite type, within a week), so linking
    them is one tap instead of writing a duplicate. */
 .txf-pair-block {
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px;
   margin: 0 0 12px;
-  background: rgba(255,255,255,0.02);
+  background: rgba(var(--ov),0.02);
 }
 .txf-pair-title { font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
 .txf-pair-opt {
@@ -272,7 +272,7 @@
   padding: 9px 10px;
   margin-top: 6px;
   border-radius: 8px;
-  border: 1px solid #374151;
+  border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
   font-family: inherit;
@@ -288,7 +288,7 @@
 .txf-billed-check { font-size: 12px; color: var(--muted); min-height: 16px; margin: -6px 0 12px; }
 .txf-billed-check:empty { display: none; }
 .txf-billed-check.match { color: var(--accent); }
-.txf-billed-check.mismatch { color: #eab308; }
+.txf-billed-check.mismatch { color: var(--yellow-strong); }
 /* Convert to transfer locks the edited row's own account (the server
    re-checks it against the live row) -- show that it isn't a live pick. */
 .txf-field:disabled { opacity: 0.6; cursor: default; }
@@ -301,21 +301,21 @@
 /* Same colours as the Kind badges in shared/kind-ui.css: Variable grey,
    Fixed teal. */
 #txf-kind-toggle .txf-toggle-btn[data-kind="Variable"].active { border-color: var(--muted); color: var(--text); }
-#txf-kind-toggle .txf-toggle-btn[data-kind="Fixed"].active { border-color: #2dd4bf; color: #2dd4bf; }
+#txf-kind-toggle .txf-toggle-btn[data-kind="Fixed"].active { border-color: var(--teal); color: var(--teal); }
 /* Read-only Kind for Income / Transfer rows (renderKind's staticKind()). */
 .txf-kind-static { margin-bottom: 4px; }
 .txf-kind-pill {
   display: inline-block; font-size: 12px; padding: 5px 12px; border-radius: 999px;
-  border: 1px solid #374151; color: var(--muted);
+  border: 1px solid var(--border); color: var(--muted);
 }
 .txf-kind-pill-income { color: var(--accent, #22c55e); border-color: rgba(34,197,94,0.5); }
-.txf-kind-pill-transfer { color: #7dd3fc; border-color: rgba(125,211,252,0.5); }
+.txf-kind-pill-transfer { color: var(--sky); border-color: rgba(125,211,252,0.5); }
 .txf-kind-pill-variable { color: var(--text); border-color: var(--muted); } /* income offset */
 .txf-kind-hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
 .txf-bill-suggest {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px;
   font-size: 12px; color: var(--muted); line-height: 1.4;
-  border: 1px dashed #374151; border-radius: 8px; padding: 7px 10px; margin-bottom: 8px;
+  border: 1px dashed var(--border); border-radius: 8px; padding: 7px 10px; margin-bottom: 8px;
 }
 .txf-bill-suggest b { color: var(--text); font-weight: 600; }
 .txf-bill-suggest > span { flex: 1 1 auto; }
@@ -338,7 +338,7 @@
   width: 100%;
   min-height: 42px;
   background: var(--bg, #0f1115);
-  border: 1px solid #2a2e37;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 12px;
   margin-bottom: 4px;
@@ -375,7 +375,7 @@
 }
 .txf-step-btn {
   width: 30px; height: 30px; border-radius: 8px;
-  border: 1px solid #2a2e37; background: var(--bg, #0f1115); color: var(--text);
+  border: 1px solid var(--line); background: var(--bg, #0f1115); color: var(--text);
   font: inherit; font-size: 16px; line-height: 1; cursor: pointer;
 }
 .txf-step-btn:disabled { opacity: 0.35; cursor: default; }

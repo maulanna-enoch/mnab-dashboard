@@ -8,6 +8,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="MNAB" />
@@ -49,7 +51,7 @@
   .mg-panel { background: var(--card); border-radius: 16px; padding: 16px; }
   .mg-panel.list { padding: 4px 16px; }
   .mg-h2 { display: flex; justify-content: space-between; align-items: center; margin: 8px 4px 0; font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-  .mg-add { background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent); font-size: 0.8rem; padding: 6px 12px; min-height: 32px; cursor: pointer; text-transform: none; letter-spacing: 0; }
+  .mg-add { background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent); font-size: 0.8rem; padding: 6px 12px; min-height: 32px; cursor: pointer; text-transform: none; letter-spacing: 0; }
   .mg-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; min-height: 52px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; text-align: left; cursor: pointer; }
   .mg-row:last-child { border-bottom: none; }
   .mg-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -58,8 +60,8 @@
   .mg-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
   .mg-amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .mg-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
-  .mg-tag { border: 1px solid #374151; border-radius: 999px; padding: 0 7px; font-size: 0.7rem; color: var(--muted); }
-  .mg-tag.env { border-color: #60a5fa; color: #93c5fd; }
+  .mg-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 7px; font-size: 0.7rem; color: var(--muted); }
+  .mg-tag.env { border-color: var(--blue); color: var(--blue-text); }
   .mg-tag.off { border-color: var(--warn); color: var(--warn); }
   .mg-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
   .mg-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
@@ -68,12 +70,12 @@
   .mg-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
   .mg-warn { font-size: 0.78rem; color: var(--warn); margin-top: 8px; }
   .mg-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: 0.9rem; }
-  .mg-error { color: #f87171; font-size: 0.9rem; padding: 8px 4px; }
+  .mg-error { color: var(--bad-text); font-size: 0.9rem; padding: 8px 4px; }
   .mg-loading { color: var(--muted); text-align: center; padding: 32px 0; }
   .mg-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
-  .mg-btn.primary { background: var(--accent); color: #0f1115; }
-  .mg-btn.ghost { background: transparent; color: var(--text); border: 1px solid #374151; }
-  .mg-btn.danger { background: transparent; color: var(--negative); border: 1px solid #4b1d1d; }
+  .mg-btn.primary { background: var(--accent); color: var(--on-accent); }
+  .mg-btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .mg-btn.danger { background: transparent; color: var(--negative); border: 1px solid var(--bad-border); }
   .mg-btn[disabled] { opacity: 0.55; cursor: default; }
   .mg-group-h { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; padding: 12px 0 2px; }
   /* Bottom sheet */
@@ -85,17 +87,17 @@
   .mg-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
   .mg-field > span { font-size: 0.8rem; color: var(--muted); }
   .mg-field small { font-size: 0.74rem; color: var(--dim); line-height: 1.4; }
-  .mg-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+  .mg-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
   .mg-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
   .mg-inline { display: flex; gap: 10px; align-items: center; }
-  .mg-inline input[type="color"] { width: 52px; min-height: 44px; padding: 2px; border-radius: 10px; border: 1px solid #374151; background: var(--bg); }
+  .mg-inline input[type="color"] { width: 52px; min-height: 44px; padding: 2px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); }
   .mg-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 0.92rem; }
   .mg-check input { width: 20px; height: 20px; accent-color: var(--accent); }
   .mg-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
   .mg-actions .grow { flex: 1; }
-  .mg-confirm { background: #24180f; border: 1px solid #5b3a1a; border-radius: 12px; padding: 12px; font-size: 0.85rem; line-height: 1.5; margin-top: 12px; }
-  .mg-form-error { color: #f87171; font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
-  .mg-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: #111827; border: 1px solid #374151; color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .mg-confirm { background: var(--confirm-bg); border: 1px solid var(--confirm-border); border-radius: 12px; padding: 12px; font-size: 0.85rem; line-height: 1.5; margin-top: 12px; }
+  .mg-form-error { color: var(--bad-text); font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
+  .mg-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--toast-bg); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
   .mg-toast.show { opacity: 1; }
 </style>
 </head>

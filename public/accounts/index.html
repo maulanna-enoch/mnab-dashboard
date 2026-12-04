@@ -8,6 +8,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="MNAB" />
@@ -29,10 +31,10 @@
     --text: #f4f4f5;
     --muted: #9ca3af;
     --accent: #22c55e;
-    --uncleared: #f5b942;
+    --uncleared: var(--yellow);
     --negative: #e24b4a;
-    --upcoming: #60a5fa;
-    --pending: #a78bfa;
+    --upcoming: var(--blue);
+    --pending: var(--purple);
   }
   * { box-sizing: border-box; }
   html, body {
@@ -78,7 +80,7 @@
     text-align: center;
   }
   .sub { font-size: 0.85rem; color: var(--muted); }
-  .error { color: #f87171; font-size: 0.9rem; }
+  .error { color: var(--bad-text); font-size: 0.9rem; }
   .loading { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 24px 0; }
 
   .acct-row {
@@ -133,10 +135,10 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .btn-primary { background: var(--accent); color: #0f1115; flex: 1; }
-  .btn-secondary { background: #2a2e37; color: var(--text); }
+  .btn-primary { background: var(--accent); color: var(--on-accent); flex: 1; }
+  .btn-secondary { background: var(--line); color: var(--text); }
   .btn-danger { background: transparent; color: var(--negative); border: 1px solid var(--negative); }
-  .btn-ghost { background: transparent; color: var(--muted); border: 1px solid #374151; }
+  .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
   .btn:disabled { opacity: 0.5; cursor: default; }
   .btn-block { width: 100%; }
   .last-recon-link {
@@ -204,7 +206,7 @@
     width: 38px;
     height: 22px;
     border-radius: 999px;
-    background: #374151;
+    background: var(--border);
     flex-shrink: 0;
     transition: background 0.15s;
   }
@@ -294,7 +296,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    border: 2px solid #374151;
+    border: 2px solid var(--border);
     border-top-color: var(--accent);
     flex-shrink: 0;
     animation: pull-spin 0.7s linear infinite;
@@ -333,7 +335,7 @@
     width: 100%;
     background: var(--bg);
     color: var(--text);
-    border: 1px solid #374151;
+    border: 1px solid var(--border);
     border-radius: 8px;
     padding: 9px 10px;
     font-size: 14px;
@@ -377,8 +379,8 @@
     margin-top: 14px;
     padding: 12px;
     border-radius: 10px;
-    background: rgba(255,255,255,0.03);
-    border: 1px solid #2a2e37;
+    background: rgba(var(--ov),0.03);
+    border: 1px solid var(--line);
   }
   .rc-result-box.match { background: rgba(34,197,94,0.08); border-color: rgba(34,197,94,0.3); }
   .rc-result-box.mismatch { background: rgba(226,75,74,0.08); border-color: rgba(226,75,74,0.3); }
@@ -393,7 +395,7 @@
     flex: 1;
     padding: 8px;
     border-radius: 8px;
-    border: 1px solid #374151;
+    border: 1px solid var(--border);
     background: var(--bg);
     color: var(--muted);
     font-size: 13px;
@@ -408,7 +410,7 @@
     align-items: flex-start;
     gap: 10px;
     padding: 8px 0;
-    border-bottom: 1px solid #2a2e37;
+    border-bottom: 1px solid var(--line);
     cursor: pointer;
   }
   .rc-clear-item:last-child { border-bottom: none; }
@@ -473,7 +475,7 @@
     .dtx-filters select {
       background: var(--card);
       color: var(--text);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 0.85rem;
@@ -484,14 +486,14 @@
     .dtx-filter-clear {
       background: transparent;
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 0.85rem;
       font-family: inherit;
       cursor: pointer;
     }
-    .dtx-filter-clear:hover { color: var(--text); border-color: #3a3f4b; }
+    .dtx-filter-clear:hover { color: var(--text); border-color: var(--border-hover); }
 
     .dtx-table-wrap { display: block; overflow-x: auto; }
     /* table-layout: fixed + the <colgroup> widths below are the same
@@ -515,7 +517,7 @@
     .dtx-table th:hover { color: var(--text); }
     .dtx-table th .dtx-sort-arrow { margin-left: 3px; opacity: 0.6; }
     .dtx-table th.dtx-sorted .dtx-sort-arrow { opacity: 1; }
-    .dtx-table td { padding: 8px 10px; border-top: 1px solid #22262f; white-space: nowrap; }
+    .dtx-table td { padding: 8px 10px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
     .dtx-table td.dtx-amount { text-align: right; }
     .dtx-table td.dtx-truncate,
     .dtx-table th.dtx-truncate { overflow: hidden; text-overflow: ellipsis; }
@@ -562,7 +564,7 @@
        keydown listener, which also drives U/D/H/M and the button
        affordances. */
     .dtx-table td.dtx-editable { cursor: text; }
-    .dtx-table td.dtx-editable:hover { background: rgba(255, 255, 255, 0.06); }
+    .dtx-table td.dtx-editable:hover { background: rgba(var(--ov), 0.06); }
     .dtx-table td.dtx-status-col { cursor: pointer; }
     .dtx-table td.dtx-editing { padding: 4px 6px; }
     .dtx-table td.dtx-cell-saving { opacity: 0.5; pointer-events: none; }
@@ -591,7 +593,6 @@
       border-radius: 4px;
       padding: 4px 6px;
       font: inherit;
-      color-scheme: dark;
     }
 
     /* -- column show/hide + draggable column widths (issue #79-style) --
@@ -609,22 +610,22 @@
       z-index: 1;
       touch-action: none;
     }
-    .dtx-col-resizer:hover { background: rgba(255, 255, 255, 0.12); }
+    .dtx-col-resizer:hover { background: rgba(var(--ov), 0.12); }
     body.dtx-resizing { cursor: col-resize; user-select: none; }
-    body.dtx-resizing .dtx-col-resizer { background: rgba(255, 255, 255, 0.12); }
+    body.dtx-resizing .dtx-col-resizer { background: rgba(var(--ov), 0.12); }
 
     .dtx-col-picker { position: relative; }
     .dtx-columns-btn {
       background: transparent;
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 0.85rem;
       font-family: inherit;
       cursor: pointer;
     }
-    .dtx-columns-btn:hover { color: var(--text); border-color: #3a3f4b; }
+    .dtx-columns-btn:hover { color: var(--text); border-color: var(--border-hover); }
     .dtx-columns-panel {
       display: none;
       position: absolute;
@@ -632,7 +633,7 @@
       right: 0;
       z-index: 5;
       background: var(--card);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 10px;
       padding: 10px 12px;
       min-width: 160px;
@@ -655,7 +656,7 @@
       text-align: left;
       background: transparent;
       border: none;
-      border-top: 1px solid #2a2e37;
+      border-top: 1px solid var(--line);
       color: var(--muted);
       font-size: 0.8rem;
       font-family: inherit;
@@ -673,7 +674,7 @@
     .dtx-sortby-dir {
       background: var(--card);
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-left: none;
       border-top-right-radius: 8px;
       border-bottom-right-radius: 8px;
@@ -869,7 +870,7 @@
     <div id="rc-compare-box" class="rc-result-box" style="display:none;"></div>
     <div id="rc-actions" class="rc-actions" style="display:none;"></div>
 
-    <div id="rc-add-form" style="display:none; margin-top:12px; padding:12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid #2a2e37;">
+    <div id="rc-add-form" style="display:none; margin-top:12px; padding:12px; border-radius:10px; background:rgba(var(--ov),0.03); border:1px solid var(--line);">
       <label class="rc-field-label">Name</label>
       <input type="text" class="rc-field" id="rc-add-name" placeholder="e.g. Grab to office">
       <label class="rc-field-label">Type</label>
@@ -890,7 +891,7 @@
       </div>
     </div>
 
-    <div id="rc-clear-form" style="display:none; margin-top:12px; padding:12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid #2a2e37;">
+    <div id="rc-clear-form" style="display:none; margin-top:12px; padding:12px; border-radius:10px; background:rgba(var(--ov),0.03); border:1px solid var(--line);">
       <p class="rc-hint" style="margin-top:0;">Uncleared transactions already logged on this account, dated on or before the as-of date. Pick the ones your statement shows and mark them Cleared instead of adding something new.</p>
       <div class="rc-clear-list" id="rc-clear-list"></div>
       <div class="rc-row" style="margin-top:10px;"><span>Selected total</span><b id="rc-clear-selected-total">0</b></div>

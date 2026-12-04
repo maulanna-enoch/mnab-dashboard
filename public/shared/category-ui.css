@@ -19,7 +19,7 @@
   text-overflow: ellipsis;
   vertical-align: middle;
   color: var(--text, #e5e7eb);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ov), 0.04);
   border: 1px solid color-mix(in srgb, var(--ctg) 45%, transparent);
 }
 .ctg-dot {
@@ -41,7 +41,7 @@
 .ctg-filter {
   background: var(--card, #1a1d24);
   color: var(--text, #e5e7eb);
-  border: 1px solid #2a2e37;
+  border: 1px solid var(--line);
   border-radius: 999px;
   padding: 6px 12px;
   font-size: 0.75rem;
@@ -85,7 +85,7 @@
   box-sizing: border-box;
   background: var(--bg, #0f1115);
   color: var(--text, #e5e7eb);
-  border: 1px solid #2a2e37;
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 16px; /* no iOS zoom-on-focus */
@@ -117,7 +117,7 @@
   padding: 0 8px;
   cursor: pointer;
 }
-.ctg-option:hover, .ctg-option:focus-visible { background: rgba(255, 255, 255, 0.06); outline: none; }
+.ctg-option:hover, .ctg-option:focus-visible { background: rgba(var(--ov), 0.06); outline: none; }
 .ctg-option .ctg-dot { width: 10px; height: 10px; }
 .ctg-current { font-weight: 600; }
 .ctg-check { margin-left: auto; color: var(--accent, #22c55e); }

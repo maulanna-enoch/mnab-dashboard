@@ -53,12 +53,12 @@
 .swx-delete {
   right: 0;
   background: rgba(226, 75, 74, 0.22);
-  color: #f5a3a2;
+  color: var(--bad-text-2);
 }
 .swx-clear {
   left: 0;
   background: rgba(96, 165, 250, 0.2);
-  color: #93c5fd;
+  color: var(--blue-text);
 }
 .swx-action.swx-pressed { filter: brightness(1.35); }
 
