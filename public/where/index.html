@@ -8,6 +8,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="MNAB" />
@@ -27,8 +29,8 @@
     --muted: #9ca3af;
     --dim: #6b7280;
     --accent: #22c55e;
-    --up: #fb923c;
-    --down: #4ade80;
+    --up: var(--warn);
+    --down: var(--good-text);
     --negative: #e24b4a;
   }
   * { box-sizing: border-box; }
@@ -50,11 +52,11 @@
     width: 44px; height: 44px; flex: none; display: flex; align-items: center; justify-content: center;
     background: none; border: none; color: var(--muted); cursor: pointer; border-radius: 10px;
   }
-  .icon-btn:disabled { color: #374151; cursor: default; }
+  .icon-btn:disabled { color: var(--border); cursor: default; }
   .icon-btn svg { width: 22px; height: 22px; }
   .top .icon-btn { margin-left: -10px; }
   .top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; min-width: 0; }
-  .pill { font-size: 0.75rem; color: var(--muted); border: 1px solid #374151; border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .pill { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
 
   .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; }
   .seg button {
@@ -81,7 +83,7 @@
   .stack { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; margin-top: 16px; background: var(--line); }
   .stack span { display: block; min-width: 3px; }
   .legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; }
-  .legend span { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: #d1d5db; }
+  .legend span { display: flex; align-items: center; gap: 5px; font-size: 0.72rem; color: var(--text-3); }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .dot.none { background: transparent; border: 1px dashed var(--dim); }
 
@@ -94,7 +96,7 @@
   .row.static { cursor: default; }
   .tile {
     width: 36px; height: 36px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 0.9rem; color: #0f1115;
+    font-weight: 700; font-size: 0.9rem; color: var(--on-accent);
   }
   .tile.none { background: transparent; border: 1.5px dashed var(--dim); color: var(--muted); }
   .row-main { flex: 1; min-width: 0; }
@@ -111,7 +113,7 @@
   .more a { color: var(--accent); }
   .note { margin: 4px 4px 0; font-size: 0.75rem; color: var(--muted); line-height: 1.5; }
   .empty { padding: 28px 8px; text-align: center; color: var(--muted); font-size: 0.9rem; }
-  .error { color: #f87171; font-size: 0.9rem; padding: 12px 4px; }
+  .error { color: var(--bad-text); font-size: 0.9rem; padding: 12px 4px; }
   .loading { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 32px 0; }
   .h2 { margin: 8px 4px 0; font-size: 0.8rem; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 
@@ -124,7 +126,7 @@
   .detail-title div { font-size: 0.75rem; color: var(--muted); }
   .hist-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 18px; font-size: 0.75rem; color: var(--muted); }
   .hist { position: relative; display: flex; align-items: flex-end; gap: 5px; height: 84px; margin-top: 10px; }
-  .hist .avg { position: absolute; left: 0; right: 0; border-top: 1px dashed #4b5563; pointer-events: none; }
+  .hist .avg { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border-strong); pointer-events: none; }
   .hist span { flex: 1; border-radius: 3px 3px 0 0; min-height: 2px; opacity: 0.4; }
   .hist span.cur { opacity: 1; }
   .hist-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 0.7rem; color: var(--muted); }
@@ -135,7 +137,7 @@
   .tag-offset { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .tag-pending { border: 1px solid var(--up); color: var(--up); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .set-btn {
-    flex: none; background: none; border: 1px solid #374151; border-radius: 999px; color: var(--accent);
+    flex: none; background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent);
     font-size: 0.78rem; padding: 6px 12px; cursor: pointer; min-height: 32px;
   }
   .toast { font-size: 0.8rem; color: var(--muted); text-align: center; min-height: 1em; }
@@ -152,7 +154,7 @@
   .edit-btn:disabled { opacity: 0.4; cursor: default; }
   .edit-btn svg { width: 18px; height: 18px; }
 
-  .tag-env { border: 1px solid #60a5fa; color: #93c5fd; border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
+  .tag-env { border: 1px solid var(--blue); color: var(--blue-text); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
   .env-line { font-size: 0.85rem; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .two-col { display: flex; flex-direction: column; gap: 12px; }
   @media (min-width: 900px) {

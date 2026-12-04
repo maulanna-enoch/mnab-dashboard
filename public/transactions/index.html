@@ -8,6 +8,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="MNAB" />
@@ -30,8 +32,8 @@
     --muted: #9ca3af;
     --accent: #22c55e;
     --negative: #e24b4a;
-    --upcoming: #60a5fa;
-    --pending: #a78bfa;
+    --upcoming: var(--blue);
+    --pending: var(--purple);
   }
   * { box-sizing: border-box; }
   body {
@@ -76,7 +78,7 @@
      aligned under it -- see .txn-confirm-btn below. */
   .txn-amount-block { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
   .sub { font-size: 0.85rem; color: var(--muted); }
-  .error { color: #f87171; font-size: 0.9rem; }
+  .error { color: var(--bad-text); font-size: 0.9rem; }
 
   /* -- future-transactions toggle -- */
   .upcoming-toggle {
@@ -99,7 +101,7 @@
     width: 38px;
     height: 22px;
     border-radius: 999px;
-    background: #374151;
+    background: var(--border);
     flex-shrink: 0;
     transition: background 0.15s;
   }
@@ -133,7 +135,7 @@
   .txn-meta .pending-tag { color: var(--pending, #a78bfa); }
   /* Issue #51: proposed import<->manual match badge -- amber, matching the
      txf-match-banner's color language in shared/transaction-form.css. */
-  .txn-meta .matched-tag { color: #eab308; }
+  .txn-meta .matched-tag { color: var(--yellow-strong); }
 
   /* -- "Review Pending" mode button (issue #49 feedback follow-up) --
      Deliberately NOT the on/off .switch control used for Upcoming: this
@@ -235,7 +237,7 @@
     .txt-filters select {
       background: var(--card);
       color: var(--text);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 10px;
       font-size: 0.85rem;
@@ -246,14 +248,14 @@
     .txt-filter-clear {
       background: transparent;
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 0.85rem;
       font-family: inherit;
       cursor: pointer;
     }
-    .txt-filter-clear:hover { color: var(--text); border-color: #3a3f4b; }
+    .txt-filter-clear:hover { color: var(--text); border-color: var(--border-hover); }
 
     .txt-table-wrap { display: block; }
     /* table-layout: fixed + the <colgroup> widths below are what make the
@@ -284,7 +286,7 @@
     .txt-table th .txt-sort-arrow { margin-left: 3px; opacity: 0.6; }
     .txt-table th.txt-sorted .txt-sort-arrow { opacity: 1; }
     .txt-table-wrap { overflow-x: auto; }
-    .txt-table td { padding: 4px 5px; border-top: 1px solid #22262f; white-space: nowrap; }
+    .txt-table td { padding: 4px 5px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
     .txt-table td.txt-amount { text-align: right; }
     .txt-table td.txt-truncate,
     .txt-table th.txt-truncate { overflow: hidden; text-overflow: ellipsis; }
@@ -309,7 +311,7 @@
        Expense, or a coordinate edit). See the "wide-viewport data table"
        comment above renderTable() in the script for the full flow. */
     .txt-table td.txt-editable { cursor: text; }
-    .txt-table td.txt-editable:hover { background: rgba(255, 255, 255, 0.06); }
+    .txt-table td.txt-editable:hover { background: rgba(var(--ov), 0.06); }
     .txt-table td.txt-status-col { cursor: pointer; }
     .txt-table td.txt-editing { padding: 2px 3px; }
     .txt-table td.txt-cell-saving { opacity: 0.5; pointer-events: none; }
@@ -335,7 +337,6 @@
       border-radius: 4px;
       padding: 4px 6px;
       font: inherit;
-      color-scheme: dark;
     }
 
     /* -- keyboard-driven row editing --
@@ -384,22 +385,22 @@
       z-index: 1;
       touch-action: none;
     }
-    .txt-col-resizer:hover { background: rgba(255, 255, 255, 0.12); }
+    .txt-col-resizer:hover { background: rgba(var(--ov), 0.12); }
     body.txt-resizing { cursor: col-resize; user-select: none; }
-    body.txt-resizing .txt-col-resizer { background: rgba(255, 255, 255, 0.12); }
+    body.txt-resizing .txt-col-resizer { background: rgba(var(--ov), 0.12); }
 
     .txt-col-picker { position: relative; }
     .txt-columns-btn {
       background: transparent;
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 8px;
       padding: 8px 12px;
       font-size: 0.85rem;
       font-family: inherit;
       cursor: pointer;
     }
-    .txt-columns-btn:hover { color: var(--text); border-color: #3a3f4b; }
+    .txt-columns-btn:hover { color: var(--text); border-color: var(--border-hover); }
     .txt-columns-panel {
       display: none;
       position: absolute;
@@ -407,7 +408,7 @@
       right: 0;
       z-index: 5;
       background: var(--card);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-radius: 10px;
       padding: 10px 12px;
       min-width: 160px;
@@ -430,7 +431,7 @@
       text-align: left;
       background: transparent;
       border: none;
-      border-top: 1px solid #2a2e37;
+      border-top: 1px solid var(--line);
       color: var(--muted);
       font-size: 0.8rem;
       font-family: inherit;
@@ -448,7 +449,7 @@
     .txt-sortby-dir {
       background: var(--card);
       color: var(--muted);
-      border: 1px solid #2a2e37;
+      border: 1px solid var(--line);
       border-left: none;
       border-top-right-radius: 8px;
       border-bottom-right-radius: 8px;
@@ -508,11 +509,11 @@
   .txt-kbd-confirm-no {
     background: transparent;
     color: var(--muted);
-    border: 1px solid #2a2e37;
+    border: 1px solid var(--line);
   }
   .txt-kbd-confirm-no:hover { color: var(--text); }
   .txt-kbd-confirm-yes {
-    background: #e24b4a;
+    background: var(--negative);
     color: #fff;
   }
 
@@ -540,7 +541,7 @@
     margin: 0 0 12px;
     background: var(--card);
     color: var(--text);
-    border: 1px solid #2a2e37;
+    border: 1px solid var(--line);
     border-radius: 999px;
     padding: 8px 14px;
     font-size: 16px;

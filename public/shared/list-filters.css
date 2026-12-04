@@ -12,7 +12,7 @@
 .lfl-month {
   background: var(--card, #1a1d24);
   color: var(--muted, #9ca3af);
-  border: 1px solid #2a2e37;
+  border: 1px solid var(--line);
   border-radius: 999px;
   padding: 6px 11px;
   font-size: 0.75rem;
@@ -25,7 +25,7 @@
   color: var(--text, #e5e7eb);
   border-color: var(--text, #e5e7eb);
   border-style: dashed;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(var(--ov), 0.07);
 }
 .lfl-count { opacity: 0.6; margin-left: 2px; font-variant-numeric: tabular-nums; }
 .lfl-month { max-width: 100%; }
