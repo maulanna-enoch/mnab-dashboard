@@ -4,7 +4,11 @@
  * Tracks money borrowed from your future self: cash advances on a credit
  * card (penarikan dana CC), selling mutual funds (penarikan reksadana),
  * paylater, loans, dipping into savings, and so on. The rule it measures:
- * the total stolen each month should be lower than the month before.
+ * the total stolen each pay cycle should be lower than the cycle before.
+ *
+ * A pay cycle runs from payday (the 25th) to the 24th and is named after the
+ * month it starts in: 25 Nov – 24 Dec 2026 is "Nov 2026". That matches the
+ * cash/bank billing month and the envelope pay cycles elsewhere in MNAB.
  *
  * The menu item creates (or repairs) two tabs. It never touches rows you've
  * typed into the log.
@@ -22,18 +26,18 @@
  *              redemption fee). Optional
  *   Reason     why it was needed
  *   Notes
- *   Month      formula, don't type here: the calendar month of Date
+ *   Month      formula, don't type here: the pay cycle of Date (see above)
  *
  * `Steals Summary` (formulas only, rebuilt by this menu item)
- *   Top: this month vs last month, status, streak of months that came in
+ *   Top: this cycle vs last cycle, status, streak of cycles that came in
  *   lower, reserves still owed to the future, and a sparkline.
- *   Table, one row per month from the first logged month to now (months
+ *   Table, one row per cycle from the first logged cycle to now (cycles
  *   with no steals show 0 — those count as wins):
- *     Month, Steals, vs Last Month, Trend, Paybacks, Net, Owed to Future,
+ *     Pay cycle, Steals, vs Last Cycle, Trend, Paybacks, Net, Owed to Future,
  *     Fees, then Steals split by Type.
- *   Trend: "✓ Zero", "✓ Lower", "✗ Not lower", "— First month"; the current
- *   (unfinished) month says "✓ On track" or "✗ Already ≥ last month".
- *   The streak counts finished months only.
+ *   Trend: "✓ Zero", "✓ Lower", "✗ Not lower", "— First cycle"; the current
+ *   (unfinished) cycle says "✓ On track" or "✗ Already ≥ last cycle".
+ *   The streak counts finished cycles only.
  *   Owed to Future counts reserve types only (STEALS_CONFIG.reserveTypes:
  *   reksadana, savings, loans): what was taken out of a reserve and not put
  *   back yet. A credit card cash advance or paylater is left out. Paying
@@ -70,8 +74,21 @@ const STEALS_CONFIG = {
   moneyFormat: '#,##0',
   dateFormat: 'dd/mm/yyyy',
   monthFormat: 'mmm yyyy',
-  firstDataRow: 6, // summary table: header on row 5, months from row 6
+  firstDataRow: 6, // summary table: header on row 5, cycles from row 6
+  // Payday. A pay cycle runs from this day to the day before it next month,
+  // and is keyed by the 1st of the month it starts in.
+  cycleStartDay: 25,
 };
+
+/**
+ * Formula text for the pay cycle a date falls in, as the 1st of the month the
+ * cycle starts in. Works on a single date or a range inside ARRAYFORMULA.
+ * DATE() rolls month 0 back to December of the year before.
+ */
+function steals_cycleOf_(d) {
+  return 'DATE(YEAR(' + d + '), MONTH(' + d + ') - IF(DAY(' + d + ') < ' +
+    STEALS_CONFIG.cycleStartDay + ', 1, 0), 1)';
+}
 
 /** Menu entry point. */
 function setupSteals() {
@@ -113,11 +130,12 @@ function steals_setupLog_(ss) {
   let col = headerIndexMap(sheet);
   const L = steals_letters_(col);
 
-  // Month: one array formula in the header cell, so new rows fill themselves.
+  // Month (the pay cycle): one array formula in the header cell, so new rows
+  // fill themselves. The header stays "Month" so existing tabs keep matching.
   const monthCol = 'Month' in col ? col['Month'] + 1 : sheet.getLastColumn() + 1;
+  const dates = L.Date + '2:' + L.Date;
   sheet.getRange(1, monthCol).setFormula(
-    '={"Month"; ARRAYFORMULA(IF(ISNUMBER(' + L.Date + '2:' + L.Date + '), ' +
-    'DATE(YEAR(' + L.Date + '2:' + L.Date + '), MONTH(' + L.Date + '2:' + L.Date + '), 1), ""))}');
+    '={"Month"; ARRAYFORMULA(IF(ISNUMBER(' + dates + '), ' + steals_cycleOf_(dates) + ', ""))}');
   SpreadsheetApp.flush();
   col = headerIndexMap(sheet);
 
@@ -142,7 +160,9 @@ function steals_setupLog_(ss) {
     SpreadsheetApp.newDataValidation().requireNumberGreaterThanOrEqualTo(0).setAllowInvalid(false)
       .setHelpText('Optional: cash advance fee, interest, redemption fee.').build());
   body('Month').setNumberFormat(C.monthFormat).setFontColor('#888888');
-  sheet.getRange(1, col['Month'] + 1).setNote('Filled in from Date. Don\'t type in this column.');
+  sheet.getRange(1, col['Month'] + 1).setNote('Pay cycle of Date (' + C.cycleStartDay + 'th to ' +
+    (C.cycleStartDay - 1) + 'th), named after the month it starts in. Filled in from Date. ' +
+    'Don\'t type in this column.');
 
   return sheet;
 }
@@ -169,10 +189,10 @@ function steals_setupSummary_(ss, log) {
   // ---- title + scoreboard ----
   sheet.getRange('A1').setValue('Steals from the Future')
     .setFontSize(14).setFontWeight('bold');
-  sheet.getRange('C1').setValue('Goal: every month lower than the one before.')
+  sheet.getRange('C1').setValue('Goal: every pay cycle lower than the one before.')
     .setFontColor('#666666').setFontStyle('italic');
   sheet.getRange('A2:F2').setValues([[
-    'This month', 'Last month', 'Status', 'Streak (months lower)', 'Owed to future (reserves)', 'Steals by month',
+    'This cycle', 'Last cycle', 'Status', 'Streak (cycles lower)', 'Owed to future (reserves)', 'Steals by cycle',
   ]]).setFontColor('#666666').setFontSize(9);
   sheet.getRange('A3:F3').setFormulas([[f.kpiThis, f.kpiLast, f.kpiStatus, f.kpiStreak, f.kpiOwed, f.kpiSpark]])
     .setFontSize(13).setFontWeight('bold');
@@ -180,14 +200,14 @@ function steals_setupSummary_(ss, log) {
   sheet.getRange('D3').setNumberFormat('0');
   sheet.getRange('E3').setNumberFormat(C.moneyFormat);
 
-  // ---- monthly table ----
-  const headers = ['Month', 'Steals', 'vs Last Month', 'Trend', 'Paybacks', 'Net', 'Owed to Future', 'Fees']
+  // ---- table, one row per pay cycle ----
+  const headers = ['Pay cycle', 'Steals', 'vs Last Cycle', 'Trend', 'Paybacks', 'Net', 'Owed to Future', 'Fees']
     .concat(C.types);
   sheet.getRange(R - 1, 1, 1, headers.length).setValues([headers])
     .setFontWeight('bold').setBackground('#f1f3f4').setWrap(true);
 
   sheet.getRange(R - 1, 7).setNote(
-    'Reserves taken and not put back yet, up to this month. Counts only: ' +
+    'Reserves taken and not put back yet, up to this cycle. Counts only: ' +
       C.reserveTypes.join(', ') + '. Credit card cash advances and paylater are left out.');
 
   const row = [f.month, f.steals, f.delta, f.trend, f.paybacks, f.net, f.owed, f.fees];
@@ -228,7 +248,7 @@ function steals_setupSummary_(ss, log) {
 
 /**
  * Builds every summary formula. `L` maps log header -> column letter; `R` is
- * the first data row of the monthly table. Pure (no Sheet calls), so it can
+ * the first data row of the cycle table. Pure (no Sheet calls), so it can
  * be tested outside Apps Script.
  */
 function steals_summaryFormulas_(L, R) {
@@ -236,13 +256,13 @@ function steals_summaryFormulas_(L, R) {
   const rng = function (h) { return log + '$' + L[h] + '$2:$' + L[h]; };
   const amt = rng('Amount'), dir = rng('Direction'), mon = rng('Month'),
     typ = rng('Type'), fee = rng('Fee');
-  const thisMonth = 'DATE(YEAR(TODAY()), MONTH(TODAY()), 1)';
+  const thisCycle = steals_cycleOf_('TODAY()');
   const col = function (c) { return c + R + ':' + c; };
   const A = col('A'), B = col('B'), C = col('C'), D = col('D'), E = col('E');
   const reserves = '{' + STEALS_CONFIG.reserveTypes.map(function (t) {
     return '"' + t.replace(/"/g, '""') + '"';
   }).join(', ') + '}';
-  // Reserve-type total for a direction, optionally only up to month m.
+  // Reserve-type total for a direction, optionally only up to cycle m.
   const reserveSum = function (direction, m) {
     return 'SUM(SUMIFS(' + amt + (m ? ', ' + mon + ', "<=" & ' + m : '') + ', ' +
       dir + ', "' + direction + '", ' + typ + ', ' + reserves + '))';
@@ -250,10 +270,10 @@ function steals_summaryFormulas_(L, R) {
   const stealsIn = function (m) { return 'SUMIFS(' + amt + ', ' + mon + ', ' + m + ', ' + dir + ', "Steal")'; };
 
   return {
-    // Every month from the first logged one to the later of now and the last logged one.
+    // Every cycle from the first logged one to the later of now and the last logged one.
     month:
       '=IFERROR(LET(m, FILTER(' + mon + ', ISNUMBER(' + mon + ')), s, MIN(m), ' +
-      'e, MAX(MAX(m), ' + thisMonth + '), ' +
+      'e, MAX(MAX(m), ' + thisCycle + '), ' +
       'n, (YEAR(e) - YEAR(s)) * 12 + MONTH(e) - MONTH(s) + 1, ' +
       'DATE(YEAR(s), MONTH(s) + SEQUENCE(n) - 1, 1)), "")',
     steals: '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", ' + stealsIn('m') + ')))',
@@ -262,8 +282,8 @@ function steals_summaryFormulas_(L, R) {
       'b - ' + stealsIn('EDATE(m, -1)') + ')))',
     trend:
       '=MAP(' + A + ', ' + B + ', ' + C + ', LAMBDA(m, b, d, IF(m = "", "", ' +
-      'IF(b = 0, "✓ Zero", IF(d = "", "— First month", ' +
-      'IF(m = ' + thisMonth + ', IF(d < 0, "✓ On track", "✗ Already ≥ last month"), ' +
+      'IF(b = 0, "✓ Zero", IF(d = "", "— First cycle", ' +
+      'IF(m = ' + thisCycle + ', IF(d < 0, "✓ On track", "✗ Already ≥ last cycle"), ' +
       'IF(d < 0, "✓ Lower", "✗ Not lower")))))))',
     paybacks:
       '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + amt + ', ' + mon + ', m, ' + dir + ', "Payback"))))',
@@ -277,12 +297,12 @@ function steals_summaryFormulas_(L, R) {
         dir + ', "Steal", ' + typ + ', ' + c + '$' + (R - 1) + '))))';
     },
 
-    kpiThis: '=' + stealsIn(thisMonth),
-    kpiLast: '=' + stealsIn('EDATE(' + thisMonth + ', -1)'),
-    kpiStatus: '=IFERROR(XLOOKUP(' + thisMonth + ', ' + A + ', ' + D + '), "—")',
-    // Trailing run of finished months whose Trend starts with ✓.
+    kpiThis: '=' + stealsIn(thisCycle),
+    kpiLast: '=' + stealsIn('EDATE(' + thisCycle + ', -1)'),
+    kpiStatus: '=IFERROR(XLOOKUP(' + thisCycle + ', ' + A + ', ' + D + '), "—")',
+    // Trailing run of finished cycles whose Trend starts with ✓.
     kpiStreak:
-      '=IFERROR(LET(t, FILTER(' + D + ', ISNUMBER(' + A + '), ' + A + ' < ' + thisMonth + '), ' +
+      '=IFERROR(LET(t, FILTER(' + D + ', ISNUMBER(' + A + '), ' + A + ' < ' + thisCycle + '), ' +
       'n, ROWS(t), IFERROR(n - MAX(FILTER(SEQUENCE(n), LEFT(t, 1) <> "✓")), n)), 0)',
     kpiOwed: '=' + reserveSum('Steal') + ' - ' + reserveSum('Payback'),
     kpiSpark:
