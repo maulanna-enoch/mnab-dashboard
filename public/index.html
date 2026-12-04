@@ -268,11 +268,6 @@
   .he-meta { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
   .he-off { font-size: 0.85rem; color: var(--muted); }
   .he-warn { font-size: 0.78rem; color: var(--warn); margin-top: 10px; }
-  .he-setup p { font-size: 0.9rem; color: var(--muted); margin: 8px 0 14px; }
-  .he-btn { background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; padding: 10px 18px; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
-  .he-btn[disabled] { opacity: 0.6; cursor: default; }
-  .he-done { list-style: none; padding: 0; margin: 10px 0 0; font-size: 0.85rem; }
-  .he-done li { padding: 3px 0; }
   .hm-split-detail { display: block; font-size: 0.75rem; color: var(--muted); font-weight: 400; margin-top: 2px; }
 
 </style>
@@ -311,8 +306,8 @@
     </details>
   </div>
 
-  <!-- Envelopes: from the week response's `envelopes`. Shows a one-tap
-       setup (POST ?action=envelopes-setup) until the tabs exist. -->
+  <!-- Envelopes: from the week response's `envelopes`. Hidden while the
+       sheet has no Envelopes tab. -->
   <div class="card he-card" id="he-card" hidden>
     <div class="he-head">
       <div class="label">Envelopes</div>
@@ -581,17 +576,8 @@
       const card = document.getElementById('he-card');
       const body = document.getElementById('he-body');
       const cycleEl = document.getElementById('he-cycle');
-      if (!env) { card.hidden = true; return; }
+      if (!env || env.setupNeeded) { card.hidden = true; return; }
       card.hidden = false;
-      if (env.setupNeeded) {
-        cycleEl.textContent = '';
-        body.innerHTML = `<div class="he-setup">
-          <p>Set money aside each payday for big, irregular spending like groceries, so one stock-up doesn't wipe out a week. This adds an Envelopes tab, an Envelope column on Categories and a <code>daytoday_monthly_rp</code> setting to your sheet; nothing changes until you fill them in.</p>
-          <button type="button" class="he-btn" id="he-setup-btn">Set up envelopes</button>
-          <ul class="he-done" id="he-setup-result"></ul></div>`;
-        document.getElementById('he-setup-btn').addEventListener('click', setupEnvelopes);
-        return;
-      }
       cycleEl.innerHTML = env.cycle ? cycleLabel(env.cycle) : '';
       const list = env.envelopes || [];
       const parts = list.map((e) => {
@@ -616,25 +602,6 @@
       if (!list.length) parts.push('<div class="he-off" style="margin-top:10px">No envelopes yet. Add one on the Envelopes tab.</div>');
       const warn = (env.warnings || []).slice(0, 3).map((w) => `<div class="he-warn">${escapeHtml(w)}</div>`).join('');
       body.innerHTML = parts.join('') + warn;
-    }
-
-    async function setupEnvelopes() {
-      const btn = document.getElementById('he-setup-btn');
-      const out = document.getElementById('he-setup-result');
-      btn.disabled = true;
-      btn.textContent = 'Setting up…';
-      try {
-        const res = await fetch('/api/cashflow-summary?action=envelopes-setup', { method: 'POST' });
-        const data = await res.json();
-        if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
-        out.innerHTML = (data.done || []).concat(data.skipped || []).map((t) => `<li>✓ ${escapeHtml(t)}</li>`).join('');
-        btn.textContent = 'Done';
-        setTimeout(loadWeek, 1500);
-      } catch (err) {
-        out.innerHTML = `<li class="error">${escapeHtml(err.message)}</li>`;
-        btn.disabled = false;
-        btn.textContent = 'Try again';
-      }
     }
 
     // ---- WS8: Where it went card ----

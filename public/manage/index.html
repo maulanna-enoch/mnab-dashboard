@@ -200,8 +200,7 @@
   // ---- Envelopes tab -----------------------------------------------------
   function envelopesHtml() {
     if (env.setupNeeded) {
-      return `<div class="mg-panel"><p class="mg-note" style="margin:0 0 12px">Envelopes aren't set up in your sheet yet. This adds the Envelopes and Envelope overrides tabs, an Envelope column on Categories and a <code>daytoday_monthly_rp</code> setting.</p>
-        <button class="mg-btn primary" data-act="setup">Set up envelopes</button></div>`;
+      return `<div class="mg-panel"><p class="mg-note" style="margin:0">This sheet has no Envelopes tab.</p></div>`;
     }
     const list = env.envelopes || [];
     const rows = list.map((e) => {
@@ -506,13 +505,6 @@
   }
 
   const ACTIONS = {
-    setup: async () => {
-      try {
-        await postJson('/api/cashflow-summary?action=envelopes-setup');
-        toast('Envelopes set up');
-        await load();
-      } catch (err) { toast(`Couldn't set up: ${err.message}`); }
-    },
     newEnvelope: () => envelopeForm(null),
     editEnvelope: (d) => envelopeForm((env.envelopes || []).find((e) => e.name === d.name)),
     newOverride: () => overrideForm(null),

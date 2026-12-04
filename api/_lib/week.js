@@ -142,6 +142,8 @@ function variableLines(rows) {
       categoryGroup: r.categoryGroup || null,
       // Spread expense (see spreadExpenseLines): Expense rows only.
       spreadWeeks: r.type === 'Income' ? null : parseSpreadWeeks(r.spreadWeeks),
+      // One line of a split transaction (api/_lib/splits.js): which one.
+      ...(r.splitLine ? { splitLine: r.splitLine, splitCount: r.splitCount, splitMemo: r.splitMemo || '' } : {}),
     };
     if (isProposedImportDuplicate(r)) {
       excluded.push({ ...line, reason: 'proposed-duplicate', matchId: r.matchId });
@@ -181,6 +183,7 @@ function spreadBoosts(rows, weekStartIndex) {
     for (let i = 0; i < weeks; i += 1) parts.push(i === weeks - 1 ? amount - per * (weeks - 1) : per);
     out.push({
       rowNumber: r.rowNumber,
+      ...(r.splitLine ? { splitLine: r.splitLine, category: r.category || null } : {}),
       payee: r.payee,
       sof: r.sof,
       date: isoFromDay(day),
@@ -203,6 +206,7 @@ function boostForWeek(boosts, ws) {
     total += b.parts[i];
     from.push({
       rowNumber: b.rowNumber,
+      ...(b.splitLine ? { splitLine: b.splitLine, category: b.category } : {}),
       payee: b.payee,
       sof: b.sof,
       date: b.date,

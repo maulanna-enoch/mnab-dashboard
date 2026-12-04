@@ -129,6 +129,8 @@ function incomeLines(rows, cardNames) {
     out.push({
       day,
       rowNumber: r.rowNumber,
+      // One transactions row can give several Income lines when split.
+      lineKey: r.splitLine ? `${r.rowNumber}:${r.splitLine}` : String(r.rowNumber),
       date: isoFromDay(day),
       payee: r.payee,
       sof: r.sof,
@@ -228,7 +230,9 @@ function allowanceWeeks(start, next, today, weekStartIndex) {
 
 // inputs: {
 //   settings    parseSettings().values
-//   txRows      fetchClassifiedTransactionRows()
+//   txRows      fetchBudgetContext().rows (split rows as one row per line)
+//   ledgerRows  fetchBudgetContext().ledgerRows (one per transactions row,
+//               for the Bills page's statements); defaults to txRows
 //   registry    fetchInstallmentRows()
 //   accounts    fetchAccountsForReconcile().accounts
 //   stealsRows  fetchStealsRows(), or null when there's no tab
@@ -255,7 +259,7 @@ function computePayday(inputs) {
   let salary;
   const salaryRows = new Set();
   if (p.salary) {
-    p.salary.lines.forEach((l) => salaryRows.add(l.rowNumber));
+    p.salary.lines.forEach((l) => salaryRows.add(l.lineKey));
     salaryAmount = p.salary.lines.reduce((a, l) => a + l.amount, 0);
     salary = {
       amount: salaryAmount,
@@ -264,7 +268,7 @@ function computePayday(inputs) {
       date: isoFromDay(Math.min(...p.salary.lines.map((l) => l.day))),
       payee: p.salary.lines[0].payee,
       sof: p.salary.lines[0].sof,
-      rows: p.salary.lines.map((l) => l.rowNumber),
+      rows: [...new Set(p.salary.lines.map((l) => l.rowNumber))],
       expected: expectedSalary,
     };
     if (p.salary.how === 'largest-unchecked') warnings.push('Salary is a guess: the largest Income near payday (set monthly_salary_rp, or tag the row with Category Salary).');
@@ -282,9 +286,9 @@ function computePayday(inputs) {
 
   // ---- extra income: Income in the period that isn't the salary ----
   const extraItems = lines
-    .filter((l) => l.day >= p.start && l.day < p.next && !salaryRows.has(l.rowNumber))
+    .filter((l) => l.day >= p.start && l.day < p.next && !salaryRows.has(l.lineKey))
     .sort((a, b) => a.day - b.day)
-    .map(({ day, ...rest }) => rest);
+    .map(({ day, lineKey, ...rest }) => rest);
   const extraTotal = extraItems.reduce((a, l) => a + l.amount, 0);
 
   // ---- bills + statements: the Bills page's cycle ----
@@ -293,7 +297,7 @@ function computePayday(inputs) {
   const billsRef = Math.max(today, p.anchor);
   const page = buildBillsPage({
     registry: inputs.registry || [],
-    txns: inputs.txRows || [],
+    txns: inputs.ledgerRows || inputs.txRows || [],
     accounts,
     salary: salaryAmount,
     today: new Date(billsRef * DAY_MS),
@@ -458,6 +462,7 @@ async function handlePayday(req, res) {
     result = computePayday({
       settings: ctx.settings,
       txRows: ctx.rows,
+      ledgerRows: ctx.ledgerRows,
       registry: ctx.billRows,
       accounts,
       stealsRows,
