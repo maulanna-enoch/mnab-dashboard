@@ -53,13 +53,6 @@
 //                                it. Also in ?action=week as `envelopes`.
 //     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
 //
-// POST ?action=envelopes-setup -> one-tap setup: creates the Envelopes and
-//                                Envelope overrides tabs, the Envelope
-//                                column on Categories and the
-//                                daytoday_monthly_rp Settings row. Only
-//                                adds what's missing (setupEnvelopes() in
-//                                api/_lib/sheets.js).
-//
 // Envelope management (the /manage page; logic in api/_lib/manage.js),
 // POST with a JSON body:
 //   ?action=envelope-save    { original, envelope: { name, kind,
@@ -88,7 +81,6 @@ const {
   fetchStealsLog,
   fetchBudgetContext,
   saveSetting,
-  setupEnvelopes,
   getWriteSheetsClient,
 } = require('./_lib/sheets');
 const { SETTINGS_SCHEMA } = require('./_lib/settings');
@@ -199,6 +191,7 @@ async function actionWeek(req, res) {
     where,
     envelopes: ctx.envelopes,
     settingsWarnings,
+    splitWarnings: ctx.splitWarnings,
     updatedAt: new Date().toISOString(),
   });
 }
@@ -231,7 +224,7 @@ async function actionWhere(req, res) {
     return;
   }
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ ...result, settingsWarnings, updatedAt: new Date().toISOString() });
+  res.status(200).json({ ...result, settingsWarnings, splitWarnings: ctx.splitWarnings, updatedAt: new Date().toISOString() });
 }
 
 async function actionDebt(req, res) {
@@ -306,17 +299,6 @@ async function actionManage(req, res, action) {
   }
 }
 
-async function actionEnvelopesSetup(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', 'POST');
-    res.status(405).json({ error: 'Use POST for ?action=envelopes-setup' });
-    return;
-  }
-  const result = await setupEnvelopes(getWriteSheetsClient());
-  res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ ok: true, ...result });
-}
-
 module.exports = async (req, res) => {
   try {
     if (req.query && req.query.action === 'settings') return await actionSettings(req, res);
@@ -326,7 +308,6 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'debt') return await actionDebt(req, res);
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
     if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
-    if (req.query && req.query.action === 'envelopes-setup') return await actionEnvelopesSetup(req, res);
     if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
     // WS8 payday screen: rules and fetch live in api/_lib/payday.js.
     if (req.query && req.query.action === 'payday') return await require('./_lib/payday').handlePayday(req, res);

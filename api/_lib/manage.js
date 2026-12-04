@@ -34,8 +34,8 @@
 //   override-save    creates or edits one override, keyed by envelope +
 //                    payday month (one per pair, as envelopes.js reads).
 //   override-delete  deletes one.
-//   These need the tabs from the one-tap setup (setupEnvelopes() in
-//   sheets.js); without them they refuse with a message saying so.
+//   These need the Envelopes and Envelope overrides tabs; without them
+//   they refuse with a message saying so.
 //
 // Everything is read by header name (Payees column F by position, as
 // sheets.js reads it). Each call reads what it needs fresh, then writes in
@@ -428,7 +428,7 @@ async function categoryDetails(sheets) {
 async function loadEnvelopeTabs(sheets) {
   const tabs = await getTabs(sheets);
   if (!tabs.has(ENVELOPES_TAB) || !tabs.has(OVERRIDES_TAB)) {
-    throw new ManageError('Envelopes aren\'t set up yet: tap "Set up envelopes" first.', 409, { setupNeeded: true });
+    throw new ManageError('This sheet has no Envelopes and Envelope overrides tabs.', 409, { setupNeeded: true });
   }
   const [env, ov, cats] = await Promise.all([
     readTab(sheets, tabs, ENVELOPES_TAB, 'Z'),
