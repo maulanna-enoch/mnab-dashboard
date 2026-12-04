@@ -122,13 +122,25 @@
         </div>
 
         <div class="txf-cat-group" id="txf-cat-group" style="display:none;">
-          <label class="txf-field-label" for="txf-cat-btn">Category</label>
-          <button type="button" class="txf-cat-btn" id="txf-cat-btn" aria-haspopup="dialog"></button>
-          <div class="txf-kind-hint" id="txf-cat-hint"></div>
-          <label class="txf-cat-remember" id="txf-cat-remember" style="display:none;">
-            <input type="checkbox" id="txf-cat-remember-cb" />
-            <span id="txf-cat-remember-text"></span>
-          </label>
+          <div class="txf-cat-head">
+            <label class="txf-field-label" for="txf-cat-btn" id="txf-cat-label">Category</label>
+            <button type="button" class="txf-link-btn" id="txf-split-toggle" style="display:none;">Split</button>
+          </div>
+          <div id="txf-cat-single">
+            <button type="button" class="txf-cat-btn" id="txf-cat-btn" aria-haspopup="dialog"></button>
+            <div class="txf-kind-hint" id="txf-cat-hint"></div>
+            <label class="txf-cat-remember" id="txf-cat-remember" style="display:none;">
+              <input type="checkbox" id="txf-cat-remember-cb" />
+              <span id="txf-cat-remember-text"></span>
+            </label>
+          </div>
+          <div class="txf-split" id="txf-split" style="display:none;">
+            <div id="txf-split-lines"></div>
+            <div class="txf-split-foot">
+              <button type="button" class="txf-link-btn" id="txf-split-add">+ Add line</button>
+              <span class="txf-split-left" id="txf-split-left" aria-live="polite"></span>
+            </div>
+          </div>
         </div>
 
         <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
@@ -808,7 +820,7 @@
   function renderSpread() {
     if (!state || !state.spreadGroup) return;
     const income = isPlainIncome();
-    const show = income || isSpreadableExpense();
+    const show = (income || isSpreadableExpense()) && !splitActive();
     state.spreadGroup.style.display = show ? '' : 'none';
     if (!show) return;
     loadSpreadWeekStart();
@@ -854,7 +866,8 @@
   // a Variable Expense). Edit: only when it changed -- a number, or null to
   // clear (also when the row stopped being either).
   function addSpreadToPayload(payload, isEdit) {
-    const want = (payload.type === 'Income' || payload.type === 'Expense') && canSpread() && state.spreadOn ? state.spreadN : null;
+    // While split, each line has its own spread; the row's own is cleared.
+    const want = (payload.type === 'Income' || payload.type === 'Expense') && canSpread() && state.spreadOn && !splitActive() ? state.spreadN : null;
     if (!isEdit) {
       if (want) payload.spreadWeeks = want;
       return;
@@ -866,6 +879,9 @@
     if (!state || !state.kindGroup) return;
     renderCategory();
     renderSpread();
+    // A split row's lines decide what counts (Variable spending, refunds,
+    // income), so Kind isn't asked while Split is on.
+    if (splitActive()) { state.kindGroup.style.display = 'none'; return; }
     state.kindGroup.style.display = '';
     const fixedKind = staticKind();
     state.kindToggle.style.display = fixedKind ? 'none' : '';
@@ -1026,6 +1042,8 @@
       return;
     }
     state.catGroup.style.display = '';
+    renderSplit();
+    if (splitActive()) return;
     const eff = effectiveCategory();
     const label = eff.category ? CUI.nameChip(eff.category, { manual: eff.rule === 'manual' }) : '<span class="txf-cat-none">None</span>';
     setHtml(state.catBtn, `${label}<span class="txf-cat-change">Change</span>`);
@@ -1096,10 +1114,217 @@
   // Adds category / categoryManual to a save payload -- only when the
   // person picked or reset it. Transfers never carry one.
   function addCategoryToPayload(payload) {
-    if (!state.catTouched || payload.type === 'Transfer') return;
+    if (!state.catTouched || payload.type === 'Transfer' || splitActive()) return;
     const manual = !!(state.catManual && state.catChoice && fitsManual(state.catChoice));
     payload.categoryManual = manual;
     if (manual) payload.category = state.catChoice;
+  }
+
+  // ── Split (api/_lib/splits.js) ───────────────────────────────────────
+  // One row, several category lines that add up to its amount. Offered on
+  // Variable expenses and on income; transfers and Fixed rows stay whole.
+  // Each line can spread over weeks like a whole row, except a spending
+  // category on income (a refund), which never spreads. The lines are saved
+  // with a second call after the row itself (transactions-update
+  // { action: 'split' }), or with the row on Add (`split` in the payload).
+  const SPLIT_MIN_LINES = 2;
+  const SPLIT_MAX_LINES = 20;
+
+  function canSplit() {
+    const mode = getToggle('txf-type-toggle', 'type');
+    if (mode !== 'Expense' && mode !== 'Income') return false;
+    const txn = state.editingRow !== null ? state.editingTxn : null;
+    if (txn && txn.transfer) return false;
+    if (mode === 'Income') return true;
+    return effectiveKind().kind === 'Variable';
+  }
+  function splitActive() {
+    return !!(state && state.splitOn && canSplit());
+  }
+  function splitAmount(l) {
+    return Number(digitsOnly(String(l.amount || ''))) || 0;
+  }
+  function splitTotal() {
+    return state.splitLines.reduce((a, l) => a + splitAmount(l), 0);
+  }
+  function rowAmount() {
+    return Number(digitsOnly(state.amountInput.value)) || 0;
+  }
+  // A spending category on income: a refund line, which never spreads.
+  function splitLineIsRefund(l) {
+    return categoryType() === 'Income' && !!l.category && !!global.CategoryUI && global.CategoryUI.isOffset(l.category, 'Income');
+  }
+  function splitLinesFromTxn(txn) {
+    const lines = txn && txn.split && Array.isArray(txn.split.lines) ? txn.split.lines : [];
+    return lines.map((l) => ({
+      category: l.category || '',
+      amount: formatAmountDisplay(digitsOnly(String(Math.abs(Math.round(Number(l.amount) || 0))))),
+      spreadWeeks: Number.isInteger(l.spreadWeeks) && l.spreadWeeks >= 1 ? l.spreadWeeks : null,
+      memo: l.memo || '',
+    }));
+  }
+  // The lines as the server takes them.
+  function splitPayload() {
+    return state.splitLines.map((l) => ({
+      category: l.category,
+      amount: splitAmount(l),
+      spreadWeeks: splitLineIsRefund(l) ? null : (l.spreadWeeks || null),
+      memo: l.memo || '',
+    }));
+  }
+  function splitKey(lines) {
+    return JSON.stringify((lines || []).map((l) => [String(l.category).toLowerCase(), l.amount, l.spreadWeeks || null, l.memo || '']));
+  }
+  // Why the lines can't be saved yet, or ''.
+  function splitProblem() {
+    const lines = state.splitLines;
+    if (lines.length < SPLIT_MIN_LINES) return 'A split needs at least two lines.';
+    if (lines.some((l) => !l.category)) return 'Pick a category for every line.';
+    if (lines.some((l) => !splitAmount(l))) return 'Every line needs an amount.';
+    const left = rowAmount() - splitTotal();
+    if (left > 0) return `${formatRp(left)} still to split.`;
+    if (left < 0) return `The lines are ${formatRp(-left)} more than the amount.`;
+    return '';
+  }
+
+  const SPREAD_OPTIONS = [2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 26, 52];
+  // Spending: blank = counted whole this week. Income: blank = not in the
+  // weekly budget at all, 1 = added to this week (same as a whole row).
+  function splitWeeksSelect(l, i) {
+    const income = splitLineIsIncome(l);
+    const opts = (income ? [1] : []).concat(SPREAD_OPTIONS);
+    if (l.spreadWeeks && opts.indexOf(l.spreadWeeks) < 0) opts.push(l.spreadWeeks);
+    opts.sort((a, b) => a - b);
+    const label = (n) => (n === 1 ? 'This week' : `${n} weeks`);
+    return `<select class="txf-split-weeks" data-split-field="spreadWeeks" data-i="${i}" aria-label="Spread line ${i + 1}">` +
+      `<option value="">${income ? 'Not in budget' : 'This week'}</option>` +
+      opts.map((n) => `<option value="${n}"${l.spreadWeeks === n ? ' selected' : ''}>${label(n)}</option>`).join('') +
+      '</select>';
+  }
+  function splitLineIsIncome(l) {
+    const c = l.category && global.CategoryUI ? global.CategoryUI.lookup(l.category) : null;
+    return !!(c && c.group === 'Income');
+  }
+
+  function renderSplit() {
+    const can = canSplit();
+    state.splitToggleBtn.style.display = can ? '' : 'none';
+    const on = splitActive();
+    state.splitToggleBtn.textContent = on ? 'Don’t split' : 'Split';
+    state.catSingleEl.style.display = on ? 'none' : '';
+    state.splitEl.style.display = on ? '' : 'none';
+    if (!on) return;
+    const CUI = global.CategoryUI;
+    const html = state.splitLines.map((l, i) => {
+      const chip = l.category && CUI ? CUI.nameChip(l.category) : '<span class="txf-cat-none">Pick</span>';
+      const weeks = splitLineIsRefund(l) ? '' : splitWeeksSelect(l, i);
+      return `<div class="txf-split-line">
+        <button type="button" class="txf-split-cat" data-split-act="cat" data-i="${i}" aria-haspopup="dialog" aria-label="Category for line ${i + 1}">${chip}</button>
+        <span class="txf-split-rp">Rp</span>
+        <input class="txf-split-amt" type="text" inputmode="numeric" placeholder="0" data-split-field="amount" data-i="${i}" value="${escapeHtml(l.amount || '')}" aria-label="Amount for line ${i + 1}" />
+        <button type="button" class="txf-split-x" data-split-act="remove" data-i="${i}" aria-label="Remove line ${i + 1}">&times;</button>
+        ${weeks ? `<div class="txf-split-meta">${weeks}</div>` : ''}
+      </div>`;
+    }).join('');
+    // Rebuilding the inputs would drop focus mid-typing: only when the set
+    // of lines (not just an amount) changed.
+    const shape = JSON.stringify(state.splitLines.map((l) => [l.category, l.spreadWeeks, splitLineIsRefund(l), !!(CUI && CUI.lookup(l.category))]));
+    if (state.splitLinesEl.dataset.shape !== shape || state.splitLinesEl.childElementCount !== state.splitLines.length) {
+      state.splitLinesEl.innerHTML = html;
+      state.splitLinesEl.dataset.shape = shape;
+    }
+    state.splitAddBtn.style.display = state.splitLines.length >= SPLIT_MAX_LINES ? 'none' : '';
+    renderSplitLeft();
+  }
+
+  function renderSplitLeft() {
+    const left = rowAmount() - splitTotal();
+    state.splitLeftEl.textContent = left >= 0 ? `${formatRp(left)} left` : `${formatRp(-left)} over`;
+    state.splitLeftEl.classList.toggle('txf-split-off', left !== 0);
+  }
+
+  function onSplitToggle() {
+    if (splitActive()) {
+      state.splitOn = false;
+    } else {
+      state.splitOn = true;
+      if (!state.splitLines.length) {
+        const eff = effectiveCategory();
+        const first = eff.category && eff.category !== 'Uncategorised' ? eff.category : '';
+        const amt = rowAmount();
+        state.splitLines = [
+          { category: first, amount: amt ? formatAmountDisplay(String(amt)) : '', spreadWeeks: null, memo: '' },
+          { category: '', amount: '', spreadWeeks: null, memo: '' },
+        ];
+      }
+    }
+    state.formError.style.display = 'none';
+    renderKind();
+  }
+
+  function onSplitAdd() {
+    if (state.splitLines.length >= SPLIT_MAX_LINES) return;
+    const left = rowAmount() - splitTotal();
+    state.splitLines.push({ category: '', amount: left > 0 ? formatAmountDisplay(String(left)) : '', spreadWeeks: null, memo: '' });
+    renderSplit();
+  }
+
+  async function onSplitClick(e) {
+    const btn = e.target.closest('[data-split-act]');
+    if (!btn) return;
+    const i = Number(btn.dataset.i);
+    const line = state.splitLines[i];
+    if (!line) return;
+    if (btn.dataset.splitAct === 'remove') {
+      state.splitLines.splice(i, 1);
+      renderSplit();
+      return;
+    }
+    if (!global.CategoryUI) return;
+    let value;
+    try {
+      value = await global.CategoryUI.pick({ title: `Line ${i + 1}`, current: line.category, type: categoryType() });
+    } catch (err) {
+      showToast('Couldn’t load categories: ' + err.message);
+      return;
+    }
+    if (!value || value === 'auto') return;
+    line.category = value;
+    if (splitLineIsRefund(line) || (line.spreadWeeks === 1 && !splitLineIsIncome(line))) line.spreadWeeks = null;
+    renderSplit();
+  }
+
+  function onSplitInput(e) {
+    const el = e.target.closest('[data-split-field]');
+    if (!el) return;
+    const line = state.splitLines[Number(el.dataset.i)];
+    if (!line) return;
+    if (el.dataset.splitField === 'amount') {
+      line.amount = formatAmountDisplay(digitsOnly(el.value));
+      if (el.value !== line.amount) el.value = line.amount;
+      renderSplitLeft();
+    } else if (el.dataset.splitField === 'spreadWeeks') {
+      line.spreadWeeks = el.value ? Number(el.value) : null;
+    }
+  }
+
+  // After the row itself saved (Edit): the split call, when the lines
+  // changed or Split was turned off. Returns an error message or ''.
+  async function saveSplitAfterEdit(payload) {
+    const want = splitActive() ? splitPayload() : [];
+    if (splitKey(want) === state.splitOriginal) return '';
+    try {
+      const res = await fetch('/api/transactions-update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
+        body: JSON.stringify({ action: 'split', rowNumber: state.editingRow, expect: { payee: payload.payee, amount: Number(payload.amount) }, lines: want }),
+      });
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      return '';
+    } catch (err) {
+      return err.message;
+    }
   }
 
   // After a successful save: "Always use X for <payee>" sets the payee's
@@ -1468,6 +1693,10 @@
     state.spreadOriginal = isEditOpen && Number.isInteger(txn.spreadWeeks) && txn.spreadWeeks > 0 ? txn.spreadWeeks : null;
     state.spreadOn = !!state.spreadOriginal;
     state.spreadN = state.spreadOriginal || SPREAD_DEFAULT;
+    state.splitLines = isEditOpen ? splitLinesFromTxn(txn) : [];
+    state.splitOn = state.splitLines.length > 0;
+    state.splitOriginal = splitKey(isEditOpen && txn.split && !txn.split.error ? state.splitLines.map((l) => ({ category: l.category, amount: splitAmount(l), spreadWeeks: l.spreadWeeks, memo: l.memo })) : []);
+    if (isEditOpen && txn.split && txn.split.error) state.splitOriginal = 'error'; // always resave a broken split
     candidatesToken++;
     clearTimeout(candidatesTimer);
     if (isEditOpen) state.transferToEl.value = '';
@@ -1644,6 +1873,15 @@
       state.formError.style.display = 'block';
       return;
     }
+    if (splitActive()) {
+      const problem = splitProblem();
+      if (problem) {
+        state.formError.textContent = problem;
+        state.formError.style.display = 'block';
+        return;
+      }
+      if (!isEdit) payload.split = splitPayload();
+    }
 
     state.saveBtn.disabled = true;
     state.formError.style.display = 'none';
@@ -1657,10 +1895,11 @@
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      const splitErr = isEdit ? await saveSplitAfterEdit(payload) : (data.splitError || '');
       upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
       renderPayeeOptions();
       close();
-      showToast('Saved');
+      showToast(splitErr ? `Saved, but not split: ${splitErr}` : 'Saved', splitErr ? 5000 : undefined);
       rememberPayeeCategory(payload);
       requestBudgetCheck();
       if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, isEdit);
@@ -1829,6 +2068,15 @@
       catRememberEl: rootEl.querySelector('#txf-cat-remember'),
       catRememberCb: rootEl.querySelector('#txf-cat-remember-cb'),
       catRememberText: rootEl.querySelector('#txf-cat-remember-text'),
+      catSingleEl: rootEl.querySelector('#txf-cat-single'),
+      splitToggleBtn: rootEl.querySelector('#txf-split-toggle'),
+      splitEl: rootEl.querySelector('#txf-split'),
+      splitLinesEl: rootEl.querySelector('#txf-split-lines'),
+      splitAddBtn: rootEl.querySelector('#txf-split-add'),
+      splitLeftEl: rootEl.querySelector('#txf-split-left'),
+      splitOn: false,
+      splitLines: [],
+      splitOriginal: '[]',
       catManual: false,
       catTouched: false,
       catChoice: '',
@@ -1942,6 +2190,12 @@
     state.billSuggestEl.addEventListener('click', onBillSuggestClick);
     state.catBtn.addEventListener('click', onCategoryClick);
     state.catHintEl.addEventListener('click', onCategoryHintClick);
+    state.splitToggleBtn.addEventListener('click', onSplitToggle);
+    state.splitAddBtn.addEventListener('click', onSplitAdd);
+    state.splitLinesEl.addEventListener('click', onSplitClick);
+    state.splitLinesEl.addEventListener('input', onSplitInput);
+    state.splitLinesEl.addEventListener('change', onSplitInput);
+    state.amountInput.addEventListener('input', () => { if (splitActive()) renderSplitLeft(); });
     state.spreadCb.addEventListener('change', onSpreadToggle);
     state.spreadRow.addEventListener('click', onSpreadStep);
     state.dateInput.addEventListener('change', renderSpread);

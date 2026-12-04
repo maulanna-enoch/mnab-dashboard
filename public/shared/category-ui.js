@@ -124,7 +124,23 @@
       `<span class="ctg-dot" aria-hidden="true"></span>${escapeHtml(name)}${mark}</span>`;
   }
 
-  function chip(txn) {
+  // A split row (api/_lib/splits.js): its lines' categories, `max` (2) at
+  // most plus "+n"; a split that doesn't add up shows "Split ≠".
+  function splitChips(txn, max) {
+    const sp = txn.split;
+    if (sp.error) return `<span class="ctg-chip ctg-split-bad" title="${escapeHtml(sp.error)}">Split ≠</span>`;
+    const names = [];
+    sp.lines.forEach((l) => { if (l.category && names.indexOf(l.category) < 0) names.push(l.category); });
+    const title = sp.lines.map((l) => `${l.category} ${Number(l.amount || 0).toLocaleString('id-ID')}`).join(' · ');
+    const keep = max || 2;
+    const shown = names.slice(0, keep).map((n) => nameChip(n, { title })).join(' ');
+    const more = names.length > keep ? ` <span class="ctg-chip ctg-split-more" title="${escapeHtml(title)}">+${names.length - keep}</span>` : '';
+    return shown + more;
+  }
+
+  // opts.max: how many of a split row's categories to show (default 2).
+  function chip(txn, opts) {
+    if (txn && txn.split && Array.isArray(txn.split.lines) && txn.split.lines.length) return splitChips(txn, opts && opts.max);
     const d = describe(txn);
     if (!d) return '';
     const title = `${d.category}${d.group ? ' · ' + d.group : ''}${d.why ? ' · ' + d.why : ''}`;
@@ -160,6 +176,11 @@
 
   function matches(txn, value) {
     if (!value) return true;
+    // A split row matches on any of its lines.
+    if (txn && txn.split && !txn.split.error && Array.isArray(txn.split.lines) && txn.split.lines.length) {
+      if (value === '__uncat') return false;
+      return txn.split.lines.some((l) => matches({ category: l.category, categoryGroup: l.group || (lookup(l.category) || {}).group || null }, value));
+    }
     if (value === '__uncat') return txn.category === UNCATEGORISED;
     if (value.indexOf('g:') === 0) return !!txn.categoryGroup && txn.categoryGroup === value.slice(2);
     return !!txn.category && txn.category.toLowerCase() === value.toLowerCase();
@@ -298,7 +319,9 @@
     const updated = (result && result.updated) || 0;
     const skipped = (result && result.skipped) || 0;
     if (!skipped) return null;
-    return `${updated} updated. ${skipped} skipped: transfers have no category, and spending can’t take an income category.`;
+    const split = (result && result.splitSkipped) || 0;
+    if (split === skipped) return `${updated} updated. ${skipped} skipped: split rows keep their lines.`;
+    return `${updated} updated. ${skipped} skipped: transfers have no category, spending can’t take an income category${split ? ', and split rows keep their lines' : ''}.`;
   }
 
   // The type the picker should offer for a selection of rows.

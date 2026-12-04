@@ -134,3 +134,8 @@
   font-size: 12px;
   line-height: 1.4;
 }
+
+/* Split rows (api/_lib/splits.js). */
+.ctg-chip.ctg-split-more { color: var(--muted, #9ca3af); background: transparent; border: 1px solid var(--line, #2a2e37); }
+.ctg-chip.ctg-split-bad { color: var(--yellow-strong, #eab308); background: transparent; border: 1px dashed currentColor; }
+.ctg-cell:has(.ctg-split-more) .ctg-chip:first-child { max-width: calc(100% - 34px); }

@@ -187,7 +187,8 @@ function attachSplits(rows, byId, ctx) {
     if (!id || !byId || !byId.has(id)) return;
     seen.add(id);
     const res = resolveSplit(r, byId.get(id), ctx);
-    r.split = { id, lines: res.lines, error: res.error, count: byId.get(id).length };
+    const raw = byId.get(id).map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo || '' }));
+    r.split = { id, lines: res.lines, error: res.error, raw };
   });
   const orphans = byId ? [...byId.keys()].filter((id) => !seen.has(id)) : [];
   return { rows, orphans };

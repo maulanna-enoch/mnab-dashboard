@@ -385,3 +385,42 @@
 #txf-spread-hint b { color: var(--accent, #22c55e); font-weight: 600; }
 /* Spread expense: the weekly share is spending, not money in. */
 .txf-spread-out #txf-spread-hint b { color: var(--text); }
+
+/* Split (api/_lib/splits.js): category lines that add up to the amount.
+   "Split" / "Don't split" sits on the Category label's line. */
+.txf-cat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.txf-split { margin-bottom: 4px; }
+.txf-split-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(84px, 120px) 30px;
+  align-items: center;
+  gap: 4px 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.txf-split-line:first-child { padding-top: 0; }
+.txf-split-cat {
+  display: flex; align-items: center; min-width: 0; min-height: 36px;
+  background: var(--bg, #0f1115); border: 1px solid var(--line); border-radius: 10px;
+  padding: 4px 8px; font-family: inherit; cursor: pointer; text-align: left; overflow: hidden;
+}
+.txf-split-cat .ctg-chip { font-size: 0.78rem; padding: 4px 8px 4px 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.txf-split-cat:focus-visible, .txf-split-x:focus-visible { outline: 2px solid var(--accent, #22c55e); outline-offset: 2px; }
+.txf-split-rp { font-size: 12px; color: var(--muted); }
+.txf-split-amt {
+  width: 100%; min-width: 0; min-height: 36px; box-sizing: border-box;
+  background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+  padding: 6px 8px; font: inherit; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums;
+}
+.txf-split-x {
+  width: 30px; height: 30px; border-radius: 8px; border: 0; background: none;
+  color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer;
+}
+.txf-split-meta { grid-column: 1 / -1; }
+.txf-split-weeks {
+  background: var(--bg); color: var(--muted); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 6px; font: inherit; font-size: 12px;
+}
+.txf-split-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }
+.txf-split-left { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.txf-split-left.txf-split-off { color: var(--yellow-strong, #eab308); }

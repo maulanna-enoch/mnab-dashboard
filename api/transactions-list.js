@@ -1,8 +1,18 @@
-const { fetchClassifiedTransactionRows } = require('./_lib/sheets');
+const { fetchClassifiedTransactionRowsWithSplits } = require('./_lib/sheets');
+
+// A row's split (api/_lib/splits.js) as the list sends it: the lines that
+// count, or -- when they don't add up -- the lines as typed plus the error.
+function splitOut(r) {
+  if (!r.split) return null;
+  const lines = r.split.error
+    ? r.split.raw.map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo }))
+    : r.split.lines.map((l) => ({ category: l.category, group: l.group, amount: l.amount, role: l.role, spreadWeeks: l.spreadWeeks, memo: l.memo }));
+  return { lines, error: r.split.error };
+}
 
 module.exports = async (req, res) => {
   try {
-    const rows = await fetchClassifiedTransactionRows();
+    const { rows, splitWarnings } = await fetchClassifiedTransactionRowsWithSplits();
 
     const sorted = rows.slice().sort((a, b) => {
       if (!a.date && !b.date) return b.rowNumber - a.rowNumber;
@@ -45,7 +55,10 @@ module.exports = async (req, res) => {
         // Spread income / spread expense (api/_lib/week.js): weeks this row
         // is spread over, or null.
         spreadWeeks: r.spreadWeeks,
+        // Split transactions: the category lines, or null.
+        split: splitOut(r),
       })),
+      splitWarnings,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {
