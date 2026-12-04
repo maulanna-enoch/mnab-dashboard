@@ -36,8 +36,9 @@ const {
 } = require('./envelopes');
 const { jakartaToday } = require('./week');
 
-// Spread income (api/_lib/week.js): an Income row's `Spread Weeks` = N
-// spreads its amount over N budget weeks. Self-provisioned on first save.
+// Spread income / spread expense (api/_lib/week.js): an Income or Variable
+// Expense row's `Spread Weeks` = N spreads its amount over N budget weeks.
+// Self-provisioned on first save.
 const SPREAD_WEEKS_COLUMN = 'Spread Weeks';
 
 // BILL_YEAR_THRESHOLD (from ./bills): a far-future Ends (e.g. Dec 2099)

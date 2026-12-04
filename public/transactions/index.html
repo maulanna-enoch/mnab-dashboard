@@ -814,9 +814,10 @@
     // just the category (Uncategorised included). Fixed keeps its Kind pill
     // but drops "Uncategorised" (the norm for bills); a categorised Fixed row
     // still shows its category. Income and Transfer keep their pills and
-    // sub-pills (e.g. N-wk spread) as before.
+    // sub-pills (e.g. N-wk spread) as before. A spread Variable expense
+    // shows its N-wk spread pill on its own.
     function txnPillsHTML(t) {
-      const kindHtml = t.kind === 'Variable' ? '' : KindUI.badge(t);
+      const kindHtml = t.kind === 'Variable' ? KindUI.spreadPill(t) : KindUI.badge(t);
       const catHtml = t.kind === 'Fixed' && t.category === 'Uncategorised' ? '' : CategoryUI.chip(t);
       return [kindHtml, catHtml].filter(Boolean).join(' ');
     }

@@ -383,3 +383,5 @@
 .txf-spread-n { min-width: 22px; text-align: center; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
 #txf-spread-hint { margin-left: 24px; }
 #txf-spread-hint b { color: var(--accent, #22c55e); font-weight: 600; }
+/* Spread expense: the weekly share is spending, not money in. */
+.txf-spread-out #txf-spread-hint b { color: var(--text); }

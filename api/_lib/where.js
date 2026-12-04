@@ -31,10 +31,14 @@
 // category detail still covers all of the category's lines, and says which
 // envelope pays for them (`detail.envelope`).
 //
+// Spread expenses (api/_lib/week.js spreadExpenseLines): a spread purchase
+// counts as its weekly parts, each in its own week, exactly as the weekly
+// budget counts it; a part's line carries `spread` (week n of N, total).
+//
 // Pure functions only; the endpoint is
 // GET /api/cashflow-summary?action=where (api/cashflow-summary.js).
 
-const { variableLines, weekStartFor, jakartaToday, dayFromIso, isoFromDay } = require('./week');
+const { variableLines, spreadExpenseLines, weekStartFor, jakartaToday, dayFromIso, isoFromDay } = require('./week');
 
 const UNCATEGORISED = 'Uncategorised';
 const DEFAULT_TOP_PAYEES = 10;
@@ -147,18 +151,23 @@ function computeWhere(rows, settings, options = {}) {
     today = d;
   }
 
-  const { lines: everything, excluded, undatedCount } = variableLines(rows);
+  const { lines: raw, excluded, undatedCount } = variableLines(rows);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted.`);
   const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
   const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
-  // Budget lines (what the weekly budget counts) vs envelope lines.
-  const all = [];
+  // Budget lines (what the weekly budget counts) vs envelope lines. Spread
+  // expenses are split into their weekly parts after the split, as in
+  // computeWeek, so a period counts only its share of a spread purchase.
+  const budgetRaw = [];
   const envAll = [];
-  everything.forEach((l) => {
+  raw.forEach((l) => {
     const env = envelopeOf ? envelopeOf(l) : null;
     if (env) envAll.push({ ...l, envelope: env });
-    else all.push(l);
+    else budgetRaw.push(l);
   });
+  const all = spreadExpenseLines(budgetRaw, weekStartIndex);
+  // Every line, budget (spread) and envelope, already tagged.
+  const everything = all.concat(envAll);
 
   const cur = periodBounds(period, today, offset, weekStartIndex);
   const prev = periodBounds(period, today, offset - 1, weekStartIndex);
@@ -257,10 +266,7 @@ function computeWhere(rows, settings, options = {}) {
     const want = String(options.category).trim().toLowerCase();
     const match = (l) => lineCategory(l).toLowerCase() === want;
     // All of the category's lines, budget and envelope alike.
-    const both = everything.map((l) => {
-      const env = envelopeOf ? envelopeOf(l) : null;
-      return env ? { ...l, envelope: env } : l;
-    });
+    const both = everything;
     const mine = both.filter((l) => l.day >= cur.start && l.day <= cur.end && match(l));
     const mineEnvelopes = [...new Set(mine.filter((l) => l.envelope).map((l) => l.envelope))];
     const history = [];

@@ -70,13 +70,25 @@
     const title = `${d.kind}${d.why ? ' · ' + d.why : ''} · ${counted} the weekly allowance`;
     const mark = d.manual ? '<span class="knd-manual" aria-hidden="true">✎</span>' : '';
     const html = `<span class="knd-badge knd-${d.kind.toLowerCase()}" title="${escapeHtml(title)}">${d.kind}${mark}</span>`;
-    // Spread income (api/_lib/week.js): plain Income spread over N weeks.
+    const spread = spreadPill(txn);
+    return spread ? `${html} ${spread}` : html;
+  }
+
+  // Spread income / spread expense (api/_lib/week.js): "4-wk spread" on a
+  // plain Income or Variable Expense row with Spread Weeks set, else ''.
+  // Pages that hide the Variable badge (Transactions' card list) show it on
+  // its own.
+  function spreadPill(txn) {
+    const d = describe(txn);
     const n = txn && txn.spreadWeeks;
-    if (d.kind === 'Income' && Number.isInteger(n) && n > 0) {
-      const t = `Spread over ${n} week${n === 1 ? '' : 's'} of the weekly budget`;
-      return `${html} <span class="knd-spread" title="${escapeHtml(t)}">${n}-wk spread</span>`;
-    }
-    return html;
+    if (!d || !Number.isInteger(n) || n < 1) return '';
+    const income = d.kind === 'Income';
+    const expense = d.kind === 'Variable' && d.rule !== 'offset' && txn.type !== 'Income';
+    if (!income && !expense) return '';
+    const t = income
+      ? `Spread over ${n} week${n === 1 ? '' : 's'} of the weekly budget`
+      : `Counted over ${n} week${n === 1 ? '' : 's'} of the weekly budget (unless an envelope pays for its category)`;
+    return `<span class="knd-spread${income ? '' : ' knd-spread-out'}" title="${escapeHtml(t)}">${n}-wk spread</span>`;
   }
 
   // kinds: array of picked Kinds. Nothing picked = every row.
@@ -171,6 +183,7 @@
     KINDS,
     describe,
     badge,
+    spreadPill,
     matches,
     parseKinds,
     filterChipsHTML,

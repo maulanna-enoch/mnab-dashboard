@@ -150,6 +150,8 @@
   .hm-txns li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.85rem; padding: 4px 0; }
   .hm-txns li .hm-txn-payee { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-txns li .hm-txn-date { color: var(--muted); font-size: 0.75rem; margin-left: 6px; }
+  /* Spread expense part: "week 2 of 4 · Rp total" under the payee. */
+  .hm-txns li .hm-txn-spread { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
   .hm-txns li .hm-txn-amt { color: var(--muted); white-space: nowrap; }
   .card details { margin-top: 12px; }
 
@@ -442,9 +444,16 @@
       det.hidden = txns.length === 0;
       document.getElementById('hm-week-summary').textContent =
         `This week's spending (${txns.length} transaction${txns.length === 1 ? '' : 's'})`;
+      // A spread expense's part (api/_lib/week.js spreadExpenseLines) says
+      // which week of the spread it is and the whole amount.
+      const spreadNote = (t) => (t.spread
+        ? `<span class="hm-txn-spread">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${escapeHtml(formatIDR(t.spread.total))}</span>`
+        : '');
       document.getElementById('hm-week-txns').innerHTML = txns.map((t) => `
-        <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span></span>
+        <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${spreadNote(t)}</span>
         <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></li>`).join('');
+      const ahead = w.spreadAhead > 0 ? ` · ${formatIDR(w.spreadAhead)} spread into coming weeks` : '';
+      document.getElementById('hm-week-summary').textContent += ahead;
 
       renderStrip(data);
       // Colours come from the Categories tab; draw once they're in (the
