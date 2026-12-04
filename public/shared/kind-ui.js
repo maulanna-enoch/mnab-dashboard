@@ -82,6 +82,7 @@
     const d = describe(txn);
     const n = txn && txn.spreadWeeks;
     if (!d || !Number.isInteger(n) || n < 1) return '';
+    if (txn.split && !txn.split.error) return ''; // its lines spread instead
     const income = d.kind === 'Income';
     const expense = d.kind === 'Variable' && d.rule !== 'offset' && txn.type !== 'Income';
     if (!income && !expense) return '';

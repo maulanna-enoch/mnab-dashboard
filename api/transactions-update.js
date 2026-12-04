@@ -13,7 +13,9 @@ const {
   fetchCategoryContext,
   writeTransactionCategory,
   writeTransactionSpread,
+  fetchSplitRows,
 } = require('./_lib/sheets');
+const { saveSplit, SplitError } = require('./_lib/split-store');
 const { parseSpreadWeeks } = require('./_lib/week');
 const { categoryForSave, categoryCells, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
 const { kindForSave, planBulkKind, payeeKindMap, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
@@ -85,14 +87,22 @@ async function setCategoryBulk(body) {
   }
   const sheets = getWriteSheetsClient();
   const spreadsheetId = process.env.SHEET_ID;
-  const [rows, ctx, headerMap] = await Promise.all([
+  const [rows, ctx, headerMap, splits] = await Promise.all([
     fetchTransactionRows(),
     fetchCategoryContext(sheets),
     getHeaderMap(sheets, spreadsheetId, 'transactions'),
+    fetchSplitRows(sheets),
   ]);
+  // Split rows keep their lines: a category for the whole row would be
+  // ignored anyway (api/_lib/splits.js), so they're skipped and counted.
+  const splitRows = new Set(rows
+    .filter((r) => r.inboxId && splits.byId.has(String(r.inboxId).trim().toUpperCase()))
+    .map((r) => r.rowNumber));
+  const wanted = rowNumbers.filter((n) => !splitRows.has(Number(n)));
+  const splitSkipped = rowNumbers.length - wanted.length;
   let plan;
   try {
-    plan = planBulkCategory(rows, rowNumbers, body.category, ctx);
+    plan = planBulkCategory(rows, wanted, body.category, ctx);
   } catch (e) {
     e.status = 400;
     throw e;
@@ -123,11 +133,25 @@ async function setCategoryBulk(body) {
   return {
     ok: true,
     updated: plan.writes.length,
-    skipped: plan.skipped.length,
+    skipped: plan.skipped.length + splitSkipped,
+    splitSkipped,
     missing: plan.missing.length,
     rows: plan.writes,
     updatedAt: new Date().toISOString(),
   };
+}
+
+// Split transactions (api/_lib/splits.js): { action: 'split', rowNumber,
+// expect: { payee, amount }, lines: [{ category, amount, spreadWeeks,
+// memo }] }. lines [] stops splitting. Touches only the Splits tab (and the
+// row's Inbox ID when it has none yet).
+async function saveSplitAction(body) {
+  try {
+    return { ...(await saveSplit(getWriteSheetsClient(), body)), updatedAt: new Date().toISOString() };
+  } catch (e) {
+    if (!(e instanceof SplitError)) e.status = 500;
+    throw e;
+  }
 }
 
 // Category system C3: re-derives Category / Category Rule for a row that
@@ -391,6 +415,16 @@ module.exports = async (req, res) => {
       try {
         res.status(200).json(await setKindBulk(req.body || {}));
       } catch (e) {
+        res.status(e.status || 500).json({ error: e.message });
+      }
+      return;
+    }
+
+    if (action === 'split') {
+      try {
+        res.status(200).json(await saveSplitAction(req.body || {}));
+      } catch (e) {
+        if (e.status === 500) console.error(e);
         res.status(e.status || 500).json({ error: e.message });
       }
       return;

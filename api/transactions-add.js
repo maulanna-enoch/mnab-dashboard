@@ -13,6 +13,7 @@ const {
 const { parseSpreadWeeks } = require('./_lib/week');
 const { kindForSave, payeeKindMap, normalizeBillId } = require('./_lib/kinds');
 const { categoryForSave, categoryCells } = require('./_lib/categories');
+const { saveSplit } = require('./_lib/split-store');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -21,7 +22,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks } = req.body || {};
+    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks, split } = req.body || {};
 
     if (!payee || !type || !sof || !date || !month || !cleared || amount === undefined || amount === null) {
       res.status(400).json({ error: 'Missing required field: payee, type, sof, date, month, cleared, amount are all required' });
@@ -125,6 +126,21 @@ module.exports = async (req, res) => {
       }
     }
 
+    // Split transactions (api/_lib/splits.js): `split` = the category lines,
+    // saved once the row and its Kind exist. The form checks they add up
+    // first; if the server still refuses them, the row is kept unsplit and
+    // splitError says why.
+    let splitResult = null;
+    let splitError = null;
+    if (rowNumber && Array.isArray(split) && split.length) {
+      try {
+        splitResult = await saveSplit(sheets, { rowNumber, expect: { payee, amount: parsedAmount }, lines: split });
+      } catch (splitErr) {
+        splitError = splitErr.message;
+        if (!splitErr.status || splitErr.status >= 500) console.error('Split save failed (non-fatal):', splitErr);
+      }
+    }
+
     // Payee registry upsert (see issue #52). Always ensures a `Payees` row
     // exists for this payee; also (over)writes its coordinates, but ONLY
     // when the form actually captured a position AND the user left the
@@ -152,6 +168,9 @@ module.exports = async (req, res) => {
       category: categoryResult && categoryResult.category,
       categoryRule: categoryResult && categoryResult.rule,
       spreadWeeks: spreadResult,
+      rowNumber,
+      split: splitResult ? splitResult.lines : null,
+      splitError,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {

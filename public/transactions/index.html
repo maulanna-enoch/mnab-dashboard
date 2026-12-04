@@ -1331,7 +1331,7 @@
             <td class="txt-editable" data-field="sof">${t.sof || ''}</td>
             <td class="txt-amount txt-editable ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
             <td class="knd-cell" data-field="kind">${KindUI.badge(t)}</td>
-            <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
+            <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
             <td class="txt-status-col" data-field="cleared">${statusHtml}</td>
             <td class="txt-pending-col">${pendingHtml}</td>
             <td class="txt-truncate txt-editable" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
@@ -1387,10 +1387,12 @@
           TransactionForm.open(txn);
         });
 
-        // Category (C3): tap the cell to pick one for just this row.
+        // Category (C3): tap the cell to pick one for just this row. A
+        // split row opens the form, where its lines are.
         row.querySelector('td.ctg-cell').addEventListener('click', (e) => {
           e.stopPropagation();
-          setCategoryForRows([txn]);
+          if (txn.split) TransactionForm.open(txn);
+          else setCategoryForRows([txn]);
         });
 
         const confirmBtn = row.querySelector('.txt-confirm-btn');
