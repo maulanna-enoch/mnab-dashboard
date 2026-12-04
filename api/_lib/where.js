@@ -12,6 +12,11 @@
 //   week   week_start_day .. the day before the next one (Wed..Tue default)
 //   month  the calendar month of the swipe date
 // offset 0 is the period containing "today" (Jakarta), -1 the one before…
+// A week can also look ahead (offset 1..MAX_FUTURE_WEEKS): a future week
+// holds what's already committed to it -- mostly later parts of spread
+// expenses -- and `budget` sets that against the week's allowance and
+// spread income (rollover is unknown that far ahead, so it's left out).
+// A future week has no comparison (compare.total is null).
 //
 // Comparison: a finished period is compared with the whole period before
 // it. The current, unfinished one is compared with the same number of days
@@ -38,12 +43,14 @@
 // Pure functions only; the endpoint is
 // GET /api/cashflow-summary?action=where (api/cashflow-summary.js).
 
-const { variableLines, spreadExpenseLines, weekStartFor, jakartaToday, dayFromIso, isoFromDay } = require('./week');
+const { variableLines, spreadExpenseLines, spreadBoosts, boostForWeek, weekStartFor, jakartaToday, dayFromIso, isoFromDay, MAX_SPREAD_WEEKS } = require('./week');
 
 const UNCATEGORISED = 'Uncategorised';
 const DEFAULT_TOP_PAYEES = 10;
 const HISTORY_PERIODS = 12;
 const MAX_OFFSET = 520;
+// Weeks ahead: as far as the longest spread can reach.
+const MAX_FUTURE_WEEKS = MAX_SPREAD_WEEKS;
 
 // Day number -> {y, m (1-12)} from its ISO date, so no local-time Date.
 function ymOfDay(day) {
@@ -140,8 +147,9 @@ function computeWhere(rows, settings, options = {}) {
   const weekly = typeof s.weekly_allowance_rp === 'number' ? s.weekly_allowance_rp : null;
 
   let offset = options.offset === undefined ? 0 : Number(options.offset);
-  if (!Number.isInteger(offset) || offset > 0 || offset < -MAX_OFFSET) {
-    throw new Error(`Invalid "offset" ${options.offset} -- expected a whole number from -${MAX_OFFSET} to 0`);
+  const maxAhead = period === 'week' ? MAX_FUTURE_WEEKS : 0;
+  if (!Number.isInteger(offset) || offset > maxAhead || offset < -MAX_OFFSET) {
+    throw new Error(`Invalid "offset" ${options.offset} -- expected a whole number from -${MAX_OFFSET} to ${maxAhead}`);
   }
 
   let today = jakartaToday(options.nowMs);
@@ -172,8 +180,9 @@ function computeWhere(rows, settings, options = {}) {
   const cur = periodBounds(period, today, offset, weekStartIndex);
   const prev = periodBounds(period, today, offset - 1, weekStartIndex);
   const inProgress = today >= cur.start && today <= cur.end;
+  const future = cur.start > today;
   const daysTotal = cur.end - cur.start + 1;
-  const daysElapsed = inProgress ? today - cur.start + 1 : daysTotal;
+  const daysElapsed = future ? 0 : (inProgress ? today - cur.start + 1 : daysTotal);
   // Unfinished period: compare with the same number of days of the last one.
   const prevEnd = inProgress ? Math.min(prev.end, prev.start + daysElapsed - 1) : prev.end;
 
@@ -182,7 +191,8 @@ function computeWhere(rows, settings, options = {}) {
   const prevLines = all.filter(inRange(prev.start, prevEnd));
 
   const prevByCat = new Map(byCategory(prevLines).map((c) => [c.name, c.amount]));
-  const categories = byCategory(lines).map((c) => ({ ...c, compareAmount: prevByCat.get(c.name) || 0 }));
+  // A week that hasn't started has nothing to compare with (null).
+  const categories = byCategory(lines).map((c) => ({ ...c, compareAmount: future ? null : (prevByCat.get(c.name) || 0) }));
 
   const payeesAll = byPayee(lines);
   let top = Number(options.topPayees);
@@ -198,6 +208,10 @@ function computeWhere(rows, settings, options = {}) {
       allowance = Math.round(a);
     }
   } else if (weekly !== null) allowance = period === 'week' ? weekly : Math.round((weekly * daysTotal) / 7);
+
+  // Spread-expense parts carried into this period from earlier purchases.
+  const carried = lines.filter((l) => l.spreadCarried);
+  const spread = { carried: sum(carried), count: carried.length };
 
   // Envelope spending in this period, by envelope and category.
   const envLines = envAll.filter(inRange(cur.start, cur.end));
@@ -215,13 +229,13 @@ function computeWhere(rows, settings, options = {}) {
   const envelopes = {
     total: sum(envLines),
     count: envLines.length,
-    compareTotal: sum(envPrev),
+    compareTotal: future ? null : sum(envPrev),
     items: Array.from(envMap.values())
       .map((e) => ({
         name: e.name,
         amount: e.amount,
         count: e.count,
-        compareAmount: envPrevBy.get(e.name) || 0,
+        compareAmount: future ? null : (envPrevBy.get(e.name) || 0),
         // compareAmount: all of the category's spending in the comparison
         // period, envelope or not (as the category detail compares), so a
         // first envelope week isn't shown as "new".
@@ -230,7 +244,7 @@ function computeWhere(rows, settings, options = {}) {
           group: c.group,
           amount: c.amount,
           count: c.count,
-          compareAmount: sum(everything.filter((l) => l.day >= prev.start && l.day <= prevEnd && lineCategory(l) === c.name)),
+          compareAmount: future ? null : sum(everything.filter((l) => l.day >= prev.start && l.day <= prevEnd && lineCategory(l) === c.name)),
         })),
       }))
       .sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
@@ -243,6 +257,7 @@ function computeWhere(rows, settings, options = {}) {
     start: isoFromDay(cur.start),
     end: isoFromDay(cur.end),
     inProgress,
+    future,
     daysElapsed,
     daysTotal,
     total: sum(lines),
@@ -250,10 +265,11 @@ function computeWhere(rows, settings, options = {}) {
     compare: {
       start: isoFromDay(prev.start),
       end: isoFromDay(prevEnd),
-      total: sum(prevLines),
+      total: future ? null : sum(prevLines),
       partial: inProgress,
     },
     allowance,
+    spread,
     envelopes,
     categories,
     payees: payeesAll.slice(0, top),
@@ -261,6 +277,18 @@ function computeWhere(rows, settings, options = {}) {
     excludedCount: excluded.filter(inRange(cur.start, cur.end)).length,
     warnings,
   };
+
+  // A future week: what's committed to it against what it will have.
+  if (future && period === 'week') {
+    const spreadIncome = boostForWeek(spreadBoosts(rows, weekStartIndex), cur.start).total;
+    const committed = out.total;
+    out.budget = {
+      allowance,
+      spreadIncome,
+      committed,
+      left: allowance === null ? null : allowance + spreadIncome - committed,
+    };
+  }
 
   if (options.category) {
     const want = String(options.category).trim().toLowerCase();
@@ -283,7 +311,7 @@ function computeWhere(rows, settings, options = {}) {
       group: found ? found.group : (named && named.category ? (named.categoryGroup || null) : null),
       amount: sum(mine),
       count: mine.length,
-      compareAmount: sum(prevBoth),
+      compareAmount: future ? null : sum(prevBoth),
       // The envelope paying for this category in this period (null = the
       // weekly budget), and how much of it came from there.
       envelope: mineEnvelopes.length ? mineEnvelopes.join(', ') : null,
@@ -306,4 +334,5 @@ module.exports = {
   byPayee,
   periodBounds,
   UNCATEGORISED,
+  MAX_FUTURE_WEEKS,
 };

@@ -64,7 +64,10 @@
   .seg button[aria-selected="true"] { background: var(--line); color: var(--text); font-weight: 600; }
 
   .period { display: flex; align-items: center; justify-content: space-between; }
-  .period-mid { text-align: center; }
+  .period-mid { text-align: center; background: none; border: none; color: inherit; font: inherit; padding: 4px 8px; border-radius: 10px; }
+  button.period-mid { cursor: pointer; }
+  button.period-mid:hover, button.period-mid:focus-visible { background: var(--card); }
+  .row-meta.spread-note { margin-top: 2px; }
   .period-title { font-size: 0.95rem; font-weight: 600; }
   .period-range { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
 
@@ -177,13 +180,18 @@
   'use strict';
 
   // ---- state: everything lives in the URL so Back and links work --------
-  // ?period=week|month  &offset=0,-1,…  &view=cat|payee  &category=Name
+  // ?period=week|month  &offset=…,-1,0,1,…  &view=cat|payee  &category=Name
+  // A week can look ahead up to MAX_AHEAD weeks (spread expenses reach that
+  // far; api/_lib/where.js MAX_FUTURE_WEEKS); a month can't.
+  const MAX_AHEAD = 52;
+  const maxOffset = (period) => (period === 'week' ? MAX_AHEAD : 0);
   function readState() {
     const p = new URLSearchParams(location.search);
     const off = parseInt(p.get('offset') || '0', 10);
+    const period = p.get('period') === 'month' ? 'month' : 'week';
     return {
-      period: p.get('period') === 'month' ? 'month' : 'week',
-      offset: Number.isInteger(off) && off <= 0 ? off : 0,
+      period,
+      offset: Number.isInteger(off) && off <= maxOffset(period) ? off : 0,
       view: p.get('view') === 'payee' ? 'payee' : 'cat',
       category: p.get('category') || '',
     };
@@ -255,6 +263,7 @@
     }
     if (d.offset === 0) return 'This week';
     if (d.offset === -1) return 'Last week';
+    if (d.offset === 1) return 'Next week';
     return 'Week of ' + fmt(d.start, { day: 'numeric', month: 'short' });
   }
   function rangeFor(d) {
@@ -270,6 +279,7 @@
   function deltaHtml(cur, prev, d, short) {
     const what = d.period === 'month' ? 'month' : 'week';
     const vs = short ? '' : (d.compare.partial ? ` vs same point last ${what}` : ` vs last ${what}`);
+    if (prev === null || prev === undefined) return ''; // a future week
     if (!prev && !cur) return '';
     // A refund (an Income row with a spending category) can push either
     // side to zero or below, where a % change means nothing: show rupiah.
@@ -338,6 +348,13 @@
         ? `${used}% of the ${rp(d.allowance)} allowance${d.period === 'month' ? ' for the month' : ''}`
         : `${txns(d.count)}`;
     const uncat = cats.find((c) => c.name === UNCAT);
+    // A future week: what's committed so far against what the week will get.
+    const b = d.future ? d.budget : null;
+    const futureLine = b
+      ? (b.left === null
+        ? `${txns(d.count)}`
+        : `<span class="num">${esc(rp(b.left))}</span> left of <span class="num">${esc(rp(b.allowance))}</span>${b.spreadIncome ? ` + <span class="num">${esc(rp(b.spreadIncome))}</span> spread income` : ''}`)
+      : '';
 
     const stack = total
       ? cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${esc(fill(c.name))}" title="${esc(c.name)} ${esc(rp(c.amount))}"></span>`).join('')
@@ -394,7 +411,9 @@
     const envSummary = env
       ? `<div class="env-line">+ ${esc(rp(env.total))} from envelopes (${esc(env.items.map((e) => e.name).join(', '))}), not counted above</div>`
       : '';
-    const emptyMsg = d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`;
+    const emptyMsg = d.future
+      ? 'Nothing committed to this week yet.'
+      : (d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`);
     const list = !cats.length
       ? `<div class="panel"><div class="empty">${emptyMsg}</div></div>`
       : (state.view === 'payee'
@@ -413,17 +432,17 @@
       </div>
       <div class="period">
         <button class="icon-btn" id="prev" aria-label="Previous ${word}">${ICON.back}</button>
-        <div class="period-mid">
+        <${state.offset ? `button class="period-mid" id="now" aria-label="Back to this ${word}"` : 'div class="period-mid"'}>
           <div class="period-title">${esc(titleFor(d))}</div>
           <div class="period-range">${esc(rangeFor(d))}</div>
-        </div>
-        <button class="icon-btn" id="next" aria-label="Next ${word}" ${state.offset >= 0 ? 'disabled' : ''}>${ICON.next}</button>
+        </${state.offset ? 'button' : 'div'}>
+        <button class="icon-btn" id="next" aria-label="Next ${word}" ${state.offset >= maxOffset(state.period) ? 'disabled' : ''}>${ICON.next}</button>
       </div>
       <div class="two-col">
         <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
-          <div class="eyebrow">${env ? 'Weekly budget spent' : 'Variable spent'}</div>
+          <div class="eyebrow">${d.future ? 'Committed' : (env ? 'Weekly budget spent' : 'Variable spent')}</div>
           <div class="big-row"><span class="big num">${esc(rp(total))}</span>${deltaHtml(total, d.compare.total, d)}</div>
-          <div class="line2">${allowanceLine}</div>
+          <div class="line2">${b ? futureLine : allowanceLine}</div>
           ${total ? `<div class="stack" role="img" aria-label="Share of spending by category">${stack}</div><div class="legend">${legend}</div>` : ''}
           ${envSummary}
         </section>
@@ -487,6 +506,7 @@
           <div class="row-main">
             <div class="row-name">${esc(t.payee || '(no payee)')}</div>
             <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}</span></div>
+            ${t.spread ? `<div class="row-meta spread-note">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${esc(rp(t.spread.total))}</div>` : ''}
           </div>
           <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
         </button>
@@ -507,7 +527,7 @@
             ? (x.envelopeAmount === x.amount
               ? `Paid from the ${esc(x.envelope)} envelope, not the weekly budget`
               : `${esc(rp(x.envelopeAmount))} paid from the ${esc(x.envelope)} envelope, the rest from the weekly budget`)
-            : (share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s weekly-budget spending`)} · ${txns(x.count)}</div>
+            : (share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s ${d.future ? 'committed' : 'weekly-budget'} spending`)} · ${txns(x.count)}</div>
           <div class="hist-head"><span class="eyebrow" style="font-size:0.75rem">Last ${hist.length} ${word}s</span><span>avg ${esc(rp(avg))}</span></div>
           <div class="hist" role="img" aria-label="${esc(x.name)} spending over the last ${hist.length} ${word}s">
             ${avg ? `<div class="avg" style="bottom:${Math.round((avg / maxH) * 84)}px"></div>` : ''}
@@ -591,7 +611,9 @@
     const prev = document.getElementById('prev');
     const next = document.getElementById('next');
     if (prev) prev.addEventListener('click', () => go({ offset: state.offset - 1 }, true));
-    if (next) next.addEventListener('click', () => { if (state.offset < 0) go({ offset: state.offset + 1 }, true); });
+    if (next) next.addEventListener('click', () => { if (state.offset < maxOffset(state.period)) go({ offset: state.offset + 1 }, true); });
+    const now = document.getElementById('now');
+    if (now) now.addEventListener('click', () => go({ offset: 0 }, true));
     app.querySelectorAll('a[data-cat], a[data-back]').forEach((a) => a.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
@@ -604,7 +626,7 @@
     if (e.target.closest('input, textarea, select, .ctg-overlay, .txf-overlay')) return;
     if (document.querySelector('.txf-overlay.open')) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go({ offset: state.offset - 1 }, true); }
-    if (e.key === 'ArrowRight' && state.offset < 0) { e.preventDefault(); go({ offset: state.offset + 1 }, true); }
+    if (e.key === 'ArrowRight' && state.offset < maxOffset(state.period)) { e.preventDefault(); go({ offset: state.offset + 1 }, true); }
   });
 
   // Not one of BottomNav's four tabs: it's reached from Home's card.
