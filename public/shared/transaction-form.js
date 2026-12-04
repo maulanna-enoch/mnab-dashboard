@@ -821,9 +821,7 @@
     state.spreadRow.querySelector('[data-spread-step="-1"]').disabled = state.spreadN <= 1;
     state.spreadRow.querySelector('[data-spread-step="1"]').disabled = state.spreadN >= SPREAD_MAX;
     if (!state.spreadOn) {
-      setHtml(state.spreadHintEl, income
-        ? 'Off: this income doesn’t change Left this week.'
-        : 'Off: all of it counts in the week of its date.');
+      setHtml(state.spreadHintEl, income ? 'Off: this income doesn’t change Left this week.' : '');
       return;
     }
     const plan = spreadPlan();
@@ -836,7 +834,7 @@
     const range = `${shortDate(plan.first)} – ${shortDate(plan.last)}`;
     setHtml(state.spreadHintEl, income
       ? `<b>+${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}. Starts the week of its date and adds to Left this week.`
-      : `<b>−${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}. Each week’s budget pays its share, starting the week of its date. Not for envelope categories: the envelope pays it whole.`);
+      : `<b>−${escapeHtml(rp(plan.per))}/wk</b>${escapeHtml(tail)} · ${escapeHtml(range)}`);
   }
 
   function onSpreadToggle() {
