@@ -229,6 +229,8 @@
   .pk-seg.ib-kinds { grid-template-columns: repeat(3, 1fr); }
   .pk-sheet .pk-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pk-sheet .pk-two .pk-input { min-width: 0; }
+  #commitments li.tappable { cursor: pointer; }
+  .pk-check { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 0.85rem; }
 </style>
 </head>
 <body>
@@ -541,7 +543,8 @@
       const meta = [i.dayOfMonth ? `day ${i.dayOfMonth}` : 'no day set', i.startsMonth ? `starts ${monthLabel(i.startsMonth)}` : '', installmentMeta(i),
         i.endsMonth ? `ends ${monthLabel(i.endsMonth)}` : '',
         i.remainingTotal !== null && i.remainingTotal !== undefined ? `${formatIDR(i.remainingTotal)} left` : ''].filter(Boolean).join(' · ');
-      return `<li><div class="row"><div><div class="name">${esc(i.name)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div></div>
+      if (i.id) commitmentsById.set(i.id, i);
+      return `<li${i.id ? ` data-bill-id="${esc(i.id)}" class="tappable"` : ''}><div class="row"><div><div class="name">${esc(i.name)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div></div>
         <div class="right"><div class="amt">${formatIDR(i.amount)}</div></div></div></li>`;
     }
 
@@ -555,6 +558,7 @@
     }
 
     function renderCommitments(c) {
+      commitmentsById.clear();
       const cash = `<div class="card wide">
         <div class="card-title"><span class="t">From cash</span><span class="s">${formatIDR(c.fromCashMonthly)}/mo</span></div>
         <div class="card-sub">Paid from your bank accounts each month.</div>
@@ -620,12 +624,16 @@
       }
     }
 
-    // ── Add bill ───────────────────────────────────────────────────────────
-    // Adds a row to installmentsbills: POST ?action=bill-add (rules in
-    // api/_lib/bills-write.js). Card bills list credit cards only, cash
-    // bills everything else, installments any account.
+    // ── Add / edit bill ────────────────────────────────────────────────────
+    // installmentsbills writes: POST ?action=bill-add / bill-update / bill-end
+    // (rules in api/_lib/bills-write.js). Card bills list credit cards only,
+    // cash bills everything else, installments any account. Edits send what
+    // the page showed (`expected`) so a row changed in the sheet meanwhile is
+    // refused rather than overwritten. A new amount applies from this month
+    // unless "Fix past months too" is ticked.
     const KINDS = ['Cash bill', 'Card bill', 'Installment'];
     let formData = null; // { accounts, categories }, loaded on first open
+    const commitmentsById = new Map(); // id -> commitments item, per render
     async function loadFormData() {
       if (formData) return formData;
       const [a, c] = await Promise.all([
@@ -647,48 +655,76 @@
       const t = y * 12 + (m - 1) + n;
       return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}`;
     }
+    function monthsFromTo(a, b) {
+      const [ay, am] = a.split('-').map(Number);
+      const [by, bm] = b.split('-').map(Number);
+      return (by - ay) * 12 + (bm - am);
+    }
 
-    async function openAddBill() {
+    // item: a Commitments item to edit, or null to add.
+    async function openBillSheet(item) {
       const { esc: e, sheet } = PageKit;
       let data;
       try { data = await loadFormData(); } catch (err) { PageKit.toast(`Couldn't load accounts: ${err.message}`); return; }
+      const editing = !!item;
+      const isCredit = (name) => (data.accounts.find((a) => a.name.toLowerCase() === String(name || '').toLowerCase()) || {}).credit;
+      let kind = KINDS[0];
+      if (editing) kind = KINDS.includes(item.kind) ? item.kind : (isCredit(item.sof) ? 'Card bill' : 'Cash bill');
+      const payments = editing && item.kind === 'Installment'
+        ? (item.totalMonths || (item.start && item.endsMonth ? monthsFromTo(item.start, item.endsMonth) + 1 : '')) : '';
+
       const groups = [];
       const byGroup = {};
       data.categories.forEach((c) => { if (!byGroup[c.group]) { byGroup[c.group] = []; groups.push(c.group); } byGroup[c.group].push(c); });
       const catOptions = '<option value="">None</option>' + groups.map((g) => `<optgroup label="${e(g)}">${byGroup[g].map((c) => `<option>${e(c.name)}</option>`).join('')}</optgroup>`).join('');
+      const fmt = (n) => PageKit.fmtAmount(String(n || ''));
       sheet.open(`
-        <h2 id="pk-sheet-title">Add bill</h2>
+        <h2 id="pk-sheet-title">${editing ? 'Edit bill' : 'Add bill'}</h2>
+        <div id="ib-main">
         <div class="pk-field"><span>Kind</span>
-          <div class="pk-seg ib-kinds" role="radiogroup" aria-label="Kind">${KINDS.map((k, i) => `<button type="button" role="radio" data-kind="${e(k)}" aria-checked="${i === 0}">${e(k)}</button>`).join('')}</div>
+          <div class="pk-seg ib-kinds" role="radiogroup" aria-label="Kind">${KINDS.map((k) => `<button type="button" role="radio" data-kind="${e(k)}" aria-checked="${k === kind}">${e(k)}</button>`).join('')}</div>
         </div>
-        <label class="pk-field"><span>Name</span><input class="pk-input" id="ib-name" autocomplete="off" /></label>
+        <label class="pk-field"><span>Name</span><input class="pk-input" id="ib-name" autocomplete="off" value="${editing ? e(item.name) : ''}" /></label>
         <div class="pk-two">
-          <label class="pk-field"><span id="ib-amount-label">Amount / month</span><input class="pk-input" id="ib-amount" inputmode="numeric" data-amount placeholder="0" /></label>
-          <label class="pk-field"><span>Day of month</span><input class="pk-input" id="ib-day" type="number" inputmode="numeric" min="1" max="31" /></label>
+          <label class="pk-field"><span>Amount / month</span><input class="pk-input" id="ib-amount" inputmode="numeric" data-amount placeholder="0" value="${editing ? e(fmt(item.amount)) : ''}" /></label>
+          <label class="pk-field"><span>Day of month</span><input class="pk-input" id="ib-day" type="number" inputmode="numeric" min="1" max="31" value="${editing && item.dayOfMonth ? item.dayOfMonth : ''}" /></label>
         </div>
+        ${editing ? '<label class="pk-check" id="ib-history-field" hidden><input type="checkbox" id="ib-history" /> <span>Fix past months too</span></label>' : ''}
         <label class="pk-field"><span>Paid from</span><select class="pk-input" id="ib-sof"></select></label>
         <div class="pk-two">
-          <label class="pk-field"><span>Starts</span><input class="pk-input" id="ib-starts" type="month" value="${thisMonth()}" /></label>
-          <label class="pk-field" id="ib-ends-field"><span>Ends</span><input class="pk-input" id="ib-ends" type="month" /><small>Optional</small></label>
-          <label class="pk-field" id="ib-payments-field" hidden><span>Payments</span><input class="pk-input" id="ib-payments" type="number" inputmode="numeric" min="1" max="120" placeholder="12" /><small id="ib-last"></small></label>
+          <label class="pk-field"><span>Starts</span><input class="pk-input" id="ib-starts" type="month" value="${editing ? e(item.start || '') : thisMonth()}" /></label>
+          <label class="pk-field" id="ib-ends-field"><span>Ends</span><input class="pk-input" id="ib-ends" type="month" value="${editing && item.kind !== 'Installment' ? e(item.endsMonth || '') : ''}" /><small>Optional</small></label>
+          <label class="pk-field" id="ib-payments-field" hidden><span>Payments</span><input class="pk-input" id="ib-payments" type="number" inputmode="numeric" min="1" max="120" placeholder="12" value="${payments}" /><small id="ib-last"></small></label>
         </div>
         <label class="pk-field"><span>Category</span><select class="pk-input" id="ib-category">${catOptions}</select></label>
-        <label class="pk-field"><span>Remarks</span><input class="pk-input" id="ib-remarks" autocomplete="off" placeholder="Optional" /></label>
+        <label class="pk-field"><span>Remarks</span><input class="pk-input" id="ib-remarks" autocomplete="off" placeholder="Optional" value="${editing ? e(item.remarks || '') : ''}" /></label>
         <div class="pk-form-error" role="alert"></div>
-        <div class="pk-actions"><span class="grow"></span>
+        <div class="pk-actions">${editing ? '<button type="button" class="pk-btn danger" id="ib-end-open">End…</button>' : ''}<span class="grow"></span>
           <button type="button" class="pk-btn ghost" data-close>Cancel</button>
-          <button type="button" class="pk-btn primary" id="ib-save">Add</button>
-        </div>`, '#ib-name');
+          <button type="button" class="pk-btn primary" id="ib-save">${editing ? 'Save' : 'Add'}</button>
+        </div>
+        </div>
+        ${editing ? `<div id="ib-end" hidden>
+          <label class="pk-field"><span>Last month charged</span><input class="pk-input" id="ib-end-month" type="month" /></label>
+          <div class="pk-form-error" role="alert"></div>
+          <div class="pk-actions"><span class="grow"></span>
+            <button type="button" class="pk-btn ghost" id="ib-end-back">Back</button>
+            <button type="button" class="pk-btn danger" id="ib-end-save">End</button>
+          </div>
+        </div>` : ''}`, editing ? null : '#ib-name');
 
       const el = sheet.el;
-      let kind = KINDS[0];
       const sofSel = el.querySelector('#ib-sof');
+      if (editing && item.category) el.querySelector('#ib-category').value = item.category;
+      let sofKeep = editing ? item.sof : '';
       function fillSof() {
         const want = kind === 'Card bill' ? (a) => a.credit : kind === 'Cash bill' ? (a) => !a.credit : () => true;
-        const keep = sofSel.value;
+        const keep = sofSel.value || sofKeep;
+        sofKeep = '';
         const list = data.accounts.filter(want);
         sofSel.innerHTML = '<option value="">Choose…</option>' + list.map((a) => `<option>${e(a.name)}</option>`).join('');
-        if (list.some((a) => a.name === keep)) sofSel.value = keep;
+        const match = list.find((a) => a.name.toLowerCase() === String(keep).toLowerCase());
+        if (match) sofSel.value = match.name;
       }
       function showLast() {
         const n = Number(el.querySelector('#ib-payments').value);
@@ -709,6 +745,16 @@
       el.querySelector('#ib-starts').addEventListener('input', showLast);
       setKind(kind);
 
+      const expected = editing ? {
+        name: item.name, sof: item.sof, amount: item.amount, starts: item.start, ends: item.endsMonth, dayOfMonth: item.dayOfMonth,
+      } : null;
+      if (editing) {
+        const hist = el.querySelector('#ib-history-field');
+        el.querySelector('#ib-amount').addEventListener('input', () => {
+          hist.hidden = Number(PageKit.digits(sheet.val('#ib-amount'))) === Number(item.amount);
+        });
+      }
+
       const save = el.querySelector('#ib-save');
       save.addEventListener('click', () => sheet.busy(save, async () => {
         const v = sheet.val;
@@ -724,14 +770,66 @@
         };
         if (kind === 'Installment') bill.payments = v('#ib-payments');
         else bill.ends = v('#ib-ends');
-        const r = await PageKit.postJson('/api/installments-summary?action=bill-add', { bill });
+        let msg;
+        if (editing) {
+          const body = { id: item.id, expected, bill };
+          if (el.querySelector('#ib-history').checked) body.history = 'all';
+          const r = await PageKit.postJson('/api/installments-summary?action=bill-update', body);
+          msg = r.split ? `New amount from ${PageKit.monthLabel(r.split.from)} (${r.split.id})` : `Saved ${r.bill.name}`;
+        } else {
+          const r = await PageKit.postJson('/api/installments-summary?action=bill-add', { bill });
+          msg = `Added ${r.bill.name} (${r.id})`;
+        }
         sheet.close();
-        PageKit.toast(`Added ${r.bill.name} (${r.id})`);
+        PageKit.toast(msg);
         showTab('commitments');
         load();
       }));
+
+      if (!editing) return;
+      // End: Ends = the last month charged. Suggests this month once it's
+      // been charged, else last month.
+      const main = el.querySelector('#ib-main');
+      const endBox = el.querySelector('#ib-end');
+      el.querySelector('#ib-end-open').addEventListener('click', () => {
+        const now = thisMonth();
+        let last = item.lastCharged && item.lastCharged >= now ? item.lastCharged : plusMonths(now, -1);
+        if (item.endsMonth && last > item.endsMonth) last = item.endsMonth;
+        el.querySelector('#ib-end-month').value = last;
+        main.hidden = true;
+        endBox.hidden = false;
+        el.querySelector('#pk-sheet-title').textContent = `End ${item.name}`;
+        el.querySelector('#ib-end-month').focus();
+      });
+      el.querySelector('#ib-end-back').addEventListener('click', () => {
+        endBox.hidden = true;
+        main.hidden = false;
+        el.querySelector('#pk-sheet-title').textContent = 'Edit bill';
+      });
+      const endSave = el.querySelector('#ib-end-save');
+      endSave.addEventListener('click', async () => {
+        const err = endBox.querySelector('.pk-form-error');
+        err.textContent = '';
+        endSave.disabled = true;
+        try {
+          const r = await PageKit.postJson('/api/installments-summary?action=bill-end', { id: item.id, expected, lastMonth: sheet.val('#ib-end-month') });
+          sheet.close();
+          PageKit.toast(r.endsMonth ? `${item.name} ends ${PageKit.monthLabel(r.endsMonth)}` : `${item.name} removed from bills`);
+          load();
+        } catch (e2) {
+          err.textContent = e2.message;
+        } finally {
+          endSave.disabled = false;
+        }
+      });
     }
-    document.getElementById('add-bill').addEventListener('click', openAddBill);
+    document.getElementById('add-bill').addEventListener('click', () => openBillSheet(null));
+    document.getElementById('commitments').addEventListener('click', (ev) => {
+      const li = ev.target.closest('li[data-bill-id]');
+      if (!li || ev.target.closest('details')) return;
+      const item = commitmentsById.get(li.dataset.billId);
+      if (item) openBillSheet(item);
+    });
 
     TransactionForm.mount(document.getElementById('txf-root'), {
       supportEditDelete: true,

@@ -177,7 +177,8 @@ async function fetchInstallmentRows() {
     const id = idIdx >= 0 && row[idIdx] ? String(row[idIdx]).trim() : null;
     const category = categoryIdx >= 0 && row[categoryIdx] ? String(row[categoryIdx]).trim().replace(/\s+/g, ' ') : null;
 
-    const out = { id, name, sof, amount, isActive, hasEndDate, endDate, startDate, dayOfMonth, isBill, kind, kindSet, category };
+    const remarks = String(row[7] == null ? '' : row[7]).trim();
+    const out = { id, name, sof, amount, isActive, hasEndDate, endDate, startDate, dayOfMonth, isBill, kind, kindSet, category, remarks };
     out.totalMonths = totalMonths(out);
     return out;
   });
