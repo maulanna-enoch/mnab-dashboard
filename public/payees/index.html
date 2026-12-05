@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <link rel="stylesheet" href="/shared/category-ui.css" />
+<link rel="stylesheet" href="/payees/rules.css" />
 <style>
   :root {
     color-scheme: light dark;
@@ -155,6 +156,27 @@
 <div class="wrap" id="screen-list">
   <a class="back-link" href="/accounts">← Accounts</a>
   <h1>Payees</h1>
+  <div class="pg-tabs" role="tablist">
+    <button type="button" class="pg-tab active" role="tab" aria-selected="true" data-tab="payees">Payees</button>
+    <button type="button" class="pg-tab" role="tab" aria-selected="false" data-tab="rules">Rename rules</button>
+  </div>
+
+  <div id="pane-rules" hidden>
+    <div class="rl-head">
+      <span class="rl-count" id="rl-count"></span>
+      <button type="button" class="rl-new" id="rl-new">+ New rule</button>
+    </div>
+    <div class="rl-apply" id="rl-apply" hidden>
+      <span id="rl-apply-text"></span>
+      <button type="button" id="rl-apply-btn">Review</button>
+    </div>
+    <div id="rl-loading" class="loading" hidden>Loading…</div>
+    <div id="rl-error" class="error" hidden></div>
+    <div class="rl-list" id="rl-list"></div>
+    <div class="rl-apply-idle" id="rl-apply-idle" hidden><button type="button" class="rl-link" id="rl-apply-idle-btn">Apply rules to existing rows</button></div>
+  </div>
+
+  <div id="pane-payees">
   <button class="backfill-btn" id="backfill-btn">Import payees from transaction history</button>
   <p class="backfill-hint">Adds any payee from your past transactions that isn't listed below yet. Safe to run again any time -- never touches a payee that already has a row.</p>
 
@@ -167,6 +189,82 @@
   <div id="payees-loading" class="loading">Loading…</div>
   <div id="payees-error" class="error" style="display:none;"></div>
   <div id="payee-list"></div>
+  </div>
+</div>
+
+<div class="wrap" id="screen-rule" style="display:none;">
+  <a class="back-link" id="re-back">← Rename rules</a>
+  <h1 id="re-title">New rule</h1>
+
+  <label class="field-label" for="re-pattern">When</label>
+  <div class="re-row">
+    <select class="field" id="re-match-on" aria-label="Match on">
+      <option value="payee">Payee</option>
+      <option value="notes">Notes</option>
+      <option value="either">Payee or notes</option>
+    </select>
+    <select class="field" id="re-match-type" aria-label="Match type">
+      <option value="contains">contains</option>
+      <option value="starts with">starts with</option>
+      <option value="equals">equals</option>
+      <option value="regex">regex</option>
+    </select>
+  </div>
+  <input type="text" class="field" id="re-pattern" style="margin-top:6px" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Bank text" />
+
+  <label class="field-label" for="re-set-payee">Rename to</label>
+  <input type="text" class="field" id="re-set-payee" autocomplete="off" placeholder="Keep payee" />
+  <div class="re-tokens" id="re-tokens"></div>
+
+  <label class="field-label">Category</label>
+  <button type="button" class="cat-pick-btn" id="re-cat-btn"></button>
+
+  <label class="field-label">Transfer</label>
+  <div class="re-toggle" id="re-transfer">
+    <button type="button" data-v="">Keep</button>
+    <button type="button" data-v="true">Transfer</button>
+    <button type="button" data-v="false">Not a transfer</button>
+  </div>
+
+  <details class="re-advanced" id="re-advanced">
+    <summary>More</summary>
+    <label class="field-label" for="re-source">Only from</label>
+    <div class="re-row">
+      <select class="field" id="re-source" aria-label="Bank">
+        <option value="any">Any bank</option>
+        <option value="mandiri">Mandiri</option>
+        <option value="ocbc">OCBC</option>
+        <option value="jago">Jago</option>
+      </select>
+      <select class="field" id="re-sof" aria-label="Account"></select>
+    </div>
+    <label class="field-label" for="re-set-notes">Notes</label>
+    <input type="text" class="field" id="re-set-notes" autocomplete="off" placeholder="Keep notes · - clears" />
+    <label class="field-label" for="re-comment">Comment</label>
+    <input type="text" class="field" id="re-comment" autocomplete="off" />
+  </details>
+
+  <label class="re-active" id="re-active-row"><input type="checkbox" id="re-active" /> Active</label>
+
+  <div class="re-preview" id="re-preview" aria-live="polite"></div>
+
+  <div id="re-error" class="error" hidden style="margin-top:12px;"></div>
+  <div class="actions-row">
+    <button class="btn btn-ghost" id="re-delete">Delete</button>
+    <button class="btn btn-primary" id="re-save">Save</button>
+  </div>
+</div>
+
+<div class="wrap" id="screen-apply" style="display:none;">
+  <a class="back-link" id="ap-back">← Rename rules</a>
+  <h1>Apply to existing rows</h1>
+  <p class="sub" id="ap-sum" style="margin:0 0 10px;"></p>
+  <div id="ap-error" class="error" hidden></div>
+  <div id="ap-list"></div>
+  <div class="actions-row">
+    <button class="btn btn-ghost" id="ap-cancel">Cancel</button>
+    <button class="btn btn-primary" id="ap-go" disabled>Apply</button>
+  </div>
 </div>
 
 <div class="wrap" id="screen-detail" style="display:none;">
@@ -233,6 +331,7 @@
 <script src="/shared/keyboard-nav.js"></script>
 <script src="/shared/modal-a11y.js"></script>
 <script src="/shared/category-ui.js"></script>
+<script src="/shared/payee-rule-match.js"></script>
 <script>
   async function apiGet(url) {
     const res = await fetch(url);
@@ -255,7 +354,7 @@
   let currentPayee = null;
 
   function goto(id) {
-    ['list', 'detail'].forEach((s) => {
+    ['list', 'detail', 'rule', 'apply'].forEach((s) => {
       document.getElementById('screen-' + s).style.display = 'none';
     });
     document.getElementById('screen-' + id).style.display = 'block';
@@ -562,5 +661,6 @@
   // Chip colours: re-draw the list once the category list arrives.
   CategoryUI.load().then(() => { if (payees.length) renderList(); }).catch(() => {});
 </script>
+<script src="/payees/rules.js"></script>
 </body>
 </html>

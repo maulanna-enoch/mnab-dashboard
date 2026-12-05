@@ -168,6 +168,7 @@
 
         <div id="txf-form-error" class="txf-error" style="display:none; margin-bottom: 8px;"></div>
         <button class="txf-save-btn" id="txf-save-btn">Save</button>
+        <a class="txf-rule-link" id="txf-rule-link" href="/payees/?tab=rules" style="display:none;">Make a rename rule</a>
         <div class="txf-delete-link" id="txf-delete-link">Delete transaction</div>
       </div>
     </div>
@@ -1747,6 +1748,9 @@
       setToggle('txf-type-toggle', 'type', txn.type);
       setToggle('txf-status-toggle', 'status', txn.cleared === 'Cleared' ? 'Cleared' : 'Uncleared');
       state.deleteLink.style.display = 'block';
+      // A payee rule from this row's original bank text (/payees Rules tab).
+      state.ruleLink.href = '/payees/?rule-from=' + encodeURIComponent(txn.rowNumber);
+      state.ruleLink.style.display = 'block';
     } else {
       state.editingRow = null;
       state.sheetTitle.textContent = 'Add transaction';
@@ -1783,6 +1787,7 @@
       // accurate starting state. Cleared is still one tap away.
       setToggle('txf-status-toggle', 'status', 'Uncleared');
       state.deleteLink.style.display = 'none';
+      state.ruleLink.style.display = 'none';
     }
     applyTypeMode();
     updateAmountColor();
@@ -2031,6 +2036,7 @@
       notesEl: rootEl.querySelector('#txf-f-notes'),
       saveBtn: rootEl.querySelector('#txf-save-btn'),
       deleteLink: rootEl.querySelector('#txf-delete-link'),
+      ruleLink: rootEl.querySelector('#txf-rule-link'),
       matchBanner: rootEl.querySelector('#txf-match-banner'),
       matchConfirmBtn: rootEl.querySelector('#txf-match-confirm-btn'),
       matchDeclineBtn: rootEl.querySelector('#txf-match-decline-btn'),
