@@ -31,6 +31,14 @@
 // Starts reads as nonsense everywhere else. There is no delete: removing a
 // row would leave its transactions pointing at a bill that's gone.
 //
+// The 409 check reads the row exactly as the page does (UNFORMATTED_VALUE
+// through installmentRowFromCells()), so a cell the two would read
+// differently -- a date stored as text, say -- can't look like a change.
+// Starts / Ends are written as serial-number dates, never as date text: a
+// Starts column formatted as plain text would keep "2026-12-01" as text,
+// which the page reads as no date at all. A new row's Starts / Ends get a
+// date format when the row above has none (or plain text).
+//
 // ID: the next IB-n after the highest in use -- the same scheme as
 // backfillSourceIds_() in InstallmentsBills.gs. IDs are never reused.
 // Starts / Ends are written as the 1st of the month (everything reads them
@@ -38,10 +46,10 @@
 // kind when it gets a real Ends (the fallback reads Ends' year).
 
 const { ManageError, getTabs, readTab, columnLetter } = require('./manage');
-const { fetchCategoryRows, fetchTransactionRows } = require('./sheets');
+const { fetchCategoryRows, fetchTransactionRows, installmentRowFromCells } = require('./sheets');
 const {
   KIND_CASH_BILL, KIND_CARD_BILL, KIND_INSTALLMENT, BILL_KINDS,
-  normalizeBillKind, parseMonth, addMonths, monthOf, currentJakartaMonth,
+  normalizeBillKind, parseMonth, addMonths, monthOf, currentJakartaMonth, isOpenEndDate,
 } = require('./bills');
 
 const TAB = 'installmentsbills';
@@ -58,6 +66,13 @@ const monthsBetween = (a, b) => {
   const [by, bm] = b.split('-').map(Number);
   return (by - ay) * 12 + (bm - am);
 };
+
+// 'YYYY-MM' -> the serial number of its 1st (a Sheets date).
+const monthSerial = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return (Date.UTC(y, m - 1, 1) - Date.UTC(1899, 11, 30)) / 86400000;
+};
+const DATE_FORMAT = { type: 'DATE', pattern: 'd mmm yyyy' };
 
 // Text Sheets would read as a formula / number / date keeps its text.
 const textCell = (s) => (/^[=+\-@'0-9.,(]/.test(s) ? `'${s}` : s);
@@ -176,15 +191,17 @@ async function loadRegistry(sheets) {
   if (!props) throw new ManageError(`There's no ${TAB} tab in the sheet.`);
   // FORMULA rendering: plain cells come back as their raw values (serial
   // dates, numbers, booleans), formula cells as their formula text.
-  const [values, accountsValues, cats] = await Promise.all([
+  // UNFORMATTED_VALUE (`raw`): the page's reading, for the 409 check.
+  const [values, raw, accountsValues, cats] = await Promise.all([
     sheets.spreadsheets.values.get({ spreadsheetId, range: `${quote(TAB)}!A1:AZ`, valueRenderOption: 'FORMULA' }).then((r) => r.data.values || []),
+    sheets.spreadsheets.values.get({ spreadsheetId, range: `${quote(TAB)}!A1:AZ`, valueRenderOption: 'UNFORMATTED_VALUE' }).then((r) => r.data.values || []),
     readTab(sheets, tabs, 'Accounts', 'Z').then((v) => v || []),
     fetchCategoryRows(sheets),
   ]);
   const header = (values[0] || []).map(tidy);
   if (key(header[COL.name]) !== 'name') throw new ManageError(`The ${TAB} tab doesn't start with a Name column; not writing to it.`);
   const ctx = {
-    spreadsheetId, props, values, header,
+    spreadsheetId, props, values, raw, header,
     width: header.length,
     headerWrites: [],
     accounts: accountList(accountsValues),
@@ -214,16 +231,18 @@ function findRow(ctx, id) {
   throw new ManageError(`There's no bill ${tidy(id)} in the sheet any more. Reload the page.`, 404);
 }
 
-// What the page showed vs what the row holds now.
-function checkUnchanged(row, expected) {
+// What the page showed vs what the row holds now, read the page's way.
+const FIELD_LABELS = { name: 'Name', sof: 'Paid from', amount: 'Amount', starts: 'Starts', ends: 'Ends', dayOfMonth: 'Day of month' };
+function checkUnchanged(ctx, rowNumber, expected) {
   if (!expected) return;
+  const r = installmentRowFromCells(ctx.raw[rowNumber - 1] || []);
   const now = {
-    name: tidy(row[COL.name]),
-    sof: key(row[COL.sof]),
-    amount: Math.round(Number(row[COL.amount]) || 0),
-    starts: cellMonth(row[COL.starts]),
-    ends: endsMonthOf(row[COL.ends]),
-    dayOfMonth: Number(row[COL.day]) || null,
+    name: tidy(r.name),
+    sof: key(r.sof),
+    amount: Math.round(r.amount),
+    starts: r.startDate ? monthOf(r.startDate) : null,
+    ends: isOpenEndDate(r.endDate) ? null : monthOf(r.endDate),
+    dayOfMonth: r.dayOfMonth,
   };
   const was = {
     name: tidy(expected.name),
@@ -234,7 +253,9 @@ function checkUnchanged(row, expected) {
     dayOfMonth: Number(expected.dayOfMonth) || null,
   };
   const changed = Object.keys(now).filter((k) => now[k] !== was[k]);
-  if (changed.length) throw new ManageError('This bill was changed in the sheet since the page loaded. Reload and try again.', 409);
+  if (changed.length) {
+    throw new ManageError(`This bill was changed in the sheet since the page loaded (${changed.map((k) => FIELD_LABELS[k]).join(', ')}). Reload and try again.`, 409);
+  }
 }
 
 const isFormulaCell = (v) => typeof v === 'string' && v.trim().startsWith('=');
@@ -247,8 +268,8 @@ function billCells(ctx, bill, { id, starts, ends, active = true }) {
     [COL.sof, bill.sof],
     [COL.amount, bill.amount],
     [COL.active, active],
-    [COL.ends, ends ? `${ends}-01` : ''],
-    [COL.starts, `${starts}-01`],
+    [COL.ends, ends ? monthSerial(ends) : ''],
+    [COL.starts, monthSerial(starts)],
     [COL.months, payments],
     [COL.remarks, bill.remarks ? textCell(bill.remarks) : ''],
     [COL.day, bill.dayOfMonth],
@@ -308,21 +329,29 @@ async function makeRow(sheets, ctx) {
     // inheritFromBefore false: the row above may be hidden by a filter.
     requests.push({ insertDimension: { range: { sheetId: props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber }, inheritFromBefore: false } });
   }
-  if (cellsAbove.some((c) => c && (c.userEnteredFormat || c.dataValidation))) {
-    requests.push({
-      updateCells: {
-        start: { sheetId: props.sheetId, rowIndex: rowNumber - 1, columnIndex: 0 },
-        rows: [{ values: cellsAbove.map((c) => ({ userEnteredFormat: (c && c.userEnteredFormat) || null, dataValidation: (c && c.dataValidation) || null })) }],
-        fields: 'userEnteredFormat,dataValidation',
-      },
-    });
-  }
+  const newCells = Array.from({ length: Math.max(cellsAbove.length, COL.day + 1) }, (_, c) => {
+    const above = cellsAbove[c] || {};
+    let format = above.userEnteredFormat || null;
+    if (c === COL.starts || c === COL.ends) {
+      const nf = format && format.numberFormat;
+      if (!nf || nf.type === 'TEXT' || !/DATE/.test(nf.type || '')) format = { ...(format || {}), numberFormat: DATE_FORMAT };
+    }
+    return { userEnteredFormat: format, dataValidation: above.dataValidation || null };
+  });
+  requests.push({
+    updateCells: {
+      start: { sheetId: props.sheetId, rowIndex: rowNumber - 1, columnIndex: 0 },
+      rows: [{ values: newCells }],
+      fields: 'userEnteredFormat,dataValidation',
+    },
+  });
   await sheets.spreadsheets.batchUpdate({ spreadsheetId, requestBody: { requests } });
 
   const formulas = {};
   if (prev) prev.forEach((v, c) => { if (isFormulaCell(v)) formulas[c] = shiftFormula(v, rowNumber - last); });
   // The grid changed: later writes in this request see the new row.
   values.splice(rowNumber - 1, 0, []);
+  ctx.raw.splice(rowNumber - 1, 0, []);
   props.gridProperties = { ...(props.gridProperties || {}), rowCount: Math.max(gridRows, rowNumber), columnCount: cols };
   return { rowNumber, formulas };
 }
@@ -379,7 +408,7 @@ async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) 
   const ctx = await loadRegistry(sheets);
   const rowNumber = findRow(ctx, b.id);
   const row = ctx.values[rowNumber - 1] || [];
-  checkUnchanged(row, b.expected);
+  checkUnchanged(ctx, rowNumber, b.expected);
   const id = tidy(row[ctx.header.findIndex((h) => key(h) === 'id')]);
   const bill = cleanBill(b.bill, ctx);
 
@@ -425,7 +454,7 @@ async function endBill(sheets, body) {
   const ctx = await loadRegistry(sheets);
   const rowNumber = findRow(ctx, b.id);
   const row = ctx.values[rowNumber - 1] || [];
-  checkUnchanged(row, b.expected);
+  checkUnchanged(ctx, rowNumber, b.expected);
   const id = tidy(row[ctx.header.findIndex((h) => key(h) === 'id')]);
   const last = parseMonth(b.lastMonth);
   if (!last) throw new ManageError('Pick the last month it\'s charged.');
@@ -444,7 +473,7 @@ async function endBill(sheets, body) {
   if (neverRan) {
     cells.set(COL.active, false);
   } else {
-    cells.set(COL.ends, `${last}-01`);
+    cells.set(COL.ends, monthSerial(last));
     if (kindValue === KIND_INSTALLMENT && starts) cells.set(COL.months, monthsBetween(starts, last) + 1);
   }
   await writeValues(sheets, ctx, rowData(rowNumber, cells, { skipBlank: false, keep: formulaCols(row) }));

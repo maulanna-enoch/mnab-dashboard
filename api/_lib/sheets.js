@@ -135,6 +135,37 @@ async function fetchAccountRows() {
     .map((row) => ({ name: row[0], type: row[1] || '' }));
 }
 
+// One installmentsbills row (UNFORMATTED_VALUE cells) as fetchInstallmentRows()
+// returns it. Shared with bills-write.js, which checks a row against what the
+// page showed: both sides must read the cells the same way.
+// A Starts / Ends cell: a serial date, or 'YYYY-MM-DD' text (a date written
+// into a plain-text column by the first Add bill build), else null.
+function installmentDateCell(v) {
+  if (typeof v === 'number') return serialToDate(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v == null ? '' : v).trim());
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))) : null;
+}
+
+function installmentRowFromCells(row, { idIdx = -1, kindIdx = -1, categoryIdx = -1 } = {}) {
+  const name = row[0] || '(unnamed)';
+  const amount = parseFloat(row[2]) || 0;
+  const isActiveRaw = row[3];
+  const isActive = isActiveRaw === true || isActiveRaw === 'TRUE' || isActiveRaw === 'true';
+  const endDate = installmentDateCell(row[4]);
+  const hasEndDate = !!endDate;
+  const { kind, kindSet, isBill } = resolveKind(kindIdx >= 0 ? row[kindIdx] : '', endDate);
+  const sof = String(row[1] || '').trim();
+  const startDate = installmentDateCell(row[5]);
+  const dayOfMonth = Number(row[8]) || null;
+  const id = idIdx >= 0 && row[idIdx] ? String(row[idIdx]).trim() : null;
+  const category = categoryIdx >= 0 && row[categoryIdx] ? String(row[categoryIdx]).trim().replace(/\s+/g, ' ') : null;
+
+  const remarks = String(row[7] == null ? '' : row[7]).trim();
+  const out = { id, name, sof, amount, isActive, hasEndDate, endDate, startDate, dayOfMonth, isBill, kind, kindSet, category, remarks };
+  out.totalMonths = totalMonths(out);
+  return out;
+}
+
 async function fetchInstallmentRows() {
   const sheets = getSheetsClient();
 
@@ -161,27 +192,7 @@ async function fetchInstallmentRows() {
   const categoryIdx = headers.indexOf('Category');
   const rows = all.slice(1);
 
-  return rows.map((row) => {
-    const name = row[0] || '(unnamed)';
-    const amount = parseFloat(row[2]) || 0;
-    const isActiveRaw = row[3];
-    const isActive = isActiveRaw === true || isActiveRaw === 'TRUE' || isActiveRaw === 'true';
-    const endsSerial = row[4];
-    const hasEndDate = typeof endsSerial === 'number';
-    const endDate = hasEndDate ? serialToDate(endsSerial) : null;
-    const { kind, kindSet, isBill } = resolveKind(kindIdx >= 0 ? row[kindIdx] : '', endDate);
-    const sof = String(row[1] || '').trim();
-    const startsSerial = row[5];
-    const startDate = typeof startsSerial === 'number' ? serialToDate(startsSerial) : null;
-    const dayOfMonth = Number(row[8]) || null;
-    const id = idIdx >= 0 && row[idIdx] ? String(row[idIdx]).trim() : null;
-    const category = categoryIdx >= 0 && row[categoryIdx] ? String(row[categoryIdx]).trim().replace(/\s+/g, ' ') : null;
-
-    const remarks = String(row[7] == null ? '' : row[7]).trim();
-    const out = { id, name, sof, amount, isActive, hasEndDate, endDate, startDate, dayOfMonth, isBill, kind, kindSet, category, remarks };
-    out.totalMonths = totalMonths(out);
-    return out;
-  });
+  return rows.map((row) => installmentRowFromCells(row, { idIdx, kindIdx, categoryIdx }));
 }
 
 // Reads the header row (row 1) of a tab and returns a { headerName: index0 }
@@ -964,6 +975,7 @@ module.exports = {
   saveSetting,
   fetchSettings,
   fetchInstallmentRows,
+  installmentRowFromCells,
   fetchAccountRows,
   fetchTransactionRows,
   fetchClassifiedTransactionRows,
