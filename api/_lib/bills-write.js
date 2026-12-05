@@ -31,6 +31,10 @@
 // Starts reads as nonsense everywhere else. There is no delete: removing a
 // row would leave its transactions pointing at a bill that's gone.
 //
+// Formulas: a new row copies the per-row formulas of the row above, but
+// only into Months and columns the form doesn't write; everything the form
+// sets is a value (see rowData()).
+//
 // The 409 check reads the row exactly as the page does (UNFORMATTED_VALUE
 // through installmentRowFromCells()), so a cell the two would read
 // differently -- a date stored as text, say -- can't look like a change.
@@ -281,16 +285,22 @@ function billCells(ctx, bill, { id, starts, ends, active = true }) {
   return cells;
 }
 
-// Value ranges for one row. Columns holding a formula (`keep`) aren't
-// written; `formulas` are written as given (a new row's copied formulas).
+// Value ranges for one row. A formula only survives in a derived column:
+// Months, or a column the form doesn't write. Anything the form sets (Name,
+// Starts, Ends, Amount…) is written as a value even over a formula --
+// skipping it would silently drop the change (a Starts worked out by a
+// per-row formula kept its old month after an edit). `keep`: the row's
+// formula columns; `formulas`: a new row's formulas copied from above.
 function rowData(rowNumber, cells, { skipBlank, keep = new Set(), formulas = {} }) {
+  const derived = (col) => col === COL.months || !cells.has(col);
   const data = [];
   cells.forEach((value, col) => {
-    if (keep.has(col) || formulas[col] !== undefined) return;
+    if ((keep.has(col) || formulas[col] !== undefined) && derived(col)) return;
     if (skipBlank && value === '') return;
     data.push({ range: `${quote(TAB)}!${columnLetter(col)}${rowNumber}`, values: [[value]] });
   });
   Object.entries(formulas).forEach(([col, f]) => {
+    if (!derived(Number(col))) return;
     data.push({ range: `${quote(TAB)}!${columnLetter(Number(col))}${rowNumber}`, values: [[f]] });
   });
   return data;
