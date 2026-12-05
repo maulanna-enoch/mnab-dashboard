@@ -219,6 +219,15 @@
   cursor: pointer;
   padding: 4px;
 }
+.txf-rule-link {
+  display: block;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 4px;
+  margin-bottom: 4px;
+  text-decoration: none;
+}
 .txf-error { color: var(--bad-text); font-size: 0.9rem; }
 
 /* Proposed-match banner (issue #51) -- shown only when editing a row that

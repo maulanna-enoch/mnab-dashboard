@@ -40,6 +40,17 @@
 //   POST action=category-delete  { name, moveTo } -- references move to
 //       moveTo, or are cleared (automatic categorising again) when blank.
 //
+// Payee rules (the Rules tab on /payees; logic in api/_lib/payee-rules.js):
+//   GET ?action=rules[&from=<transactions row>] -> every rule in run order
+//       (with any problem), the distinct original texts in transactions for
+//       the live preview, and, with `from`, that row's original text to
+//       start a new rule from.
+//   POST action=rule-save    { row?, expect?, rule, position? }
+//   POST action=rule-reorder { rows, expect }
+//   POST action=rule-delete  { row, expect }
+//   POST action=rule-apply-plan            -> what Apply would change
+//   POST action=rule-apply   { rows: [{ row, payee }] }
+//
 // POST action=backfill: seeds `Payees` (existence-only, no coordinates)
 // from every distinct payee name already in `transactions` history. Needed
 // once after this feature ships, since `Payees` starts empty -- without it
@@ -59,6 +70,7 @@ const {
 } = require('./_lib/sheets');
 const { normalizeSpendingKind } = require('./_lib/kinds');
 const manage = require('./_lib/manage');
+const payeeRules = require('./_lib/payee-rules');
 const { sortCategories, UNCATEGORISED, normalizeCategoryName } = require('./_lib/categories');
 
 async function actionList(res) {
@@ -209,7 +221,12 @@ module.exports = async (req, res) => {
       const action = (req.query && req.query.action) || 'list';
       if (action === 'list') return await actionList(res);
       if (action === 'categories') return await actionCategories(res, req.query && req.query.details === '1');
-      res.status(400).json({ error: 'Unknown GET action. Use ?action=list (or omit action) or ?action=categories.' });
+      if (action === 'rules') {
+        const data = await payeeRules.listRules(getSheetsClient(), { from: req.query && req.query.from });
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json(data);
+      }
+      res.status(400).json({ error: 'Unknown GET action. Use ?action=list (or omit action), ?action=categories or ?action=rules.' });
       return;
     }
 
@@ -234,8 +251,18 @@ module.exports = async (req, res) => {
         return res.status(200).json(await manage.updateCategory(getWriteSheetsClient(), req.body.name, req.body.changes || {}, { merge: req.body.merge === true }));
       case 'category-delete':
         return res.status(200).json(await manage.deleteCategory(getWriteSheetsClient(), req.body.name, req.body.moveTo || null));
+      case 'rule-save':
+        return res.status(200).json(await payeeRules.saveRule(getWriteSheetsClient(), req.body));
+      case 'rule-reorder':
+        return res.status(200).json(await payeeRules.reorderRules(getWriteSheetsClient(), req.body));
+      case 'rule-delete':
+        return res.status(200).json(await payeeRules.deleteRule(getWriteSheetsClient(), req.body));
+      case 'rule-apply-plan':
+        return res.status(200).json(await payeeRules.applyPlan(getSheetsClient()));
+      case 'rule-apply':
+        return res.status(200).json(await payeeRules.applyRules(getWriteSheetsClient(), req.body));
       default:
-        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill, category-create, category-update, category-delete.' });
+        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill, category-create, category-update, category-delete, rule-save, rule-reorder, rule-delete, rule-apply-plan, rule-apply.' });
     }
   } catch (err) {
     if (err instanceof manage.ManageError) {
