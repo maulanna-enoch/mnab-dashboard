@@ -235,10 +235,18 @@ function baseItem(r, thisMonth) {
     dayOfMonth: r.dayOfMonth,
     endsMonth: isOpenEndDate(r.endDate) ? null : monthOf(r.endDate),
   };
+  // For the edit sheet on Commitments.
+  item.start = r.startDate ? monthOf(r.startDate) : null;
+  item.category = r.category || null;
+  item.remarks = r.remarks || '';
+  // Not started yet: payments left count from Starts, not from now.
+  const startsMonth = item.start;
+  if (startsMonth && startsMonth > thisMonth) item.startsMonth = startsMonth;
   if (r.kind === KIND_INSTALLMENT) {
     item.installment = installmentNumber(r, thisMonth);
     item.totalMonths = totalMonths(r);
-    const left = item.endsMonth ? monthsBetween(thisMonth, item.endsMonth) + 1 : null;
+    const from = item.startsMonth || thisMonth;
+    const left = item.endsMonth ? Math.max(0, monthsBetween(from, item.endsMonth) + 1) : null;
     item.paymentsLeft = left;
     item.remainingTotal = left !== null ? left * r.amount : null;
   }
@@ -477,15 +485,29 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
   const cycleView = buildCycle({ registry, txns, accounts, today, offset: cycleOffset, ctx });
 
   // ---- commitments: from cash, and on each card ----
+  // Rows that start later (just added, or a new amount from next month) are
+  // listed too, marked startsMonth, but the /mo totals count this month's
+  // rows only, so an amount change isn't counted twice.
   const runningNow = (r) => activeInMonth(r, thisMonth) || activeInMonth(r, addMonths(thisMonth, 1));
-  const byDay = (a, b) => (a.dayOfMonth || 99) - (b.dayOfMonth || 99);
-  const fromCash = cashRows.filter(runningNow).map((r) => baseItem(r, thisMonth)).sort(byDay);
+  const startsLater = (r) => !!r.startDate && monthOf(r.startDate) > thisMonth && activeInMonth(r, monthOf(r.startDate));
+  const listed = (r) => runningNow(r) || startsLater(r);
+  const monthlyOf = (items) => items.reduce((s, i) => s + (i.startsMonth ? 0 : i.amount), 0);
+  const byDay = (a, b) => (a.startsMonth || '').localeCompare(b.startsMonth || '') || (a.dayOfMonth || 99) - (b.dayOfMonth || 99);
+  // lastCharged: the latest month with a transaction for the bill, so End
+  // can suggest "this month" once it's been charged, else last month.
+  const commitmentItem = (r) => {
+    const item = baseItem(r, thisMonth);
+    const list = r.id ? ctx.txnsByBill.get(String(r.id).trim().toUpperCase()) || [] : [];
+    item.lastCharged = list.reduce((m, t) => { const x = monthOf(t.date); return !m || x > m ? x : m; }, null);
+    return item;
+  };
+  const fromCash = cashRows.filter(listed).map(commitmentItem).sort(byDay);
   const onCards = cards.map((card) => {
-    const items = rowsOnCard(card).filter(runningNow).map((r) => baseItem(r, thisMonth)).sort(byDay);
+    const items = rowsOnCard(card).filter(listed).map(commitmentItem).sort(byDay);
     return {
       card: card.name,
       statementDueDay: card.statementDueDay,
-      monthly: items.reduce((s, i) => s + i.amount, 0),
+      monthly: monthlyOf(items),
       items,
       statements: statements.filter((s) => sameName(s.card, card.name) && (s.chargeCount || s.paymentCount)),
     };
@@ -530,7 +552,7 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
     cycle: cycleView,
     commitments: {
       fromCash,
-      fromCashMonthly: fromCash.reduce((s, i) => s + i.amount, 0),
+      fromCashMonthly: monthlyOf(fromCash),
       onCards,
     },
     outlook: { committed, dropOff },
