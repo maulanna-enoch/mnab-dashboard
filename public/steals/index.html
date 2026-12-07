@@ -21,8 +21,9 @@
 <!--
   Steals from the Future, opened from Home's "Owed to the future" card.
   Two tabs (?tab=registry):
-    Summary   the hole and debt-free date (?action=debt), this month vs last,
-              streak, month by month (api/_lib/steals.js) and the payoff plan.
+    Summary   the hole and debt-free date (?action=debt), this pay cycle vs
+              last, streak, cycle by cycle (api/_lib/steals.js; 25th -> 24th,
+              named after the month it starts in) and the payoff plan.
     Registry  the Steals log with add / edit / delete
               (POST ?action=steal-save / steal-delete).
 -->
@@ -67,10 +68,20 @@
   const app = document.getElementById('sl-app');
   const TREND = {
     zero: ['✓ Zero', 'good'], lower: ['✓ Lower', 'good'], 'on-track': ['✓ On track', 'good'],
-    'not-lower': ['✗ Not lower', 'bad'], 'at-or-above': ['✗ Already ≥ last month', 'bad'], first: ['First month', ''],
+    'not-lower': ['✗ Not lower', 'bad'], 'at-or-above': ['✗ Already ≥ last cycle', 'bad'], first: ['First cycle', ''],
   };
   const keyOf = (s) => String(s || '').trim().toLowerCase();
   const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // { start, end } 'YYYY-MM-DD' -> "25 Nov – 24 Dec".
+  const dm = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${+m[3]} ${MON[+m[2] - 1]}` : ''; };
+  const range = (c) => (c && c.start && c.end ? `${dm(c.start)} – ${dm(c.end)}` : '');
+  // Pay cycle 'YYYY-MM' (named after the month it starts in) -> { start, end }.
+  const cycleRange = (ym) => {
+    const [y, m] = ym.split('-').map(Number);
+    const n = new Date(Date.UTC(y, m, 24));
+    return { start: `${ym}-25`, end: n.toISOString().slice(0, 10) };
+  };
 
   let tab = new URLSearchParams(location.search).get('tab') === 'registry' ? 'registry' : 'summary';
   let st = null; // ?action=steals
@@ -163,12 +174,12 @@
     const s = st.summary;
     const months = (s.months || []).map((m) => {
       const sub = [m.paybacks ? `paid back ${rp(m.paybacks)}` : '', `owed ${rp(m.owed)}`, m.fees ? `fees ${rp(m.fees)}` : ''].filter(Boolean).join(' · ');
-      const types = (m.byType || []).map((t) => `<li><span>${esc(t.type)}</span><span>${esc(rp(t.amount))}</span></li>`).join('') || '<li>No steals this month.</li>';
+      const types = (m.byType || []).map((t) => `<li><span>${esc(t.type)}</span><span>${esc(rp(t.amount))}</span></li>`).join('') || '<li>No steals this cycle.</li>';
       const delta = m.delta ? `<small class="${m.delta < 0 ? 'pk-good' : 'pk-bad'}">${m.delta > 0 ? '+' : ''}${esc(rp(m.delta))}</small>` : '';
       return `<details class="sl-month">
           <summary class="pk-focus">
-            <div class="pk-main"><div class="pk-name">${esc(monthLabel(m.month, true))}${m.current ? ` ${tag('this month')}` : ''}</div>
-              <div class="pk-meta">${trendTag(m.trend)}<span>${esc(sub)}</span></div></div>
+            <div class="pk-main"><div class="pk-name">${esc(monthLabel(m.month, true))}${m.current ? ` ${tag('this cycle')}` : ''}</div>
+              <div class="pk-meta"><span>${esc(range(m))}</span>${trendTag(m.trend)}<span>${esc(sub)}</span></div></div>
             <div class="pk-amt">${esc(rp(m.steals))}${delta}</div>
           </summary>
           <ul class="sl-types">${types}</ul>
@@ -177,15 +188,15 @@
     return `${heroHtml()}
       <div class="pk-panel">
         <div class="sl-grid">
-          <div>This month (${esc(monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend)}</div>
-          <div>Last month<strong>${esc(rp(s.lastMonth.steals))}</strong></div>
-          <div>Streak<strong>${s.streak} month${s.streak === 1 ? '' : 's'} lower</strong></div>
+          <div>This cycle (${esc(range(s.thisMonth) || monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend)}</div>
+          <div>Last cycle<strong>${esc(rp(s.lastMonth.steals))}</strong></div>
+          <div>Streak<strong>${s.streak} cycle${s.streak === 1 ? '' : 's'} lower</strong></div>
           <div>Fees paid<strong>${esc(rp(s.totals.fees))}</strong></div>
         </div>
-        <p class="pk-note" style="margin:12px 0 0">Goal: every month lower than the one before.</p>
+        <p class="pk-note" style="margin:12px 0 0">Goal: every pay cycle lower than the one before.</p>
       </div>
-      <div class="pk-h2"><span>By month</span></div>
-      <section class="pk-panel list" aria-label="Steals by month">${months || '<div class="pk-empty">Nothing logged yet.</div>'}</section>
+      <div class="pk-h2"><span>By pay cycle</span></div>
+      <section class="pk-panel list" aria-label="Steals by pay cycle">${months || '<div class="pk-empty">Nothing logged yet.</div>'}</section>
       ${planHtml()}
       <p class="pk-note">"Owed" counts ${esc((st.reserveTypes || []).join(', '))} only: reserves taken and not put back${st.holeStartDate ? `, from ${esc(dmy(st.holeStartDate))}` : ''}. Card cash advances and paylater are left out, since next month's bill pays them.</p>`;
   }
@@ -194,8 +205,8 @@
   function registryHtml() {
     let lastMonth = null;
     const body = (st.rows || []).map((r) => {
-      const month = r.date ? r.date.slice(0, 7) : '';
-      const header = month !== lastMonth ? `<div class="sl-group-h">${esc(month ? monthLabel(month, true) : 'No date')}</div>` : '';
+      const month = r.cycle || '';
+      const header = month !== lastMonth ? `<div class="sl-group-h">${esc(month ? `${monthLabel(month, true)} · ${range(cycleRange(month))}` : 'No date')}</div>` : '';
       lastMonth = month;
       const dir = keyOf(r.direction);
       const meta = [

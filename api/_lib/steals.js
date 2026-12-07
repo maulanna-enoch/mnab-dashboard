@@ -5,10 +5,13 @@
 //
 // ---- Summary (summarizeSteals) --------------------------------------------
 //
-// Mirrors steals_summaryFormulas_() in Steals.gs, one row per calendar
-// month from the first logged month to the later of this month and the last
-// logged month:
-//   steals    Steal rows that month, every type
+// Mirrors steals_summaryFormulas_() in Steals.gs, one row per pay cycle
+// (25th -> 24th, PAYROLL_DAY in envelopes.js / STEALS_CONFIG.cycleStartDay,
+// keyed 'YYYY-MM' by the month it starts in: '2026-11' = 25 Nov - 24 Dec)
+// from the first logged cycle to the later of this cycle and the last logged
+// one. Field names still say "month" (month / thisMonth / lastMonth); the
+// values are pay-cycle keys:
+//   steals    Steal rows that cycle, every type
 //   delta     steals - last month's steals (null for the first month)
 //   trend     zero      no steals            ("✓ Zero")
 //             first     the first month      ("— First month")
@@ -45,6 +48,7 @@
 // (the sheet's dropdown): change both together.
 
 const { RESERVE_TYPES, reserveTypeOf } = require('./debt');
+const { PAYROLL_DAY } = require('./envelopes');
 const { ManageError, getTabs, readTab, ensureRows, columnLetter } = require('./manage');
 
 const STEALS_TAB = 'Steals';
@@ -67,12 +71,32 @@ function addMonths(ym, n) {
   return `${Math.floor(t / 12)}-${pad2((t % 12) + 1)}`;
 }
 
+// 'YYYY-MM-DD' -> its pay cycle 'YYYY-MM' (the month of the last payday on
+// or before it), as Steals.gs's steals_cycleOf_() and envelopes.js's
+// cycleOfDay(). '' for no date.
+function cycleOf(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return '';
+  const ym = `${m[1]}-${m[2]}`;
+  return Number(m[3]) >= PAYROLL_DAY ? ym : addMonths(ym, -1);
+}
+
+// Pay cycle 'YYYY-MM' -> { start, end } as 'YYYY-MM-DD'.
+function cycleRange(ym) {
+  const next = addMonths(ym, 1);
+  const end = new Date(Date.UTC(+next.slice(0, 4), +next.slice(5, 7) - 1, PAYROLL_DAY - 1));
+  return {
+    start: `${ym}-${pad2(PAYROLL_DAY)}`,
+    end: `${end.getUTCFullYear()}-${pad2(end.getUTCMonth() + 1)}-${pad2(end.getUTCDate())}`,
+  };
+}
+
 // ---- summary -----------------------------------------------------------------
 
 // rows: fetchStealsLog().rows. options: { today 'YYYY-MM-DD', startDate }.
 function summarizeSteals(rows, options = {}) {
   const today = options.today;
-  const thisMonth = today.slice(0, 7);
+  const thisMonth = cycleOf(today);
   const startDate = options.startDate || null;
   const dated = (rows || []).filter((r) => r.date && Number(r.amount) > 0);
   const by = new Map();
@@ -81,7 +105,7 @@ function summarizeSteals(rows, options = {}) {
     return by.get(m);
   };
   dated.forEach((r) => {
-    const m = month(r.date.slice(0, 7));
+    const m = month(cycleOf(r.date));
     const dir = norm(r.direction);
     const amount = Number(r.amount) || 0;
     if (dir === 'steal') {
@@ -117,6 +141,7 @@ function summarizeSteals(rows, options = {}) {
       else trend = delta < 0 ? 'lower' : 'not-lower';
       const row = {
         month: m,
+        ...cycleRange(m),
         steals: d.steals,
         delta,
         trend,
@@ -151,8 +176,8 @@ function summarizeSteals(rows, options = {}) {
   }, { steals: 0, paybacks: 0, fees: 0 });
 
   return {
-    thisMonth: { month: thisMonth, steals: now ? now.steals : 0, trend: now ? now.trend : 'zero', delta: now ? now.delta : null },
-    lastMonth: { month: addMonths(thisMonth, -1), steals: lastMonth ? lastMonth.steals : 0 },
+    thisMonth: { month: thisMonth, ...cycleRange(thisMonth), steals: now ? now.steals : 0, trend: now ? now.trend : 'zero', delta: now ? now.delta : null },
+    lastMonth: { month: addMonths(thisMonth, -1), ...cycleRange(addMonths(thisMonth, -1)), steals: lastMonth ? lastMonth.steals : 0 },
     streak,
     totals,
     months: months.slice().reverse(),
@@ -168,6 +193,7 @@ function registryRows(rows, options = {}) {
     const dir = norm(r.direction);
     return {
       ...r,
+      cycle: cycleOf(r.date),
       reserve: !!reserve,
       // Counted in the hole on Home (debt.js actualHole).
       inHole: !!reserve && !!r.date && (dir === 'steal' || dir === 'payback')
@@ -352,6 +378,8 @@ module.exports = {
   STEAL_DIRECTIONS,
   STEAL_TYPES,
   RESERVE_TYPES,
+  cycleOf,
+  cycleRange,
   summarizeSteals,
   registryRows,
   cleanSteal,
