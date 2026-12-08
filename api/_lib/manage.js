@@ -27,7 +27,16 @@
 // override-*), on the tabs described in api/_lib/envelopes.js:
 //   envelope-save    create or edit one `Envelopes` row, by name. A rename
 //                    also renames it in the Categories `Envelope` column and
-//                    on `Envelope overrides`.
+//                    on `Envelope overrides`. With `categories` (a list of
+//                    category names) it also sets which categories the
+//                    envelope pays for: those point at it (moving from any
+//                    other envelope), the rest that did are cleared. With
+//                    `newCategories` ([{ name, group }]) it first adds
+//                    those categories, already pointing at it.
+//   envelope-reorder moves the `Envelopes` rows into the order given
+//                    (names), with moveDimension, so formatting and any
+//                    extra columns travel with each row. That row order is
+//                    the order envelopes show everywhere.
 //   envelope-delete  deletes the row and its overrides, and clears the
 //                    categories that pointed to it (they go back to the
 //                    weekly budget).
@@ -497,8 +506,6 @@ async function saveEnvelope(sheets, original, input) {
     const oldName = tidy(env[rowNumber - 1][col.Envelope]);
     if (oldName !== e.name) {
       renamedFrom = oldName;
-      const cEnv = cats ? headerCol(cats, ENVELOPE_COLUMN) : -1;
-      if (cEnv >= 0) cats.slice(1).forEach((r, i) => { if (key(r[cEnv]) === key(oldName)) writes.set(CATEGORIES_TAB, cEnv, i + 2, e.name); });
       const oEnv = headerCol(ov, 'Envelope');
       if (oEnv >= 0) ov.slice(1).forEach((r, i) => { if (key(r[oEnv]) === key(oldName)) writes.set(OVERRIDES_TAB, oEnv, i + 2, e.name); });
     }
@@ -506,6 +513,14 @@ async function saveEnvelope(sheets, original, input) {
     if (findByName(env, col.Envelope, e.name) > 0) throw new ManageError(`There's already an envelope called "${e.name}".`);
     rowNumber = nextRow(env, col.Envelope);
     await ensureRows(sheets, tabs.get(ENVELOPES_TAB), rowNumber);
+  }
+  const mapping = input && (Array.isArray(input.categories) || Array.isArray(input.newCategories));
+  let categoriesSet = null;
+  if (mapping) {
+    categoriesSet = await planEnvelopeCategories(sheets, tabs, e.name, renamedFrom || (original ? e.name : null), input, writes);
+  } else if (renamedFrom) {
+    const cEnv = cats ? headerCol(cats, ENVELOPE_COLUMN) : -1;
+    if (cEnv >= 0) cats.slice(1).forEach((r, i) => { if (key(r[cEnv]) === key(renamedFrom)) writes.set(CATEGORIES_TAB, cEnv, i + 2, e.name); });
   }
   const put = (h, v) => { if (col[h] >= 0) writes.set(ENVELOPES_TAB, col[h], rowNumber, v); };
   put('Envelope', e.name);
@@ -517,7 +532,95 @@ async function saveEnvelope(sheets, original, input) {
   put('Active', e.active);
   put('Notes', e.notes);
   await writes.send(sheets);
-  return { ok: true, envelope: e.name, renamedFrom, created: !original };
+  return { ok: true, envelope: e.name, renamedFrom, created: !original, categories: categoriesSet };
+}
+
+// Which categories an envelope pays for, from the envelope form. Plans the
+// Categories-tab writes into `writes` (new rows first, so they exist before
+// the batch lands) and returns the final list of category names.
+//   name      the envelope's name after this save
+//   previous  its name before (null when creating)
+//   input     { categories: [names], newCategories: [{ name, group }] }
+async function planEnvelopeCategories(sheets, tabs, name, previous, input, writes) {
+  const values = await loadCategories(sheets, tabs);
+  const envCol = await categoryEnvelopeCol(sheets, tabs, values);
+  const want = new Map(); // key -> display name
+  (Array.isArray(input.categories) ? input.categories : []).forEach((n) => {
+    const row = findCategoryRow(values, n);
+    if (row < 0) throw new ManageError(`There's no category called "${tidy(n)}".`);
+    const shown = tidy(values[row - 1][0]);
+    want.set(key(shown), shown);
+  });
+  // New categories: appended under the last one, pointing at the envelope.
+  // A name that already exists is just picked.
+  const fresh = [];
+  (Array.isArray(input.newCategories) ? input.newCategories : []).forEach((nc) => {
+    const c = cleanCategory({ name: nc && nc.name, group: (nc && nc.group) || '' });
+    if (findCategoryRow(values, c.name) > 0) { want.set(key(c.name), tidy(values[findCategoryRow(values, c.name) - 1][0])); return; }
+    if (fresh.some((f) => key(f.name) === key(c.name))) return;
+    fresh.push(c);
+  });
+  if (fresh.length) {
+    const orders = values.slice(1).map((r) => Number(r[3])).filter(Number.isFinite);
+    let order = orders.length ? Math.max(...orders) : 0;
+    let rowNumber = nextRow(values, 0);
+    await ensureRows(sheets, tabs.get(CATEGORIES_TAB), rowNumber + fresh.length - 1);
+    fresh.forEach((c) => {
+      order += 10;
+      writes.row(CATEGORIES_TAB, rowNumber, [c.name, c.group || 'Other', '', order, true, '']);
+      writes.set(CATEGORIES_TAB, envCol, rowNumber, name);
+      want.set(key(c.name), c.name);
+      rowNumber += 1;
+    });
+  }
+  const mine = new Set([key(name), previous ? key(previous) : null].filter(Boolean));
+  values.slice(1).forEach((r, i) => {
+    const k = key(r[0]);
+    if (!k) return;
+    const current = tidy(r[envCol]);
+    if (want.has(k)) {
+      if (current !== name) writes.set(CATEGORIES_TAB, envCol, i + 2, name);
+    } else if (current && mine.has(key(current))) {
+      writes.set(CATEGORIES_TAB, envCol, i + 2, '');
+    }
+  });
+  return Array.from(want.values());
+}
+
+// names: every envelope's name, in the order wanted. Names missing from the
+// list keep their relative order after the listed ones.
+async function reorderEnvelopes(sheets, names) {
+  if (!Array.isArray(names) || !names.length) throw new ManageError('Send the envelope names in the order you want (names).');
+  const tabs = await getTabs(sheets);
+  if (!tabs.has(ENVELOPES_TAB)) throw new ManageError('This sheet has no Envelopes tab.', 409, { setupNeeded: true });
+  const env = await readTab(sheets, tabs, ENVELOPES_TAB, 'Z');
+  const c = headerCol(env, 'Envelope');
+  if (c < 0) throw new ManageError(`The ${ENVELOPES_TAB} tab has no "Envelope" column.`);
+  // rows[i] = the key of the envelope at 0-based grid row i + 1 ('' = blank).
+  const rows = env.slice(1).map((r) => key(r[c]));
+  const present = rows.filter(Boolean);
+  const order = [];
+  names.forEach((n) => {
+    const k = key(n);
+    if (!present.includes(k)) throw new ManageError(`There's no envelope called "${tidy(n)}".`);
+    if (!order.includes(k)) order.push(k);
+  });
+  present.forEach((k) => { if (!order.includes(k)) order.push(k); });
+  // Move each envelope, in order, to the next slot from row 2 down. The
+  // wanted row is always at or below its slot, since the slots above are
+  // already filled, so every move is upwards. Blank rows sink to the end.
+  const requests = [];
+  const sheetId = tabs.get(ENVELOPES_TAB).sheetId;
+  order.forEach((k, slot) => {
+    const at = rows.indexOf(k, slot);
+    if (at === slot) return;
+    requests.push({ moveDimension: { source: { sheetId, dimension: 'ROWS', startIndex: at + 1, endIndex: at + 2 }, destinationIndex: slot + 1 } });
+    rows.splice(slot, 0, rows.splice(at, 1)[0]);
+  });
+  if (requests.length) {
+    await sheets.spreadsheets.batchUpdate({ spreadsheetId: process.env.SHEET_ID, requestBody: { requests } });
+  }
+  return { ok: true, order: order.map((k) => tidy(env.slice(1).find((r) => key(r[c]) === k)[c])), moved: requests.length };
 }
 
 async function deleteEnvelope(sheets, name) {
@@ -606,6 +709,7 @@ module.exports = {
   deleteCategory,
   categoryDetails,
   saveEnvelope,
+  reorderEnvelopes,
   deleteEnvelope,
   saveOverride,
   deleteOverride,

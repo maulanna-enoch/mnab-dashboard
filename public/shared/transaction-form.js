@@ -1655,6 +1655,9 @@
   // the billing month re-guessed from today, so saving it records the
   // payment (and clears Pending) instead of adding a second row.
   //
+  // opts.type / opts.spread (add-mode only): start as that type ('Expense'
+  // or 'Income') with Spread switched on.
+  //
   // opts.prefill (add-mode only): { payee, sof, amount, notes, billId } --
   // the Bills page's Pay button on a bill with no auto-insert row yet. The
   // new row is linked to the bill (Source ID), so it counts as Paid and
@@ -1781,7 +1784,10 @@
       }
       state.dateInput.value = todayStr;
       state.monthInput.value = guessBillingMonth(todayStr, currentSofIsCash());
-      setToggle('txf-type-toggle', 'type', 'Expense');
+      // opts.type ('Expense' / 'Income') and opts.spread (start with the
+      // spread switched on): Home's "+ Spread expense" / "+ Spread income".
+      setToggle('txf-type-toggle', 'type', opts.type === 'Income' ? 'Income' : 'Expense');
+      if (opts.spread) state.spreadOn = true;
       // Default to Uncleared -- most transactions are logged before they've
       // actually posted/cleared on the account, so Uncleared is the more
       // accurate starting state. Cleared is still one tap away.
