@@ -64,6 +64,10 @@
 //                             monthlyRp, amountNeeded, neededBy,
 //                             startMonth, active, notes } } -- original =
 //                             the current name when editing, null to add.
+//                             Optional in envelope: categories [names] and
+//                             newCategories [{ name, group }] -- which
+//                             categories it pays for.
+//   ?action=envelope-reorder { names } -- every envelope, in the new order.
 //   ?action=envelope-delete  { name }
 //   ?action=override-save    { envelope, month, rp, notes, originalMonth }
 //   ?action=override-delete  { envelope, month }
@@ -296,6 +300,7 @@ const MANAGE_ACTIONS = {
   'steal-save': (s, b) => steals.saveSteal(s, b),
   'steal-delete': (s, b) => steals.deleteSteal(s, b),
   'envelope-save': (s, b) => manage.saveEnvelope(s, b.original || null, b.envelope || {}),
+  'envelope-reorder': (s, b) => manage.reorderEnvelopes(s, b.names),
   'envelope-delete': (s, b) => manage.deleteEnvelope(s, b.name),
   'override-save': (s, b) => manage.saveOverride(s, b),
   'override-delete': (s, b) => manage.deleteOverride(s, b),

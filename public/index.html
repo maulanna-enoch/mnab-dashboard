@@ -141,6 +141,19 @@
   .hm-msg { font-size: 0.85rem; color: var(--muted); }
   .hm-txns { list-style: none; margin: 8px 0 0; padding: 0; }
   .hm-txns li { display: flex; justify-content: space-between; gap: 12px; font-size: 0.85rem; padding: 4px 0; }
+  /* Rows open the transaction to edit or delete it. */
+  .hm-txns li.hm-txn-li { display: block; padding: 0; }
+  .hm-txn-row { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 0; min-height: 40px; background: none; border: 0; color: inherit; font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer; border-radius: 6px; }
+  .hm-txn-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hm-txn-row:active { background: var(--card-hover); }
+  .hm-txn-row > span:first-child { min-width: 0; }
+  /* Sort (Date / Amount) and the add button under a list. */
+  .hm-list-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+  .hm-sort { display: inline-flex; gap: 2px; background: var(--line); border-radius: 999px; padding: 2px; }
+  .hm-sort button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.75rem; padding: 4px 10px; min-height: 28px; border-radius: 999px; cursor: pointer; }
+  .hm-sort button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; }
+  .hm-add-line { background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent); font: inherit; font-size: 0.78rem; padding: 4px 12px; min-height: 32px; cursor: pointer; }
+  .hm-list-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
   .hm-txns li .hm-txn-payee { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-txns li .hm-txn-date { color: var(--muted); font-size: 0.75rem; margin-left: 6px; }
   /* Spread expense part: "week 2 of 4 · Rp total" under the payee. */
@@ -298,9 +311,17 @@
     <details class="hm-boost" id="hm-boost" hidden>
       <summary id="hm-boost-summary"></summary>
       <ul class="hm-txns" id="hm-boost-list"></ul>
+      <div class="hm-list-foot"><button type="button" class="hm-add-line" data-add="Income">+ Spread income</button></div>
     </details>
     <details id="hm-week-details" hidden>
       <summary id="hm-week-summary">This week's spending</summary>
+      <div class="hm-list-bar">
+        <div class="hm-sort" role="group" aria-label="Sort by">
+          <button type="button" data-sort="date" aria-pressed="true">Date</button>
+          <button type="button" data-sort="amount" aria-pressed="false">Amount</button>
+        </div>
+        <button type="button" class="hm-add-line" data-add="Expense">+ Spread expense</button>
+      </div>
       <ul class="hm-txns" id="hm-week-txns"></ul>
     </details>
   </div>
@@ -437,6 +458,10 @@
       return n > 0 ? { text: `+${abs} ${unit} later`, cls: 'hm-later' } : { text: `${abs} ${unit} sooner`, cls: 'hm-sooner' };
     }
 
+    // This week's spending order: 'date' (newest first) or 'amount'.
+    let weekSort = 'date';
+    try { if (localStorage.getItem('mnab-home-week-sort') === 'amount') weekSort = 'amount'; } catch (err) { /* private mode */ }
+    let lastWeek = null;
     function renderWeek(data) {
       const w = data.week;
       const leftEl = document.getElementById('hm-left');
@@ -471,9 +496,20 @@
       renderBoost(w);
       renderEnvelopes(data.envelopes);
 
+      renderWeekTxns(w);
+
+      renderStrip(data);
+      // Colours come from the Categories tab; draw once they're in (the
+      // card still draws with fallback colours if that request fails).
+      CategoryUI.load().catch(() => null).then(() => renderWhere(data.where));
+    }
+
+    // This week's spending list (rows open the transaction).
+    function renderWeekTxns(w) {
+      lastWeek = w;
       const txns = w.transactions || [];
       const det = document.getElementById('hm-week-details');
-      det.hidden = txns.length === 0;
+      det.hidden = false;
       document.getElementById('hm-week-summary').textContent =
         `This week's spending (${txns.length} transaction${txns.length === 1 ? '' : 's'})`;
       // A spread expense's part (api/_lib/week.js spreadExpenseLines) says
@@ -485,14 +521,15 @@
       const splitNote = (t) => (t.splitLine
         ? `<span class="hm-txn-spread">${escapeHtml([t.category, t.splitMemo].filter(Boolean).join(' · '))}</span>`
         : '');
-      document.getElementById('hm-week-txns').innerHTML = txns.map((t) => `
-        <li><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${splitNote(t)}${spreadNote(t)}</span>
-        <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></li>`).join('');
-
-      renderStrip(data);
-      // Colours come from the Categories tab; draw once they're in (the
-      // card still draws with fallback colours if that request fails).
-      CategoryUI.load().catch(() => null).then(() => renderWhere(data.where));
+      // Newest first (as sent), or biggest first.
+      const shown = weekSort === 'amount'
+        ? txns.slice().sort((a, b) => b.amount - a.amount || (b.date || '').localeCompare(a.date || ''))
+        : txns;
+      document.querySelectorAll('#hm-week-details [data-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sort === weekSort)));
+      document.getElementById('hm-week-txns').innerHTML = shown.length ? shown.map((t) => `
+        <li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(t.rowNumber)}"><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${splitNote(t)}${spreadNote(t)}</span>
+        <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></button></li>`).join('')
+        : '<li class="hm-msg">No spending yet.</li>';
     }
 
     // Spread income feeding this week: "+Rp 500.000 spread income", opening
@@ -500,14 +537,16 @@
     function renderBoost(w) {
       const el = document.getElementById('hm-boost');
       const boosts = (w && w.boosts) || [];
-      if (!w || !(w.boost > 0) || !boosts.length) { el.hidden = true; return; }
+      if (!w) { el.hidden = true; return; }
       el.hidden = false;
-      document.getElementById('hm-boost-summary').innerHTML =
-        `<strong>+${escapeHtml(formatIDR(w.boost))}</strong> spread income`;
+      // With none this week the summary still opens to "+ Spread income".
+      document.getElementById('hm-boost-summary').innerHTML = w.boost > 0 && boosts.length
+        ? `<strong>+${escapeHtml(formatIDR(w.boost))}</strong> spread income`
+        : 'Spread income';
       document.getElementById('hm-boost-list').innerHTML = boosts.map((b) => {
         const left = b.remaining > 0 ? `${formatIDR(b.remaining)} still to come, to ${shortDay(b.lastWeekEnds)}` : 'last week of it';
-        return `<li><span class="hm-boost-src">${escapeHtml(b.payee || '(no payee)')}<span class="hm-boost-detail">week ${b.weekNumber} of ${b.weeks} · ${escapeHtml(formatIDR(b.amount))} · ${escapeHtml(left)}</span></span>
-        <span class="hm-txn-amt">+${escapeHtml(formatIDR(b.thisWeek))}</span></li>`;
+        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(b.rowNumber)}"><span class="hm-boost-src">${escapeHtml(b.payee || '(no payee)')}<span class="hm-boost-detail">week ${b.weekNumber} of ${b.weeks} · ${escapeHtml(formatIDR(b.amount))} · ${escapeHtml(left)}</span></span>
+        <span class="hm-txn-amt">+${escapeHtml(formatIDR(b.thisWeek))}</span></button></li>`;
       }).join('');
     }
 
@@ -778,11 +817,59 @@
     loadWeek();
     loadDebt();
 
-    // Add-only here (no edit/delete) -- once a transaction is actually
-    // saved, hand off to the Transactions page so it's visible in the feed.
+    // The FAB adds a transaction and then hands off to the Transactions
+    // page, so it's visible in the feed. Rows in This week's spending and
+    // Spread income open that transaction to edit or delete, and their
+    // "+ Spread …" buttons add one; those stay here and reload the week.
+    let stayHome = false;
     TransactionForm.mount(document.getElementById('txf-root'), {
-      supportEditDelete: false,
-      onSaved: () => { window.location.href = '/transactions'; },
+      supportEditDelete: true,
+      onSaved: (txn, isEdit) => {
+        if (isEdit || stayHome) { stayHome = false; txnCache = null; loadWeek(); loadDebt(); return; }
+        window.location.href = '/transactions';
+      },
+      onDeleted: () => { stayHome = false; txnCache = null; loadWeek(); loadDebt(); },
+    });
+    // The FAB (and N key) open a plain add, which leaves Home on save.
+    document.getElementById('txf-fab').addEventListener('click', () => { stayHome = false; }, true);
+
+    // Week lines carry only a row number; the form needs the whole row.
+    let txnCache = null;
+    function transactionRow(rowNumber) {
+      if (!txnCache) {
+        txnCache = getJson('/api/transactions-list').then((d) => d.transactions || []);
+        txnCache.catch(() => { txnCache = null; });
+      }
+      return txnCache.then((list) => list.find((t) => t.rowNumber === rowNumber));
+    }
+    async function openRow(btn) {
+      const row = Number(btn.dataset.row);
+      if (!Number.isInteger(row)) return;
+      btn.disabled = true;
+      try {
+        const txn = await transactionRow(row);
+        if (!txn) throw new Error('That transaction is gone. Refresh to see the latest.');
+        stayHome = true;
+        TransactionForm.open(txn);
+      } catch (err) {
+        TransactionForm.toast(err.message, 3500);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    ['hm-week-details', 'hm-boost'].forEach((id) => {
+      document.getElementById(id).addEventListener('click', (e) => {
+        const rowBtn = e.target.closest('.hm-txn-row');
+        if (rowBtn) { openRow(rowBtn); return; }
+        const add = e.target.closest('[data-add]');
+        if (add) { stayHome = true; TransactionForm.open(null, { type: add.dataset.add, spread: true }); return; }
+        const sort = e.target.closest('[data-sort]');
+        if (sort && sort.dataset.sort !== weekSort) {
+          weekSort = sort.dataset.sort;
+          try { localStorage.setItem('mnab-home-week-sort', weekSort); } catch (err) { /* private mode */ }
+          if (lastWeek) renderWeekTxns(lastWeek);
+        }
+      });
     });
 
     BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });

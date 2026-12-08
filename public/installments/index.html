@@ -202,11 +202,18 @@
   .sub-rows { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
   .sub-rows li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 4px 0; }
   .sub-rows .meta { font-size: 0.7rem; }
-  .bar-row { display: grid; grid-template-columns: 64px 1fr 72px; align-items: center; gap: 8px; font-size: 0.8rem; padding: 4px 0; }
+  /* Outlook rows: month · bar · Rp · % on one line, phones included. */
+  .bar-row { display: grid; grid-template-columns: 58px minmax(24px, 1fr) auto auto; align-items: center; gap: 8px; font-size: 0.8rem; padding: 4px 0; font-variant-numeric: tabular-nums; }
+  .bar-row.no-pct { grid-template-columns: 58px minmax(24px, 1fr) auto; }
   .bar-track { background: var(--line); border-radius: 999px; height: 8px; overflow: hidden; }
   .bar-fill { display: block; background: var(--accent); height: 100%; border-radius: 999px; }
-  .bar-row .v { text-align: right; color: var(--text); }
-  .bar-row .m { color: var(--muted); }
+  .bar-row .v { text-align: right; color: var(--text); white-space: nowrap; }
+  .bar-row .p { text-align: right; color: var(--muted); white-space: nowrap; min-width: 40px; }
+  .bar-row .m { color: var(--muted); white-space: nowrap; }
+  .bar-row.past .bar-fill { opacity: 0.45; }
+  .bar-row.past .v { color: var(--muted); }
+  .bar-row.now .m, .bar-row.now .v { color: var(--text); font-weight: 600; }
+  @media (max-width: 379px) { .bar-row { gap: 6px; font-size: 0.74rem; grid-template-columns: 52px minmax(16px, 1fr) auto auto; } }
   .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; }
   .pay-btn { display: block; margin: 6px 0 0 auto; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-size: 0.75rem; font-weight: 700; padding: 4px 14px; cursor: pointer; }
   .pay-btn:active { opacity: 0.8; }
@@ -277,7 +284,7 @@
   <section class="panel" id="panel-outlook" hidden>
     <div class="card wide">
       <div class="card-title"><span class="t" id="committed-title">Committed each month</span></div>
-      <div class="card-sub">Bills and installments from the registry, this month and the next 12.</div>
+      <div class="card-sub">Bills and installments from the registry, 3 months back to 9 ahead.</div>
       <div id="committed"><div class="empty">Loading…</div></div>
     </div>
     <div class="card wide">
@@ -576,12 +583,15 @@
     // ── Outlook ────────────────────────────────────────────────────────────
     function renderOutlook(o, salarySet) {
       document.getElementById('committed-title').textContent = salarySet ? 'Committed as % of salary' : 'Committed each month';
+      // Rp always; % of salary beside it once the salary is set. Past
+      // months are faded, this month is bold.
       const max = Math.max(1, ...o.committed.map((m) => (salarySet ? m.pctOfSalary : m.total) || 0));
       document.getElementById('committed').innerHTML = o.committed.map((m) => {
         const v = salarySet ? m.pctOfSalary : m.total;
         const width = Math.max(0, Math.min(100, (salarySet ? v : (v / max) * 100) || 0));
-        const label = salarySet ? `${v.toFixed(1)}%` : formatIDR(v);
-        return `<div class="bar-row" title="${esc(formatIDR(m.total))}"><span class="m">${esc(monthLabel(m.month))}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="v">${esc(label)}</span></div>`;
+        const when = m.offset < 0 ? ' past' : (m.offset === 0 ? ' now' : '');
+        const pct = salarySet ? `<span class="p">${esc(`${(m.pctOfSalary || 0).toFixed(1)}%`)}</span>` : '';
+        return `<div class="bar-row${when}${salarySet ? '' : ' no-pct'}"><span class="m">${esc(monthLabel(m.month))}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="v">${esc(formatIDR(m.total))}</span>${pct}</div>`;
       }).join('');
       const el = document.getElementById('drop-off');
       if (!o.dropOff.length) { el.innerHTML = '<li class="empty">Nothing with an end date.</li>'; return; }
