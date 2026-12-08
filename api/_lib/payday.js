@@ -4,13 +4,14 @@
 //
 //   in   salary (+ any extra income: THR, bonus, other Income rows)
 //   out  bills due before next payroll     (one summary row)
-//        card statements due this cycle    (one summary row)
-//        Steals paybacks, per source       (itemised)
+//        card statements due this cycle,   (one summary row)
+//          less their day-to-day swipes
+//        the fee on the hole               (Steals sources itemised)
 //        envelopes funded this payday      (itemised)
 //        weekly allowances                 (itemised by week)
-//   left = in - out. Negative = "to re-borrow", and the hole goes from
-//        the actual hole (Steals log) to hole - principal paid back + the
-//        amount re-borrowed.
+//   left = in - out: what this period adds to (or takes from) the hole.
+//        The hole (Steals log) goes from `before` to before - left.
+//        Positive = goes to the hole; negative = the hole grows by it.
 //
 // ---- The pay period ------------------------------------------------------
 //
@@ -40,15 +41,27 @@
 // payday_day_of_month is set to another day a warning says the two
 // disagree.
 //
-// ---- Steals paybacks ---------------------------------------------------------
+// Day-to-day card swipes: a statement due this cycle is mostly the previous
+// weeks' Variable spending, which the allowances and envelopes of the
+// period it was swiped in already count. Counting the whole statement AND
+// this period's allowances charged day-to-day twice (one month's worth),
+// so each statement here counts only its non-day-to-day charges (bills,
+// installments, fees, cash advances, anything Fixed): amount - the Kind
+// Variable rows on it (split lines read one by one; offsets net off).
+// The full amount and the day-to-day part are returned too.
 //
-// From the Steals log, reserve types only (the same rule and RESERVE_TYPES
+// ---- Steals (the hole) -------------------------------------------------------
+//
+// The hole isn't paid back from one salary: a source that comes due is
+// rolled (re-borrowed), which leaves the hole the same size. So only the
+// fee is committed; the principal is not. The sources are still listed,
+// from the Steals log, reserve types only (the same rule and RESERVE_TYPES
 // as the actual hole in api/_lib/debt.js), grouped by Source: owed = steals
 // - paybacks. Fee = owed * hole_fee_pct (per 30 days, the same rate the
 // projection charges on the whole hole). Rollover date = the Due Date of
 // that source's steal rows: the earliest one on or after today, else the
-// latest one. The log's own Fee column (what a steal cost when it was
-// taken) isn't used: what's owed now is the steals - paybacks.
+// latest one; `rollsThisPeriod` when it's before next payday. The log's own
+// Fee column (what a steal cost when it was taken) isn't used.
 //
 // ---- Envelopes and weekly allowances (day-to-day) ----------------------------
 //
@@ -152,6 +165,19 @@ function findSalary(lines, from, to, expected) {
   const big = inWindow.filter((l) => l.amount >= floor).sort((a, b) => b.amount - a.amount || b.day - a.day);
   if (big.length) return { lines: [big[0]], how: expected ? 'largest' : 'largest-unchecked' };
   return null;
+}
+
+// Signed sum of the Kind Variable rows (split lines included) on one card's
+// statement month: expenses +, offsets -, like the statement's own amount.
+function dayToDayOnStatement(rows, card, month) {
+  const c = norm(card);
+  let sum = 0;
+  (rows || []).forEach((r) => {
+    if (r.kind !== 'Variable' || r.isTransfer || r.month !== month || norm(r.sof) !== c) return;
+    const a = Math.abs(Number(r.amount) || 0);
+    sum += r.type === 'Income' ? -a : a;
+  });
+  return sum;
 }
 
 // The current pay period. Returns { start, next, anchor, salary, startSource }.
@@ -305,7 +331,16 @@ function computePayday(inputs) {
   const billItems = page.cycle.items.filter((i) => i.type === 'bill');
   const stmtItems = page.cycle.items.filter((i) => i.type === 'statement');
   const billsTotal = billItems.reduce((a, i) => a + (Number(i.amount) || 0), 0);
-  const stmtTotal = stmtItems.reduce((a, i) => a + (Number(i.amount) || 0), 0);
+  // Budget rows (split lines expanded) carry the Kind of every line.
+  const budgetRows = inputs.txRows || inputs.ledgerRows || [];
+  const stmtLines = stmtItems.map((i) => {
+    const full = Number(i.amount) || 0;
+    const dayToDay = Math.max(0, Math.min(full, dayToDayOnStatement(budgetRows, i.sof, i.statementMonth)));
+    return { card: i.sof, month: i.statementMonth, status: i.status, full: round(full), dayToDay: round(dayToDay), counted: round(full - dayToDay) };
+  });
+  const stmtFull = stmtLines.reduce((a, l) => a + l.full, 0);
+  const stmtDayToDay = stmtLines.reduce((a, l) => a + l.dayToDay, 0);
+  const stmtTotal = stmtFull - stmtDayToDay;
   if (paydayDay !== PAYROLL_DAY) {
     warnings.push(`Bills and card statements follow the Bills page's cycle (${page.cycle.start} to ${page.cycle.payroll}), which runs from the ${PAYROLL_DAY}th, not payday_day_of_month.`);
   }
@@ -321,9 +356,11 @@ function computePayday(inputs) {
     hole = actualHole(inputs.stealsRows, { today: inputs.today, startDate });
     paybacks = stealsPaybacks(inputs.stealsRows, { today: inputs.today, startDate, feeRate });
   }
+  const nextIso = isoFromDay(p.next);
+  paybacks.forEach((i) => { i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso; });
   const principal = paybacks.reduce((a, i) => a + i.owed, 0);
   const fees = paybacks.reduce((a, i) => a + i.fee, 0);
-  const paybacksTotal = principal + fees;
+  const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- envelopes + allowances (day-to-day) ----
   const env = typeof inputs.envelopesAt === 'function' ? inputs.envelopesAt(isoFromDay(billsRef)) : null;
@@ -350,17 +387,15 @@ function computePayday(inputs) {
 
   // ---- what's left ----
   const totalIn = (salaryAmount || 0) + extraTotal;
-  const committed = billsTotal + stmtTotal + paybacksTotal + envFunding + allowTotal;
+  const committed = billsTotal + stmtTotal + fees + envFunding + allowTotal;
   const left = totalIn - committed;
   const reborrow = left < 0 ? -left : 0;
   const holeBefore = hole ? round(hole.amount) : null;
-  const holeAfter = hole ? round(Math.max(0, hole.amount - principal + reborrow)) : null;
+  const holeAfter = hole ? round(Math.max(0, hole.amount - left)) : null;
   // Same, if the extra income were kept aside instead of used (preview).
   // (Without it, its spread part isn't committed either.)
   const leftWithoutExtra = left - extraTotal + spreadTotal;
-  const holeAfterWithoutExtra = hole
-    ? round(Math.max(0, hole.amount - principal + (leftWithoutExtra < 0 ? -leftWithoutExtra : 0)))
-    : null;
+  const holeAfterWithoutExtra = hole ? round(Math.max(0, hole.amount - leftWithoutExtra)) : null;
 
   const base = salaryAmount || null;
   return {
@@ -390,6 +425,9 @@ function computePayday(inputs) {
       count: stmtItems.length,
       total: round(stmtTotal),
       pct: pctOf(stmtTotal, base),
+      full: round(stmtFull),
+      dayToDay: round(stmtDayToDay),
+      lines: stmtLines,
       paid: round(stmtItems.reduce((a, i) => a + (Number(i.paidAmount) || 0), 0)),
       remaining: round(stmtItems.reduce((a, i) => a + (i.status === 'paid' ? 0 : Number(i.remaining) || 0), 0)),
       paidCount: stmtItems.filter((i) => i.status === 'paid').length,
@@ -398,9 +436,12 @@ function computePayday(inputs) {
       count: paybacks.length,
       principal: round(principal),
       fees: round(fees),
-      total: round(paybacksTotal),
-      pct: pctOf(paybacksTotal, base),
+      // Only the fee is committed: sources that come due are rolled.
+      total: round(fees),
+      pct: pctOf(fees, base),
       feeRate,
+      rollingCount: rolling.length,
+      rolling: round(rolling.reduce((a, i) => a + i.owed, 0)),
       items: paybacks,
     },
     envelopes: {
@@ -429,7 +470,7 @@ function computePayday(inputs) {
     committed: round(committed),
     whatsLeft: round(left),
     reborrow: round(reborrow),
-    hole: { before: holeBefore, after: holeAfter },
+    hole: { before: holeBefore, after: holeAfter, change: hole ? holeAfter - holeBefore : null },
     withoutExtra: { whatsLeft: round(leftWithoutExtra), holeAfter: holeAfterWithoutExtra },
     warnings,
   };
@@ -487,6 +528,7 @@ module.exports = {
   payPeriod,
   stealsPaybacks,
   allowanceWeeks,
+  dayToDayOnStatement,
   computePayday,
   handlePayday,
 };

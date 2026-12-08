@@ -205,9 +205,6 @@
     function formatIDR(value) {
       return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value || 0);
     }
-    function signedIDR(value) {
-      return (value < 0 ? '−' : '') + formatIDR(Math.abs(value || 0));
-    }
     function esc(str) {
       return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     }
@@ -266,7 +263,7 @@
       const segs = [
         { key: 'bills', label: 'Bills', v: d.bills.total, p: d.bills.pct },
         { key: 'cards', label: 'Card statements', v: d.statements.total, p: d.statements.pct },
-        { key: 'steals', label: 'Steals paybacks', v: d.steals.total, p: d.steals.pct },
+        { key: 'steals', label: 'Hole fee', v: d.steals.total, p: d.steals.pct },
         { key: 'env', label: 'Envelopes', v: d.envelopes.total, p: d.envelopes.pct },
         { key: 'allow', label: 'Allowances', v: d.allowances.total, p: d.allowances.pct },
       ];
@@ -296,25 +293,18 @@
       const more = a.count > a.usual;
       return `<div class="why"><span aria-hidden="true">${more ? '!' : 'i'}</span><span>${more ? 'Why: t' : 'T'}his pay period has <b>${a.count} allowance weeks</b> (${esc(a.weekStartDay)}s ${esc(dayMonth(first.start))} – ${esc(dayMonth(last.start))}). A usual period has ${a.usual}.</span></div>`;
     }
+    function leftTitle(v) { return v < 0 ? 'Hole grows by' : 'To the hole'; }
     function renderLeft(d) {
       const el = document.getElementById('left-card');
       const neg = d.whatsLeft < 0;
       el.className = `card left-card ${neg ? 'neg' : 'pos'}`;
       const h = d.hole;
-      let note;
-      if (neg) {
-        note = h.before === null
-          ? `Re-borrow ${formatIDR(d.reborrow)} to cover the period.`
-          : `Re-borrow this to cover the period. The hole goes from <b>${formatIDR(h.before)}</b> to <b>${formatIDR(h.after)}</b> (${h.after >= h.before ? '+' : '−'}${formatIDR(Math.abs(h.after - h.before))}).`;
-      } else {
-        note = h.before === null
-          ? 'Everything is covered.'
-          : `Everything is covered${d.steals.count ? ', paybacks included' : ''}. The hole goes from <b>${formatIDR(h.before)}</b> to <b>${formatIDR(h.after)}</b>.`;
-      }
+      const note = h.before === null ? ''
+        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b> (${h.change > 0 ? '+' : h.change < 0 ? '−' : '±'}${formatIDR(Math.abs(h.change))})`;
       el.innerHTML = `
-        <div class="left-row"><span class="left-title">${neg ? 'To re-borrow' : "What's left"}</span>
-          <span class="left-amt num">${signedIDR(d.whatsLeft)}</span></div>
-        <p class="left-note">${note}</p>
+        <div class="left-row"><span class="left-title">${leftTitle(d.whatsLeft)}</span>
+          <span class="left-amt num">${formatIDR(Math.abs(d.whatsLeft))}</span></div>
+        ${note ? `<p class="left-note">${note}</p>` : ''}
         ${weeksWhy(d.allowances)}`;
     }
 
@@ -333,10 +323,10 @@
           <button type="button" data-alloc="hole" aria-pressed="${useIt}">Pay down the hole</button>
           <button type="button" data-alloc="buffer" aria-pressed="${!useIt}">Keep as buffer</button>
         </div>
-        <div class="kv"><span class="k">${left < 0 ? 'To re-borrow' : "What's left"}</span><span class="num" style="color:${left < 0 ? 'var(--bad)' : 'var(--good)'}">${signedIDR(left)}</span></div>
+        <div class="kv"><span class="k">${leftTitle(left)}</span><span class="num" style="color:${left < 0 ? 'var(--bad)' : 'var(--good)'}">${formatIDR(Math.abs(left))}</span></div>
         ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole after payday</span><span class="num">${formatIDR(holeAfter)}</span></div>` : ''}
         ${buffer ? `<div class="kv"><span class="k">Buffer kept aside</span><span class="num">${formatIDR(buffer)}</span></div>` : ''}
-        <div class="kv"><span class="k">Without the extra income</span><span class="num">${signedIDR(d.withoutExtra.whatsLeft)}${d.hole.before !== null ? ` · hole ${formatIDR(d.withoutExtra.holeAfter)}` : ''}</span></div>
+        <div class="kv"><span class="k">Without the extra income</span><span class="num">${leftTitle(d.withoutExtra.whatsLeft)} ${formatIDR(Math.abs(d.withoutExtra.whatsLeft))}${d.hole.before !== null ? ` · hole ${formatIDR(d.withoutExtra.holeAfter)}` : ''}</span></div>
         <div class="hint">A preview only: nothing is saved.</div>`;
       el.querySelectorAll('[data-alloc]').forEach((b) => b.addEventListener('click', () => { allocation = b.dataset.alloc; renderPreview(data); }));
     }
@@ -355,19 +345,19 @@
       const bSub = [plural(b.count, 'bill'), 'from cash', b.paidCount ? `${b.paidCount} paid` : '', b.lateCount ? `${b.lateCount} late` : ''].filter(Boolean).join(' · ');
       sumRow('sum-bills', COLORS.bills, 'Bills due before payroll', bSub, b.total, b.pct);
       const c = d.statements;
-      const cSub = [plural(c.count, 'statement'), c.paidCount ? `${c.paidCount} paid` : '', c.paid && c.remaining ? `${formatIDR(c.remaining)} still to pay` : ''].filter(Boolean).join(' · ');
+      const cSub = [plural(c.count, 'statement'), c.dayToDay ? `${formatIDR(c.full)} − ${formatIDR(c.dayToDay)} day-to-day` : '', c.paidCount ? `${c.paidCount} paid` : ''].filter(Boolean).join(' · ');
       sumRow('sum-cards', COLORS.cards, 'Card statements', cSub, c.total, c.pct);
     }
 
-    // ── Steals paybacks: itemised ──────────────────────────────────────────
+    // ── Steals: the fee is committed; sources are listed with their rollover ──
     function renderSteals(d) {
       const s = d.steals;
       const feePct = `${(s.feeRate * 100).toFixed(s.feeRate * 100 % 1 ? 1 : 0)}%`;
       const head = `<div class="sec-head"><span class="stripe" style="background:${COLORS.steals};height:28px"></span>
-        <span class="sum-main"><span class="sum-title">Steals paybacks</span><div class="sum-sub">${d.hole.before !== null ? `Hole ${esc(formatIDR(d.hole.before))} · fees included` : 'No Steals log'}</div></span>
+        <span class="sum-main"><span class="sum-title">Hole fee</span><div class="sum-sub">${d.hole.before !== null ? esc([`Hole ${formatIDR(d.hole.before)}`, s.rolling ? `${formatIDR(s.rolling)} rolls before payday` : ''].filter(Boolean).join(' · ')) : 'No Steals log'}</div></span>
         <span class="sum-right"><div class="sum-amt num">${formatIDR(s.total)}</div><div class="sum-pct num">${pct(s.pct)} of salary</div></span></div>`;
       const rows = s.items.length ? `<ul class="rows">${s.items.map((i) => {
-        const soon = i.rollDate && i.rollDate <= d.period.nextPayday;
+        const soon = i.rollsThisPeriod;
         return `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · fee ${feePct} · ${formatIDR(i.fee)}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.owed)}</div>${i.rollDate ? `<span class="pill ${soon ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`;
       }).join('')}</ul>` : '<div class="empty">Nothing owed to the future.</div>';
@@ -417,7 +407,8 @@
         ${d.extraIncome.count ? `<div class="kv"><span class="k">Extra income</span><span class="num">+${formatIDR(d.extraIncome.total)}</span></div>` : ''}
         <div class="kv"><span class="k">Committed this period</span><span class="num">−${formatIDR(d.committed)}</span></div>
         <div class="kv" style="font-size:0.75rem"><span class="k">of which day-to-day (envelopes + allowances)</span><span class="num k">${formatIDR(d.dayToDay.total)}</span></div>
-        <div class="kv final"><span>${neg ? 'To re-borrow' : "What's left"}</span><span class="num ${neg ? 'bad' : 'good'}">${signedIDR(d.whatsLeft)}</span></div>`;
+        <div class="kv final"><span>${leftTitle(d.whatsLeft)}</span><span class="num ${neg ? 'bad' : 'good'}">${formatIDR(Math.abs(d.whatsLeft))}</span></div>
+        ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole</span><span class="num">${formatIDR(d.hole.before)} → ${formatIDR(d.hole.after)}</span></div>` : ''}`;
     }
 
     function render(d) {
