@@ -77,6 +77,28 @@
   .mg-btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
   .mg-btn.danger { background: transparent; color: var(--negative); border: 1px solid var(--bad-border); }
   .mg-btn[disabled] { opacity: 0.55; cursor: default; }
+  /* Envelope rows: a drag handle beside the row (as on /payees Rename rules). */
+  .mg-erow { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--card); position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .mg-erow:last-child { border-bottom: none; }
+  .mg-erow .mg-row { border-bottom: none; flex: 1; min-width: 0; }
+  .mg-erow .mg-main { min-width: 38%; }
+  .mg-erow .mg-amt { white-space: normal; }
+  .mg-erow.dragging { z-index: 5; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); border-radius: 10px; }
+  .mg-erow.shift { transition: transform 0.15s ease; }
+  .mg-handle { flex: none; width: 30px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--dim); cursor: grab; touch-action: none; border: 0; background: none; padding: 0; }
+  .mg-handle:active { cursor: grabbing; }
+  .mg-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+  .mg-handle svg { width: 16px; height: 16px; }
+  /* "Pays for" category chips on the envelope form. */
+  .mg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mg-chip { min-height: 34px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); padding: 4px 12px; font-size: 0.85rem; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .mg-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .mg-chip small { font-size: 0.7rem; color: var(--muted); }
+  .mg-chip[aria-pressed="true"] small { color: inherit; opacity: 0.8; }
+  .mg-chip-g { flex-basis: 100%; font-size: 0.7rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 4px; }
+  .mg-newcat { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-top: 8px; }
+  .mg-newcat .mg-input { min-height: 40px; }
+  .mg-newcat .mg-btn { min-height: 40px; padding: 0 12px; }
   .mg-group-h { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; padding: 12px 0 2px; }
   /* Bottom sheet */
   .mg-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
@@ -120,6 +142,7 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const ICON = {
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    grip: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>',
     chev: '<svg class="mg-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   };
 
@@ -195,6 +218,97 @@
       render();
     }));
     app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => ACTIONS[b.dataset.act](b.dataset)));
+    const envList = document.getElementById('mg-env-list');
+    if (envList) {
+      envList.addEventListener('pointerdown', onHandleDown);
+      envList.addEventListener('pointermove', onHandleMove);
+      envList.addEventListener('pointerup', onHandleUp);
+      envList.addEventListener('pointercancel', onHandleUp);
+      envList.addEventListener('keydown', onHandleKey);
+    }
+  }
+
+  // ---- Envelope order: drag a handle (or arrow keys on it) ---------------
+  // The order is the Envelopes tab's row order (envelope-reorder moves the
+  // rows), so Home and everywhere else follow it.
+  let drag = null;
+  function onHandleDown(e) {
+    const h = e.target.closest('.mg-handle');
+    if (!h || e.button > 0) return;
+    e.preventDefault();
+    const row = h.closest('.mg-erow');
+    const rows = [...document.querySelectorAll('#mg-env-list .mg-erow')];
+    const from = rows.indexOf(row);
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    h.setPointerCapture(e.pointerId);
+    row.classList.add('dragging');
+    rows.forEach((r) => { if (r !== row) r.classList.add('shift'); });
+    drag = { id: e.pointerId, row, rows, from, to: from, rects, size: rects[from].height, startY: e.clientY, y: e.clientY, startScroll: window.scrollY, raf: 0 };
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+  function layoutDrag() {
+    const d = drag;
+    const dy = d.y - d.startY + (window.scrollY - d.startScroll);
+    d.row.style.transform = `translateY(${dy}px)`;
+    const mid = d.rects[d.from].top + d.rects[d.from].height / 2 + dy;
+    let to = 0;
+    d.rects.forEach((r, i) => { if (i !== d.from && r.top + r.height / 2 - (window.scrollY - d.startScroll) < mid) to += 1; });
+    d.to = to;
+    d.rows.forEach((r, i) => {
+      if (i === d.from) return;
+      let shift = 0;
+      if (d.from < d.to && i > d.from && i <= d.to) shift = -d.size;
+      if (d.from > d.to && i >= d.to && i < d.from) shift = d.size;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  }
+  function autoScroll() {
+    if (!drag) return;
+    const edge = 70;
+    let v = 0;
+    if (drag.y < edge) v = -Math.ceil((edge - drag.y) / 6);
+    else if (drag.y > window.innerHeight - edge - 60) v = Math.ceil((drag.y - (window.innerHeight - edge - 60)) / 6);
+    if (v) { window.scrollBy(0, v); layoutDrag(); }
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+  function onHandleMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.y = e.clientY;
+    layoutDrag();
+  }
+  function onHandleUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    cancelAnimationFrame(d.raf);
+    d.rows.forEach((r) => { r.style.transform = ''; r.classList.remove('shift', 'dragging'); });
+    if (e.type === 'pointercancel' || d.to === d.from) return;
+    moveEnvelope(d.from, d.to);
+  }
+  function onHandleKey(e) {
+    const h = e.target.closest('.mg-handle');
+    if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const from = Number(h.dataset.i);
+    const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= (env.envelopes || []).length) return;
+    moveEnvelope(from, to).then(() => {
+      const next = document.querySelector(`#mg-env-list .mg-handle[data-i="${to}"]`);
+      if (next) next.focus();
+    });
+  }
+  async function moveEnvelope(from, to) {
+    const before = env.envelopes.slice();
+    const [moved] = env.envelopes.splice(from, 1);
+    env.envelopes.splice(to, 0, moved);
+    render();
+    try {
+      await postJson('/api/cashflow-summary?action=envelope-reorder', { names: env.envelopes.map((e) => e.name) });
+    } catch (err) {
+      env.envelopes = before;
+      render();
+      toast(`Couldn't reorder: ${err.message}`);
+    }
   }
 
   // ---- Envelopes tab -----------------------------------------------------
@@ -203,7 +317,7 @@
       return `<div class="mg-panel"><p class="mg-note" style="margin:0">This sheet has no Envelopes tab.</p></div>`;
     }
     const list = env.envelopes || [];
-    const rows = list.map((e) => {
+    const rows = list.map((e, i) => {
       const what = e.kind === 'Sinking'
         ? `${rp(e.amountNeeded)} by ${esc(ymLabel(e.neededBy) || '?')}`
         : `${rp(e.monthlyRp)} / month`;
@@ -212,11 +326,14 @@
         !e.active ? `<span class="mg-tag off">Off${e.inactiveReason && e.inactiveReason !== 'switched off' ? ' · ' + esc(e.inactiveReason) : ''}</span>` : '',
         e.categories && e.categories.length ? `<span>${esc(e.categories.join(', '))}</span>` : (e.active ? '<span style="color:var(--warn)">No category yet</span>' : ''),
       ].join('');
-      return `<button class="mg-row" data-act="editEnvelope" data-name="${esc(e.name)}">
+      const handle = list.length > 1
+        ? `<button type="button" class="mg-handle" data-i="${i}" aria-label="Move ${esc(e.name)}. Arrow keys move it.">${ICON.grip}</button>`
+        : '';
+      return `<div class="mg-erow" data-i="${i}">${handle}<button class="mg-row" data-act="editEnvelope" data-name="${esc(e.name)}">
           <div class="mg-main"><div class="mg-name">${esc(e.name)}</div><div class="mg-meta">${tags}</div></div>
           <div style="text-align:right"><div class="mg-amt">${what}</div>${e.active && e.started ? `<div class="mg-meta" style="justify-content:flex-end">balance ${rp(e.balance)}</div>` : ''}</div>
           ${ICON.chev}
-        </button>`;
+        </button></div>`;
     }).join('');
     const ov = env.overrides || [];
     const ovRows = ov.map((o) => `<button class="mg-row" data-act="editOverride" data-env="${esc(o.envelope)}" data-month="${esc(o.month)}">
@@ -234,10 +351,10 @@
         ${warn}
       </div>
       <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
-      <section class="mg-panel list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
+      <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-h2"><span>One-off amounts</span><button class="mg-add" data-act="newOverride" ${list.length ? '' : 'disabled'}>+ Add</button></div>
       <section class="mg-panel list" aria-label="One-off amounts">${ovRows || '<div class="mg-empty">None. Use one to fund an envelope differently for a single pay cycle, e.g. more groceries in the Lebaran month.</div>'}</section>
-      <p class="mg-note">An envelope is funded every payday (25th) out of your day-to-day total; the weekly allowance is what's left. Choose which categories it pays for on the Categories tab.</p>`;
+      <p class="mg-note">An envelope is funded every payday (25th) out of your day-to-day total; the weekly allowance is what's left.</p>`;
   }
 
   // ---- Categories tab ----------------------------------------------------
@@ -310,7 +427,15 @@
       <label class="mg-field"><span>Start month</span><input class="mg-input" id="mg-e-start" type="month" value="${esc(e.startMonth || '')}" /><small>The payday month funding starts: Dec 2026 = the 25 Dec payday. Spending before it stays in the weekly budget.</small></label>
       <label class="mg-check"><input type="checkbox" id="mg-e-active" ${e.active !== false ? 'checked' : ''} /> Active</label>
       <label class="mg-field"><span>Notes</span><input class="mg-input" id="mg-e-notes" value="${esc(e.notes || '')}" /></label>
-      ${!isNew ? `<div class="mg-field"><span>Pays for</span><small>${e.categories && e.categories.length ? esc(e.categories.join(', ')) : 'No categories yet.'} Change this on the Categories tab.</small></div>` : '<small class="mg-note" style="margin:0">After saving, pick the categories it pays for on the Categories tab.</small>'}
+      <div class="mg-field"><span>Pays for</span>
+        <div class="mg-chips" id="mg-e-cats"></div>
+        <div class="mg-newcat">
+          <input class="mg-input" id="mg-nc-name" maxlength="60" placeholder="New category" aria-label="New category name" />
+          <input class="mg-input" id="mg-nc-group" list="mg-nc-groups" placeholder="Group" aria-label="New category group" />
+          <button type="button" class="mg-btn ghost" id="mg-nc-add">Add</button>
+          <datalist id="mg-nc-groups">${[...new Set((cats.categories || []).map((x) => x.group))].map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist>
+        </div>
+      </div>
       <div class="mg-form-error" role="alert"></div>
       <div id="mg-confirm-slot"></div>
       <div class="mg-actions">
@@ -319,6 +444,43 @@
         <button class="mg-btn ghost" data-close>Cancel</button>
         <button class="mg-btn primary" id="mg-e-save">Save</button>
       </div>`, '#mg-e-name');
+    // Pays for: existing categories (picked = pointing at this envelope;
+    // picking one from another envelope moves it) plus new ones typed here.
+    const picked = new Set((cats.categories || []).filter((c) => c.envelope && !isNew && keyOf(c.envelope) === keyOf(e.name)).map((c) => keyOf(c.name)));
+    const newCats = [];
+    const drawCats = () => {
+      const shown = (cats.categories || []).filter((c) => c.active !== false || picked.has(keyOf(c.name)));
+      let group = null;
+      const chips = [];
+      shown.forEach((c) => {
+        if (c.group !== group) { group = c.group; chips.push(`<span class="mg-chip-g">${esc(group || 'Other')}</span>`); }
+        const on = picked.has(keyOf(c.name));
+        const other = c.envelope && (isNew || keyOf(c.envelope) !== keyOf(e.name)) ? `<small>in ${esc(c.envelope)}</small>` : '';
+        chips.push(`<button type="button" class="mg-chip" data-cat="${esc(c.name)}" aria-pressed="${on}">${esc(c.name)}${other}</button>`);
+      });
+      newCats.forEach((c, i) => chips.push(`<button type="button" class="mg-chip" data-new="${i}" aria-pressed="true">${esc(c.name)}<small>new</small></button>`));
+      const box = sheet.querySelector('#mg-e-cats');
+      box.innerHTML = chips.join('') || '<small>No categories yet.</small>';
+      box.querySelectorAll('[data-cat]').forEach((b) => b.addEventListener('click', () => {
+        const k = keyOf(b.dataset.cat);
+        if (picked.has(k)) picked.delete(k); else picked.add(k);
+        b.setAttribute('aria-pressed', picked.has(k));
+      }));
+      box.querySelectorAll('[data-new]').forEach((b) => b.addEventListener('click', () => { newCats.splice(Number(b.dataset.new), 1); drawCats(); }));
+    };
+    drawCats();
+    const addNew = () => {
+      const name = val('#mg-nc-name').trim().replace(/\s+/g, ' ');
+      if (!name) return;
+      const existing = (cats.categories || []).find((c) => keyOf(c.name) === keyOf(name));
+      if (existing) picked.add(keyOf(existing.name));
+      else if (!newCats.some((c) => keyOf(c.name) === keyOf(name))) newCats.push({ name, group: val('#mg-nc-group').trim() });
+      sheet.querySelector('#mg-nc-name').value = '';
+      drawCats();
+      sheet.querySelector('#mg-nc-name').focus();
+    };
+    sheet.querySelector('#mg-nc-add').addEventListener('click', addNew);
+    sheet.querySelector('#mg-nc-name').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addNew(); } });
     let kind = e.kind;
     sheet.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
       kind = b.dataset.kind;
@@ -342,6 +504,8 @@
           startMonth: val('#mg-e-start'),
           active: checked('#mg-e-active'),
           notes: val('#mg-e-notes'),
+          categories: (cats.categories || []).filter((c) => picked.has(keyOf(c.name))).map((c) => c.name),
+          newCategories: newCats,
         },
       };
       const r = await postJson('/api/cashflow-summary?action=envelope-save', body);

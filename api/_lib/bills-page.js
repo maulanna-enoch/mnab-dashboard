@@ -9,8 +9,9 @@
 //                so nothing is counted twice.
 //   commitments  "What am I signed up for?" Grouped by how it's paid:
 //                from cash, or on each card (with that card's statements).
-//   outlook      "When does it get lighter?" Committed as % of salary for
-//                13 months, and the drop-off timeline that explains it.
+//   outlook      "When does it get lighter?" Committed (Rp and % of salary)
+//                from 3 months back to 9 ahead, and the drop-off timeline
+//                that explains it.
 //
 // Inputs:
 //   registry  fetchInstallmentRows() rows (api/_lib/bills.js has the rules)
@@ -49,7 +50,8 @@ const { statementsFor, isCreditCardType, STATEMENT_CLOSE_DAY, STATUS_OPEN, STATU
 const PAYROLL_DAY = 25;
 const DUE_SOON_DAYS = 3;
 const MISMATCH_TOLERANCE = 0.5;
-const COMMITTED_MONTHS = 13; // this month + the next 12
+const COMMITTED_BACK = 3; // months before this one
+const COMMITTED_AHEAD = 9; // months after this one
 const DROP_OFF_MONTHS = 60; // about five years ahead, past 2030
 const STATEMENT_HISTORY = 3; // open statement + the two before it
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -518,10 +520,11 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
   // same rule as statement contents (countsInMonth).
   const counts = (r, month) => countsInMonth(r, month, ctx);
   const committed = [];
-  for (let i = 0; i < COMMITTED_MONTHS; i += 1) {
+  for (let i = -COMMITTED_BACK; i <= COMMITTED_AHEAD; i += 1) {
     const c = committedInMonth(registry, addMonths(thisMonth, i), counts);
     committed.push({
       month: c.month,
+      offset: i, // months from this one: <0 past, 0 this month
       total: c.total,
       pctOfSalary: salary ? Math.round((c.total / salary) * 1000) / 10 : null,
     });
