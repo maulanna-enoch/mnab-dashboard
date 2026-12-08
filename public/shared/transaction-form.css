@@ -10,7 +10,7 @@
      area) rather than a hard-coded figure, so the two can't drift apart
      when the bar is resized. */
   position: fixed;
-  bottom: calc(var(--bnv-height, 64px) + 16px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bnv-height, 64px) + 16px + env(safe-area-inset-bottom) - var(--vp-gap, 0px));
   /* Never under a landscape notch / rounded corner either. */
   /* Pinned to the right edge of the centered content column (16px inset),
      not the viewport -- half of --page-max-width (shared/responsive.css)
@@ -39,7 +39,7 @@
 .txf-toast {
   /* Just above the FAB: bar + 16px gap + 56px FAB + 16px gap. */
   position: fixed;
-  bottom: calc(var(--bnv-height, 64px) + 88px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bnv-height, 64px) + 88px + env(safe-area-inset-bottom) - var(--vp-gap, 0px));
   left: 50%;
   transform: translateX(-50%);
   background: var(--line);
