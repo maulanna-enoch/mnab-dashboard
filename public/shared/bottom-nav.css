@@ -43,3 +43,110 @@
 .bnv-tab.bnv-active {
   color: var(--accent, #22c55e);
 }
+
+/* Sidebar (issue #69). Hidden below 1024px, where the bottom bar above is
+   unchanged. From 1024px (shared/responsive.css's widest breakpoint) the
+   sidebar replaces the bar:
+   - --bnv-height drops to 0, so everything that clears the bar (page
+     bottom padding, the bulk-action bar, the + button's toast) sits on the
+     bottom edge instead;
+   - <html> gets a left padding of --bnv-side-width, so each page's own
+     centred body column moves right of the sidebar with no page changes;
+   - fixed full-width bars (.blk-bar) start at the sidebar's edge.
+   The + button (.txf-fab) is hidden in transaction-form.css; the sidebar's
+   Add transaction button clicks it instead. */
+:root { --bnv-side-width: 240px; }
+.bnv-side { display: none; }
+
+@media (min-width: 1024px) {
+  :root { --bnv-height: 0px; }
+  html { padding-left: var(--bnv-side-width); }
+  .bnv-bar { display: none; }
+  .blk-bar { left: var(--bnv-side-width); }
+
+  .bnv-side {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--bnv-side-width);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 20px 12px calc(16px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+    background: var(--nav-bg);
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+    z-index: 10;
+  }
+  .bnv-side-brand {
+    padding: 4px 12px 16px;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .bnv-side-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    margin-bottom: 14px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .bnv-side-tab,
+  .bnv-side-link {
+    display: flex;
+    align-items: center;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+  .bnv-side-tab {
+    gap: 12px;
+    height: 44px;
+    padding: 0 12px;
+    color: var(--text-3);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .bnv-side-label { flex: 1; }
+  .bnv-side-key {
+    font: inherit;
+    font-size: 11px;
+    color: var(--dim);
+  }
+  .bnv-side-head {
+    padding: 18px 12px 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .bnv-side-link {
+    height: 38px;
+    padding: 0 12px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .bnv-side-tab:hover,
+  .bnv-side-link:hover { background: rgba(var(--ov), 0.05); }
+  .bnv-side .bnv-active {
+    background: rgba(var(--ov), 0.07);
+    color: var(--accent);
+  }
+  .bnv-side-foot {
+    margin-top: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+}

@@ -2249,6 +2249,16 @@
     loadAccounts();
     loadPayees();
     loadBillRegistry();
+
+    // ?add=1 opens Add transaction on load (issue #69): the sidebar's Add
+    // button sends pages without their own + button here. The param is
+    // dropped from the URL so a reload doesn't reopen the form.
+    if (state.fab.style.display !== 'none' && global.location && /[?&]add=1(&|$)/.test(global.location.search)) {
+      const url = new URL(global.location.href);
+      url.searchParams.delete('add');
+      global.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      open(null);
+    }
   }
 
   global.TransactionForm = { mount, open, close, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck };
