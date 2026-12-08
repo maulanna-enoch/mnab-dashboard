@@ -36,6 +36,12 @@
   z-index: 11;
 }
 
+/* From 1024px the sidebar's Add transaction button (shared/bottom-nav.js)
+   takes the + button's place; the hidden button still opens the form. */
+@media (min-width: 1024px) {
+  .txf-fab { display: none; }
+}
+
 .txf-toast {
   /* Just above the FAB: bar + 16px gap + 56px FAB + 16px gap. */
   position: fixed;
