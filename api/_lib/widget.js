@@ -5,9 +5,11 @@
 // computeWeek() result as Home's "Left this week", which the caller builds
 // through fetchBudgetContext() so envelopes are taken out the same way.
 //
-// Auth: the widget can't sign in, so it sends WIDGET_TOKEN (a Vercel env
-// var) as "Authorization: Bearer <token>". Without WIDGET_TOKEN set, the
-// endpoint answers 503 rather than serving budget figures to anyone.
+// Auth: production sits behind Vercel Authentication, so the widget sends
+// Vercel's Protection Bypass for Automation secret
+// (x-vercel-protection-bypass); that's what keeps this endpoint private.
+// WIDGET_TOKEN (a Vercel env var) is an optional second lock: when set,
+// requests also need "Authorization: Bearer <WIDGET_TOKEN>".
 // See docs/scriptable-widget.md.
 
 const crypto = require('crypto');

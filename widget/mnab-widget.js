@@ -6,7 +6,10 @@
 
 // ---- Fill these in -------------------------------------------------------
 const BASE_URL = 'https://mnab-dashboard.vercel.app';
-const TOKEN = 'PASTE_WIDGET_TOKEN_HERE'; // same value as WIDGET_TOKEN in Vercel
+// Vercel → Settings → Deployment Protection → Protection Bypass for Automation
+const BYPASS = 'PASTE_VERCEL_BYPASS_SECRET_HERE';
+// Only if you set WIDGET_TOKEN in Vercel; otherwise leave ''.
+const TOKEN = '';
 // ---------------------------------------------------------------------------
 
 const C = {
@@ -42,11 +45,16 @@ async function load() {
   const path = fm.joinPath(fm.documentsDirectory(), CACHE);
   try {
     const req = new Request(BASE_URL + '/api/cashflow-summary?action=widget');
-    req.headers = { Authorization: 'Bearer ' + TOKEN };
+    req.headers = { 'x-vercel-protection-bypass': BYPASS };
+    if (TOKEN) req.headers.Authorization = 'Bearer ' + TOKEN;
     req.timeoutInterval = 20;
-    const data = await req.loadJSON();
+    const text = await req.loadString();
     const status = req.response && req.response.statusCode;
-    if (status !== 200) throw new Error((data && data.error) || 'HTTP ' + status);
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) { data = null; }
+    // Vercel's sign-in page instead of JSON: the bypass secret is wrong or missing.
+    if (!data) throw new Error(status === 401 || status === 403 || /vercel/i.test(text) ? 'Vercel sign-in: check BYPASS' : 'HTTP ' + status);
+    if (status !== 200) throw new Error(data.error || 'HTTP ' + status);
     fm.writeString(path, JSON.stringify(data));
     return { data, stale: false };
   } catch (err) {

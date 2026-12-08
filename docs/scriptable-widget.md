@@ -19,26 +19,31 @@ and you're looking at the last good numbers.
 
 ## Setup (once)
 
-### 1. Make a token and add it to Vercel
+### 1. Get Vercel's bypass secret
 
-The widget can't sign in, so it sends a secret instead.
+Production is behind Vercel Authentication (Deployment Protection), and
+Scriptable can't sign in to Vercel. Vercel's **Protection Bypass for
+Automation** gives a secret that lets a script through instead.
 
-1. Make a long random string, e.g. on a Mac: `openssl rand -hex 24`
-   (or any password manager's generator, 40+ characters, letters and digits).
-2. Vercel → **mnab-dashboard** → Settings → Environment Variables → add
-   **`WIDGET_TOKEN`** = that string, for Production (and Preview if you like).
-3. **Redeploy** (Deployments → latest → ⋯ → Redeploy). Env vars only apply to
-   new deployments.
+1. Vercel → **mnab-dashboard** → Settings → **Deployment Protection** →
+   **Protection Bypass for Automation** → add a secret (Vercel generates it).
+2. Copy it. Treat it like a password: it gets past the sign-in on every
+   page and API route, not just the widget.
 
-Check it from a terminal:
+Check it from a terminal (after this PR is merged and deployed):
 
 ```sh
 curl -s https://mnab-dashboard.vercel.app/api/cashflow-summary?action=widget \
-  -H "Authorization: Bearer YOUR_TOKEN"
+  -H "x-vercel-protection-bypass: YOUR_BYPASS_SECRET"
 ```
 
-You should get JSON with `today` and `week`. `401` = wrong token;
-`503` = `WIDGET_TOKEN` isn't set on the running deployment yet.
+You should get JSON with `today` and `week`. An HTML page back means the
+secret is wrong.
+
+**Optional second lock: `WIDGET_TOKEN`.** To make the widget endpoint ask
+for its own token too, add a `WIDGET_TOKEN` environment variable in Vercel
+(e.g. `openssl rand -hex 24`), redeploy, and put the same value in the
+script's `TOKEN`. Leave it unset and the bypass secret alone is enough.
 
 ### 2. Add the script to Scriptable
 
@@ -48,7 +53,8 @@ You should get JSON with `today` and `week`. `401` = wrong token;
    Easiest: open the file on GitHub on the phone → **Raw** → select all → copy.
 4. At the top, set:
    - `BASE_URL` — your dashboard address (default `https://mnab-dashboard.vercel.app`)
-   - `TOKEN` — the same string as `WIDGET_TOKEN`
+   - `BYPASS` — the Vercel bypass secret from step 1
+   - `TOKEN` — leave `''`, unless you set `WIDGET_TOKEN`
 5. Tap the title at the top and rename it **MNAB**.
 6. Tap ▶︎ to run it: a medium preview should show your numbers.
 
@@ -73,7 +79,7 @@ Scriptable and run **MNAB** once, which refreshes the widgets too.
 ## How it works
 
 ```
-Scriptable (phone) ──GET, Bearer WIDGET_TOKEN──▶ /api/cashflow-summary?action=widget
+Scriptable (phone) ──GET, x-vercel-protection-bypass──▶ /api/cashflow-summary?action=widget
                                                    │ fetchBudgetContext()  (envelopes taken out)
                                                    │ computeWeek()         (same as Home)
                                                    ▼
@@ -83,7 +89,7 @@ Scriptable (phone) ──GET, Bearer WIDGET_TOKEN──▶ /api/cashflow-summary
                                        updatedAt }
 ```
 
-- Code: `api/_lib/widget.js` (token check + payload), the `widget` action in
+- Code: `api/_lib/widget.js` (optional token check + payload), the `widget` action in
   `api/cashflow-summary.js`, and the phone script in `widget/mnab-widget.js`.
   No new Vercel function (the 12-function cap is full).
 - `today` is `null` when the daily soft budget is off
@@ -92,11 +98,9 @@ Scriptable (phone) ──GET, Bearer WIDGET_TOKEN──▶ /api/cashflow-summary
 - The script keeps the last good response in Scriptable's own storage, so a
   failed fetch (offline, a cold start timing out) still shows numbers.
 
-## Changing or revoking the token
+## Changing or revoking the secret
 
-If the phone is lost or the token leaks: change `WIDGET_TOKEN` in Vercel,
-redeploy, and paste the new value into the script. The old token stops
-working at once.
-
-Note that the other dashboard endpoints have no sign-in of their own; the
-token only guards this one.
+If the phone is lost or the secret leaks: in Vercel's Protection Bypass for
+Automation, delete that secret and add a new one, then paste the new value
+into the script. The old one stops working at once. (Same for `WIDGET_TOKEN`
+if you use it: change it in Vercel, redeploy, update the script.)

@@ -25,8 +25,9 @@
 //
 // GET ?action=widget          -> today's and this week's budget left, for
 //                                the Scriptable iPhone widget
-//                                (api/_lib/widget.js). Needs
-//                                "Authorization: Bearer <WIDGET_TOKEN>".
+//                                (api/_lib/widget.js). When WIDGET_TOKEN
+//                                is set, needs "Authorization: Bearer
+//                                <WIDGET_TOKEN>".
 //
 // GET ?action=where           -> Where it went (Debt Exit WS8): Variable
 //                                spending by category and payee for a week
@@ -207,11 +208,7 @@ async function actionWeek(req, res) {
 }
 
 async function actionWidget(req, res) {
-  if (!process.env.WIDGET_TOKEN) {
-    res.status(503).json({ error: 'Widget is not configured: set WIDGET_TOKEN in Vercel.' });
-    return;
-  }
-  if (!widget.tokenMatches(req.headers && req.headers.authorization)) {
+  if (process.env.WIDGET_TOKEN && !widget.tokenMatches(req.headers && req.headers.authorization)) {
     res.status(401).json({ error: 'Bad or missing bearer token' });
     return;
   }

@@ -188,7 +188,7 @@ mnab-dashboard/
   api/_lib/week.js                    Weekly budget engine (see "Weekly budget" below)
   api/_lib/where.js                   Where it went: spending by category / payee per week or month
   api/_lib/steals.js                  Steals summary (mirrors the Steals Summary tab) and log writes
-  api/_lib/widget.js                  iPhone widget payload + WIDGET_TOKEN check (docs/scriptable-widget.md)
+  api/_lib/widget.js                  iPhone widget payload + optional WIDGET_TOKEN check (docs/scriptable-widget.md)
   api/cashflow-summary.js             Home's data: ?action=settings returns the Settings tab (typed, with defaults)
                                       ?action=week returns the weekly budget (allowance, left, history)
                                       ?action=where returns spending by category and payee (Where it went)
@@ -335,7 +335,8 @@ weeks, oldest first, each with `kept`), `streak` (weeks kept in a row),
 payees, as below). All amounts are whole rupiah.
 
 **iPhone widget.** `?action=widget` returns just today's and this week's
-left for the Scriptable widget, behind a bearer token (`WIDGET_TOKEN`).
+left for the Scriptable widget, which gets past Vercel Authentication with a
+protection bypass secret (optionally also a `WIDGET_TOKEN` bearer token).
 Setup: [`docs/scriptable-widget.md`](docs/scriptable-widget.md).
 
 ## Where it went (`?action=where`)
