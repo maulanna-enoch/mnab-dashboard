@@ -13,7 +13,8 @@
 :root { --bnv-height: 64px; }
 .bnv-bar {
   position: fixed;
-  bottom: 0;
+  /* --vp-gap: see ViewportGap in bottom-nav.js (iOS short-viewport fix). */
+  bottom: calc(0px - var(--vp-gap, 0px));
   left: 0;
   right: 0;
   display: flex;
@@ -42,4 +43,18 @@
 }
 .bnv-tab.bnv-active {
   color: var(--accent, #22c55e);
+}
+.bnv-debug {
+  position: fixed;
+  top: calc(8px + env(safe-area-inset-top));
+  left: 8px;
+  right: 8px;
+  z-index: 100;
+  white-space: pre-wrap;
+  font: 11px/1.4 ui-monospace, Menlo, monospace;
+  color: var(--text);
+  background: var(--nav-bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
 }

@@ -88,7 +88,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(var(--bnv-height, 64px) + 12px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bnv-height, 64px) + 12px + env(safe-area-inset-bottom) - var(--vp-gap, 0px));
   z-index: 11;
   display: none;
   /* Side gutter lives here as padding on the flex container, not as a
