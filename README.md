@@ -188,11 +188,13 @@ mnab-dashboard/
   api/_lib/week.js                    Weekly budget engine (see "Weekly budget" below)
   api/_lib/where.js                   Where it went: spending by category / payee per week or month
   api/_lib/steals.js                  Steals summary (mirrors the Steals Summary tab) and log writes
+  api/_lib/widget.js                  iPhone widget payload + WIDGET_TOKEN check (docs/scriptable-widget.md)
   api/cashflow-summary.js             Home's data: ?action=settings returns the Settings tab (typed, with defaults)
                                       ?action=week returns the weekly budget (allowance, left, history)
                                       ?action=where returns spending by category and payee (Where it went)
                                       ?action=debt returns the actual hole and debt projection
                                       ?action=steals returns the Steals log + summary (/steals)
+                                      ?action=widget returns today's / this week's left for the iPhone widget
                                       POST ?action=settings-save / steal-save / steal-delete
   api/push.js                         Web Push: device subscriptions + the notify call EmailImport.gs makes
   api/installments-summary.js         Sum of active Installment amounts (excludes Bills);
@@ -208,6 +210,7 @@ mnab-dashboard/
   public/cashflow/index.html          Cash Flow page (linked from home)
   public/installments/index.html      Installments & Bills page (linked from home)
   public/transactions/index.html      Transactions page: feed + add/edit/delete form (linked from home)
+  widget/mnab-widget.js               Scriptable script for the iPhone widget (docs/scriptable-widget.md)
   vercel.json                         Enables clean URLs (e.g. /installments instead of /installments.html)
   package.json                        Dependency: googleapis
   .env.example                        Reference for the env vars above (don't commit real secrets)
@@ -330,6 +333,10 @@ Response: `week` (`start`, `end`, `allowance`, `carryIn`, `available`,
 weeks, oldest first, each with `kept`), `streak` (weeks kept in a row),
 `excluded`, `warnings`, and `where` (this week's categories and top three
 payees, as below). All amounts are whole rupiah.
+
+**iPhone widget.** `?action=widget` returns just today's and this week's
+left for the Scriptable widget, behind a bearer token (`WIDGET_TOKEN`).
+Setup: [`docs/scriptable-widget.md`](docs/scriptable-widget.md).
 
 ## Where it went (`?action=where`)
 

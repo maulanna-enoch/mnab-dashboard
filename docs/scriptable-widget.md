@@ -1,0 +1,102 @@
+# iPhone widget (Scriptable)
+
+A home-screen or Lock Screen widget showing what's left **today** and **this
+budget week**: the same figures as Home's "Left this week" card and today's
+soft budget.
+
+| Size | Shows |
+|---|---|
+| Home, small | Today left (of today's budget) · this week left, days left |
+| Home, medium | Today and this week side by side, with the week range |
+| Lock Screen, rectangular | Today and week, one line each |
+| Lock Screen, inline | `Today 85rb · Wk 410rb` |
+| Lock Screen, circular | Today left (or the week's, when there's no today figure) |
+
+Amounts turn red when over. Once the week is over, today's figure goes
+away (as on Home) and the widget shows the week alone. Tapping the widget opens MNAB Home. The time at
+the bottom is when the numbers were fetched; a `⚠︎` means the fetch failed
+and you're looking at the last good numbers.
+
+## Setup (once)
+
+### 1. Make a token and add it to Vercel
+
+The widget can't sign in, so it sends a secret instead.
+
+1. Make a long random string, e.g. on a Mac: `openssl rand -hex 24`
+   (or any password manager's generator, 40+ characters, letters and digits).
+2. Vercel → **mnab-dashboard** → Settings → Environment Variables → add
+   **`WIDGET_TOKEN`** = that string, for Production (and Preview if you like).
+3. **Redeploy** (Deployments → latest → ⋯ → Redeploy). Env vars only apply to
+   new deployments.
+
+Check it from a terminal:
+
+```sh
+curl -s https://mnab-dashboard.vercel.app/api/cashflow-summary?action=widget \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+You should get JSON with `today` and `week`. `401` = wrong token;
+`503` = `WIDGET_TOKEN` isn't set on the running deployment yet.
+
+### 2. Add the script to Scriptable
+
+1. Install **Scriptable** from the App Store (free).
+2. Open Scriptable → **+** (new script).
+3. Paste the whole of [`widget/mnab-widget.js`](../widget/mnab-widget.js).
+   Easiest: open the file on GitHub on the phone → **Raw** → select all → copy.
+4. At the top, set:
+   - `BASE_URL` — your dashboard address (default `https://mnab-dashboard.vercel.app`)
+   - `TOKEN` — the same string as `WIDGET_TOKEN`
+5. Tap the title at the top and rename it **MNAB**.
+6. Tap ▶︎ to run it: a medium preview should show your numbers.
+
+### 3. Put it on the Home Screen
+
+1. Long-press the Home Screen → **Edit** → **Add Widget** → **Scriptable**.
+2. Pick **small** or **medium** → **Add Widget**.
+3. Long-press the new widget → **Edit Widget** → **Script** → **MNAB**.
+   Leave "When Interacting" as **Open URL** (the widget sets MNAB Home as
+   its link).
+
+Lock Screen: long-press the Lock Screen → **Customize** → Lock Screen → tap
+the widget area → **Scriptable** → pick a shape → tap it → Script **MNAB**.
+
+## How fresh are the numbers?
+
+iOS decides when widgets refresh, usually every 15–60 minutes, less often
+on low battery. The script asks for 15 minutes but iOS may stretch it.
+So a swipe you just logged can take a while to show. To force it: open
+Scriptable and run **MNAB** once, which refreshes the widgets too.
+
+## How it works
+
+```
+Scriptable (phone) ──GET, Bearer WIDGET_TOKEN──▶ /api/cashflow-summary?action=widget
+                                                   │ fetchBudgetContext()  (envelopes taken out)
+                                                   │ computeWeek()         (same as Home)
+                                                   ▼
+                                     { today: {budget, spent, left, over},
+                                       week: {start, end, daysLeft, available,
+                                              spent, left, over, perDay},
+                                       updatedAt }
+```
+
+- Code: `api/_lib/widget.js` (token check + payload), the `widget` action in
+  `api/cashflow-summary.js`, and the phone script in `widget/mnab-widget.js`.
+  No new Vercel function (the 12-function cap is full).
+- `today` is `null` when the daily soft budget is off
+  (`daily_soft_budget_enabled` in Settings) or the week is already over;
+  `week.left` is `null` when no allowance is set.
+- The script keeps the last good response in Scriptable's own storage, so a
+  failed fetch (offline, a cold start timing out) still shows numbers.
+
+## Changing or revoking the token
+
+If the phone is lost or the token leaks: change `WIDGET_TOKEN` in Vercel,
+redeploy, and paste the new value into the script. The old token stops
+working at once.
+
+Note that the other dashboard endpoints have no sign-in of their own; the
+token only guards this one.
