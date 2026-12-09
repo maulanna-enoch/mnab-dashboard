@@ -27,16 +27,19 @@
   const WRITE_TOKEN = '8b10b1f409aa31c1f25bf2890f69480a31e2cbe5639b0f8e';
 
   const FORM_HTML = `
-    <button class="txf-fab" id="txf-fab">+</button>
-    <div class="txf-toast" id="txf-toast">Saved</div>
+    <button class="txf-fab" id="txf-fab" aria-label="Add transaction">+</button>
+    <div class="txf-toast" id="txf-toast" role="status" aria-live="polite"><span class="txf-toast-msg" id="txf-toast-msg">Saved</span><span class="txf-toast-actions" id="txf-toast-actions"></span></div>
 
     <div class="txf-overlay" id="txf-overlay">
-      <div class="txf-sheet">
+      <div class="txf-sheet" id="txf-sheet" role="dialog" aria-labelledby="txf-sheet-title">
         <div class="txf-sheet-header">
+          <button type="button" class="txf-sheet-close" id="txf-sheet-close" aria-label="Close">&times;</button>
           <div class="txf-sheet-title" id="txf-sheet-title">Add transaction</div>
-          <button type="button" class="txf-sheet-close" id="txf-sheet-close">&times;</button>
+          <span class="txf-esc-hint" aria-hidden="true">Esc</span>
+          <button type="button" class="txf-head-save" id="txf-save-btn">Save</button>
         </div>
 
+        <div class="txf-body" id="txf-body">
         <div class="txf-match-banner" id="txf-match-banner" style="display:none;">
           <div class="txf-match-banner-text">This imported transaction looks like it matches one you entered manually.</div>
           <div class="txf-match-banner-actions">
@@ -45,131 +48,173 @@
           </div>
         </div>
 
-        <div class="txf-toggle-row" id="txf-type-toggle">
-          <button class="txf-toggle-btn" data-type="Expense">Expense</button>
-          <button class="txf-toggle-btn" data-type="Income">Income</button>
-          <button class="txf-toggle-btn" data-type="Transfer" id="txf-type-transfer-btn">Transfer</button>
+        <div class="txf-toggle-row txf-type-row" id="txf-type-toggle" role="group" aria-label="Type">
+          <button type="button" class="txf-toggle-btn" data-type="Expense">Expense</button>
+          <button type="button" class="txf-toggle-btn" data-type="Income">Income</button>
+          <button type="button" class="txf-toggle-btn" data-type="Transfer" id="txf-type-transfer-btn">Transfer</button>
         </div>
 
         <label class="txf-amount-block" for="txf-f-amount">
           <div class="txf-amount-label">Amount</div>
           <div class="txf-amount-row">
             <span class="txf-amount-currency" id="txf-amount-currency">Rp</span>
-            <input id="txf-f-amount" class="txf-amount-input" type="text" inputmode="numeric" placeholder="0" />
+            <input id="txf-f-amount" class="txf-amount-input" type="text" inputmode="numeric" placeholder="0" autocomplete="off" />
           </div>
           <div class="txf-amount-rule"></div>
         </label>
 
         <div id="txf-payee-group">
-        <label class="txf-field-label">Payee</label>
+        <label class="txf-field-label" for="txf-f-payee">Payee</label>
         <div class="txf-payee-row">
-          <input id="txf-f-payee" class="txf-field txf-payee-input" type="text" placeholder="e.g. Sushi Hiro, Plaza Indonesia" list="txf-payee-list" autocomplete="off" />
+          <input id="txf-f-payee" class="txf-field txf-payee-input" type="text" placeholder="Who did you pay?" autocomplete="off" autocapitalize="words" enterkeyhint="done" />
           <div class="txf-loc-control">
-            <button type="button" class="txf-loc-toggle" id="txf-loc-toggle" title="Save this location for this payee" style="display:none;">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.3"/></svg>
+            <button type="button" class="txf-loc-toggle" id="txf-loc-toggle" title="Save this location for this payee" aria-label="Save this location for this payee" style="display:none;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.1-7-11.5A7 7 0 0 1 19 9.5C19 14.9 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.3"/></svg>
             </button>
             <div class="txf-loc-dist" id="txf-loc-dist"></div>
           </div>
         </div>
-        <datalist id="txf-payee-list"></datalist>
+        <div class="txf-payee-sugg" id="txf-payee-sugg" aria-label="Payee suggestions"></div>
         <div class="txf-loc-hint" id="txf-loc-hint" style="display:none;"></div>
         </div>
 
-        <label class="txf-field-label" id="txf-sof-label" for="txf-f-sof">Account (SOF)</label>
-        <select id="txf-f-sof" class="txf-field"></select>
+        <div class="txf-bill-suggest" id="txf-bill-suggest" style="display:none;"></div>
 
-        <div id="txf-transfer-to-group" style="display:none;">
-          <label class="txf-field-label" id="txf-to-label" for="txf-f-to">To account</label>
-          <select id="txf-f-to" class="txf-field"></select>
+        <div class="txf-chips" id="txf-chips">
+          <button type="button" class="txf-chip" data-panel="account"><span class="txf-chip-label">Account</span><span class="txf-chip-value"></span></button>
+          <button type="button" class="txf-chip" data-panel="date"><span class="txf-chip-label">Date</span><span class="txf-chip-value"></span></button>
+          <button type="button" class="txf-chip" data-panel="category"><span class="txf-chip-label">Category</span><span class="txf-chip-value"></span></button>
+          <button type="button" class="txf-chip" data-panel="more"><span class="txf-chip-label">More</span><span class="txf-chip-value"></span></button>
         </div>
 
-        <div class="txf-pair-block" id="txf-pair-block" style="display:none;">
-          <div class="txf-pair-title" id="txf-pair-title"></div>
-          <div id="txf-pair-list"></div>
+        <div id="txf-form-error" class="txf-error" role="alert" style="display:none;"></div>
         </div>
 
-        <div class="txf-row-2">
-          <div>
-            <label class="txf-field-label">Date</label>
-            <input id="txf-f-date" class="txf-field" type="date" />
+        <div class="txf-tray" id="txf-tray" data-panel="keypad">
+          <div class="txf-tray-head">
+            <span class="txf-tray-title" id="txf-tray-title">Amount</span>
+            <button type="button" class="txf-tray-done" id="txf-tray-done">Done</button>
           </div>
-          <div>
-            <label class="txf-field-label" id="txf-month-label" for="txf-f-month">Billing month</label>
-            <input id="txf-f-month" class="txf-field" type="month" />
+          <div class="txf-tray-body" id="txf-tray-body">
+
+            <section class="txf-panel txf-panel-keypad" data-panel="keypad" aria-label="Amount keypad">
+              <div class="txf-keypad" id="txf-keypad">
+                <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+                <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+                <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+                <button type="button" data-key="000">000</button><button type="button" data-key="0">0</button><button type="button" data-key="del" aria-label="Delete digit">&#9003;</button>
+              </div>
+            </section>
+
+            <section class="txf-panel" data-panel="account" aria-label="Account">
+              <label class="txf-field-label" id="txf-sof-label" for="txf-f-sof">Account</label>
+              <div class="txf-opt-list" id="txf-sof-list" role="listbox" aria-labelledby="txf-sof-label"></div>
+              <select id="txf-f-sof" class="txf-field txf-native-sof"></select>
+
+              <div id="txf-transfer-to-group" style="display:none;">
+                <label class="txf-field-label" id="txf-to-label" for="txf-f-to">To account</label>
+                <div class="txf-opt-list" id="txf-to-list" role="listbox" aria-labelledby="txf-to-label"></div>
+                <select id="txf-f-to" class="txf-field txf-native-sof"></select>
+              </div>
+
+              <div class="txf-pair-block" id="txf-pair-block" style="display:none;">
+                <div class="txf-pair-title" id="txf-pair-title"></div>
+                <div id="txf-pair-list"></div>
+              </div>
+              <div class="txf-transfer-hint" id="txf-transfer-hint" style="display:none;"></div>
+              <div class="txf-billed-check" id="txf-billed-check"></div>
+            </section>
+
+            <section class="txf-panel" data-panel="date" aria-label="Date">
+              <div class="txf-quick-dates" id="txf-quick-dates"></div>
+              <div class="txf-row-2">
+                <div>
+                  <label class="txf-field-label" for="txf-f-date">Date</label>
+                  <input id="txf-f-date" class="txf-field" type="date" />
+                </div>
+                <div>
+                  <label class="txf-field-label" id="txf-month-label" for="txf-f-month">Billing month</label>
+                  <input id="txf-f-month" class="txf-field" type="month" />
+                </div>
+              </div>
+              <div class="txf-row-2" id="txf-to-month-row" style="display:none;">
+                <div></div>
+                <div>
+                  <label class="txf-field-label" id="txf-to-month-label" for="txf-f-to-month">To billing month</label>
+                  <input id="txf-f-to-month" class="txf-field" type="month" />
+                </div>
+              </div>
+            </section>
+
+            <section class="txf-panel" data-panel="category" aria-label="Category">
+              <div class="txf-cat-group" id="txf-cat-group" style="display:none;">
+                <div class="txf-cat-head">
+                  <label class="txf-field-label" for="txf-cat-btn" id="txf-cat-label">Category</label>
+                  <button type="button" class="txf-link-btn" id="txf-split-toggle" style="display:none;">Split</button>
+                </div>
+                <div id="txf-cat-single">
+                  <div class="txf-cat-grid" id="txf-cat-grid"></div>
+                  <button type="button" class="txf-cat-btn" id="txf-cat-btn" aria-haspopup="dialog"></button>
+                  <div class="txf-kind-hint" id="txf-cat-hint"></div>
+                  <label class="txf-cat-remember" id="txf-cat-remember" style="display:none;">
+                    <input type="checkbox" id="txf-cat-remember-cb" />
+                    <span id="txf-cat-remember-text"></span>
+                  </label>
+                </div>
+                <div class="txf-split" id="txf-split" style="display:none;">
+                  <div id="txf-split-lines"></div>
+                  <div class="txf-split-foot">
+                    <button type="button" class="txf-link-btn" id="txf-split-add">+ Add line</button>
+                    <span class="txf-split-left" id="txf-split-left" aria-live="polite"></span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section class="txf-panel" data-panel="more" aria-label="More">
+              <div class="txf-kind-group" id="txf-kind-group" style="display:none;">
+                <label class="txf-field-label">Kind</label>
+                <div class="txf-kind-static" id="txf-kind-static" style="display:none;"></div>
+                <div class="txf-toggle-row txf-kind-toggle" id="txf-kind-toggle">
+                  <button type="button" class="txf-toggle-btn" data-kind="Variable">Variable</button>
+                  <button type="button" class="txf-toggle-btn" data-kind="Fixed">Fixed</button>
+                </div>
+                <div class="txf-kind-hint" id="txf-kind-hint"></div>
+              </div>
+
+              <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
+                <label class="txf-spread-toggle">
+                  <input type="checkbox" id="txf-spread-cb" />
+                  <span id="txf-spread-label">Add to weekly budget</span>
+                </label>
+                <div class="txf-spread-row" id="txf-spread-row">
+                  <span>Spread over</span>
+                  <button type="button" class="txf-step-btn" data-spread-step="-1" aria-label="Fewer weeks">&minus;</button>
+                  <span class="txf-spread-n" id="txf-spread-n" aria-live="polite">4</span>
+                  <button type="button" class="txf-step-btn" data-spread-step="1" aria-label="More weeks">+</button>
+                  <span id="txf-spread-unit">weeks</span>
+                </div>
+                <div class="txf-kind-hint" id="txf-spread-hint"></div>
+              </div>
+
+              <label class="txf-field-label" for="txf-f-notes">Notes</label>
+              <input id="txf-f-notes" class="txf-field" type="text" placeholder="Optional" enterkeyhint="done" />
+
+              <div class="txf-toggle-row" id="txf-status-toggle" role="group" aria-label="Status">
+                <button type="button" class="txf-toggle-btn" data-status="Uncleared">Uncleared</button>
+                <button type="button" class="txf-toggle-btn" data-status="Cleared">Cleared</button>
+              </div>
+
+              <a class="txf-rule-link" id="txf-rule-link" href="/payees/?tab=rules" style="display:none;">Make a rename rule</a>
+              <button type="button" class="txf-delete-link" id="txf-delete-link">Delete transaction</button>
+            </section>
           </div>
         </div>
 
-        <div class="txf-row-2" id="txf-to-month-row" style="display:none;">
-          <div></div>
-          <div>
-            <label class="txf-field-label" id="txf-to-month-label" for="txf-f-to-month">To billing month</label>
-            <input id="txf-f-to-month" class="txf-field" type="month" />
-          </div>
+        <div class="txf-foot" id="txf-foot">
+          <button type="button" class="txf-save-btn" id="txf-save-next">Save &amp; add another <kbd>&#8629;</kbd></button>
+          <button type="button" class="txf-save-close" id="txf-save-close">Save &amp; close <kbd>Ctrl &#8629;</kbd></button>
         </div>
-
-        <div class="txf-transfer-hint" id="txf-transfer-hint" style="display:none;"></div>
-        <div class="txf-billed-check" id="txf-billed-check"></div>
-
-        <div class="txf-kind-group" id="txf-kind-group" style="display:none;">
-          <div class="txf-bill-suggest" id="txf-bill-suggest" style="display:none;"></div>
-          <label class="txf-field-label">Kind</label>
-          <div class="txf-kind-static" id="txf-kind-static" style="display:none;"></div>
-          <div class="txf-toggle-row txf-kind-toggle" id="txf-kind-toggle">
-            <button type="button" class="txf-toggle-btn" data-kind="Variable">Variable</button>
-            <button type="button" class="txf-toggle-btn" data-kind="Fixed">Fixed</button>
-          </div>
-          <div class="txf-kind-hint" id="txf-kind-hint"></div>
-        </div>
-
-        <div class="txf-cat-group" id="txf-cat-group" style="display:none;">
-          <div class="txf-cat-head">
-            <label class="txf-field-label" for="txf-cat-btn" id="txf-cat-label">Category</label>
-            <button type="button" class="txf-link-btn" id="txf-split-toggle" style="display:none;">Split</button>
-          </div>
-          <div id="txf-cat-single">
-            <button type="button" class="txf-cat-btn" id="txf-cat-btn" aria-haspopup="dialog"></button>
-            <div class="txf-kind-hint" id="txf-cat-hint"></div>
-            <label class="txf-cat-remember" id="txf-cat-remember" style="display:none;">
-              <input type="checkbox" id="txf-cat-remember-cb" />
-              <span id="txf-cat-remember-text"></span>
-            </label>
-          </div>
-          <div class="txf-split" id="txf-split" style="display:none;">
-            <div id="txf-split-lines"></div>
-            <div class="txf-split-foot">
-              <button type="button" class="txf-link-btn" id="txf-split-add">+ Add line</button>
-              <span class="txf-split-left" id="txf-split-left" aria-live="polite"></span>
-            </div>
-          </div>
-        </div>
-
-        <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
-          <label class="txf-spread-toggle">
-            <input type="checkbox" id="txf-spread-cb" />
-            <span id="txf-spread-label">Add to weekly budget</span>
-          </label>
-          <div class="txf-spread-row" id="txf-spread-row">
-            <span>Spread over</span>
-            <button type="button" class="txf-step-btn" data-spread-step="-1" aria-label="Fewer weeks">&minus;</button>
-            <span class="txf-spread-n" id="txf-spread-n" aria-live="polite">4</span>
-            <button type="button" class="txf-step-btn" data-spread-step="1" aria-label="More weeks">+</button>
-            <span id="txf-spread-unit">weeks</span>
-          </div>
-          <div class="txf-kind-hint" id="txf-spread-hint"></div>
-        </div>
-
-        <label class="txf-field-label">Notes (optional)</label>
-        <input id="txf-f-notes" class="txf-field" type="text" placeholder="e.g. Aolion Knight Joycon" />
-
-        <div class="txf-toggle-row" id="txf-status-toggle">
-          <button class="txf-toggle-btn" data-status="Cleared">Cleared</button>
-          <button class="txf-toggle-btn" data-status="Uncleared">Uncleared</button>
-        </div>
-
-        <div id="txf-form-error" class="txf-error" style="display:none; margin-bottom: 8px;"></div>
-        <button class="txf-save-btn" id="txf-save-btn">Save</button>
-        <a class="txf-rule-link" id="txf-rule-link" href="/payees/?tab=rules" style="display:none;">Make a rename rule</a>
-        <div class="txf-delete-link" id="txf-delete-link">Delete transaction</div>
       </div>
     </div>
   `;
@@ -278,12 +323,32 @@
     state.amountCurrency.style.color = color;
   }
 
-  function showToast(msg, ms) {
+  // ms: how long it stays (default 1.4s; 0 = until replaced). actions:
+  // [{ label, run }] buttons (Undo, Retry, Edit); a toast with actions takes
+  // taps. opts.bad colours the message as an error.
+  function showToast(msg, ms, actions, opts) {
     if (!state || !state.toast) return;
-    state.toast.textContent = msg;
+    state.toastMsg.textContent = msg;
+    state.toastActions.innerHTML = '';
+    const acts = actions || [];
+    acts.forEach((a) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = a.label;
+      b.addEventListener('click', () => { hideToast(); a.run(); });
+      state.toastActions.appendChild(b);
+    });
+    state.toastHasActions = acts.length > 0;
+    state.toast.classList.toggle('txf-toast-act', acts.length > 0);
+    state.toast.classList.toggle('txf-toast-bad', !!(opts && opts.bad));
     state.toast.classList.add('show');
     clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => state.toast.classList.remove('show'), ms || 1400);
+    if (ms !== 0) state.toastTimer = setTimeout(hideToast, ms || 1400);
+  }
+  function hideToast() {
+    clearTimeout(state.toastTimer);
+    state.toast.classList.remove('show');
+    state.toastHasActions = false;
   }
 
   async function loadAccounts() {
@@ -300,6 +365,8 @@
         if (state.editingTxn) state.sofEl.value = state.editingTxn.sof;
         else if (state.prefillSof) state.sofEl.value = state.prefillSof;
         if (isTransferMode()) applyTypeMode();
+        if (state.panel === 'account') renderSofList();
+        renderChips();
       }
     } catch (err) {
       sofEl.innerHTML = '<option value="">Error loading accounts</option>';
@@ -601,6 +668,7 @@
     updateConvertHint();
     refreshBilledCheck();
     state.saveBtn.textContent = isConvertCardPayment() ? 'Convert to card payment' : 'Convert to transfer';
+    syncFooter();
   }
 
   async function handleConvertSave() {
@@ -623,7 +691,7 @@
     const err = (msg, focusEl) => {
       state.formError.textContent = msg;
       state.formError.style.display = 'block';
-      if (focusEl) focusEl.focus();
+      if (focusEl) focusField(focusEl);
     };
     if (!payload.otherAccount) {
       return err(`Choose the account this ${convertThisIsFrom() ? 'went to' : 'came from'}.`, state.transferToEl);
@@ -638,7 +706,7 @@
       return err(`The amount no longer matches the ${payload.otherAccount} entry you linked.`);
     }
 
-    state.saveBtn.disabled = true;
+    setSaving(true);
     state.formError.style.display = 'none';
     try {
       const res = await fetch('/api/reconcile', {
@@ -656,7 +724,7 @@
     } catch (e) {
       err(e.message);
     } finally {
-      state.saveBtn.disabled = false;
+      setSaving(false);
     }
   }
 
@@ -1331,15 +1399,16 @@
   // After a successful save: "Always use X for <payee>" sets the payee's
   // default (Payees column F). Best-effort; the transaction is saved either
   // way.
-  function rememberPayeeCategory(payload) {
-    if (!state.catRememberCb.checked || !payload.categoryManual || !payload.category || !payload.payee) return;
+  function rememberPayeeCategory(payload, remember) {
+    if (remember === undefined) remember = state.catRememberCb.checked;
+    if (!remember || !payload.categoryManual || !payload.category || !payload.payee) return;
     const name = payload.payee;
     const category = payload.category;
     global.CategoryUI.setPayeeDefault(name, category).then(() => {
       const key = name.toLowerCase();
       const p = payeeCache.find((x) => x.name.trim().toLowerCase() === key);
       if (p) p.category = category;
-      showToast(`${name} now defaults to ${category}`);
+      if (!state.toastHasActions) showToast(`${name} now defaults to ${category}`); // don't push an Undo off screen
     }).catch((err) => {
       showToast('Saved, but couldn’t set the payee’s category: ' + err.message);
     });
@@ -1398,6 +1467,7 @@
     state.transferToEl.innerHTML = '<option value="">Choose an account…</option>' +
       options.map((a) => `<option value="${escapeHtml(a.name)}">${escapeHtml(a.name)}</option>`).join('');
     state.transferToEl.value = options.some((a) => a.name === prev) ? prev : '';
+    if (state.panel === 'account') renderSofList();
   }
 
   function refreshToMonthGuess() {
@@ -1440,6 +1510,8 @@
     state.payeeGroup.style.display = transfer ? 'none' : '';
     state.transferToGroup.style.display = transfer ? '' : 'none';
     state.sofEl.disabled = convert;
+    state.tray.classList.toggle('txf-sof-locked', convert);
+    state.tray.classList.toggle('txf-transfer', transfer);
     if (convert) {
       const out = convertThisIsFrom();
       state.sofLabel.textContent = out ? 'From account (this entry)' : 'To account (this entry)';
@@ -1456,10 +1528,11 @@
     billedRequestToken++;
     state.billedEl.textContent = '';
     state.saveBtn.textContent = 'Save';
+    syncFooter();
     state.transferToLabel.textContent = 'To account';
     state.toMonthLabel.textContent = 'To billing month';
     state.toMonthRow.style.display = transfer ? '' : 'none';
-    state.sofLabel.textContent = transfer ? 'From account' : 'Account (SOF)';
+    state.sofLabel.textContent = transfer ? 'From account' : 'Account';
     state.monthLabel.textContent = transfer ? 'From billing month' : 'Billing month';
     if (state.editingRow !== null) state.deleteLink.style.display = 'block';
     if (transfer) {
@@ -1471,7 +1544,7 @@
     }
   }
 
-  async function handleTransferSave() {
+  async function handleTransferSave(keepOpen) {
     const payload = {
       action: 'transfer',
       fromAccount: state.sofEl.value,
@@ -1486,7 +1559,7 @@
     if (!payload.toAccount) {
       state.formError.textContent = 'Choose the account to transfer to.';
       state.formError.style.display = 'block';
-      state.transferToEl.focus();
+      focusField(state.transferToEl);
       return;
     }
     if (payload.fromAccount === payload.toAccount) {
@@ -1500,7 +1573,7 @@
       return;
     }
 
-    state.saveBtn.disabled = true;
+    setSaving(true);
     state.formError.style.display = 'none';
     try {
       const res = await fetch('/api/reconcile', {
@@ -1510,14 +1583,15 @@
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
-      close();
+      if (keepOpen) open(null, { keep: { sof: payload.fromAccount, date: payload.date, type: 'Transfer' } });
+      else close();
       showToast('Transfer saved');
       if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false);
     } catch (err) {
       state.formError.textContent = err.message;
       state.formError.style.display = 'block';
     } finally {
-      state.saveBtn.disabled = false;
+      setSaving(false);
     }
   }
 
@@ -1538,8 +1612,6 @@
   // fetch and whenever geolocation resolves (which can happen after the
   // initial fetch already rendered the alphabetical fallback).
   function renderPayeeOptions() {
-    const payeeListEl = state.payeeListEl;
-    if (!payeeListEl) return;
     const pos = state.capturedPosition;
     let ordered;
     if (pos) {
@@ -1552,7 +1624,46 @@
     } else {
       ordered = payeeCache.slice().sort((a, b) => a.name.localeCompare(b.name));
     }
-    payeeListEl.innerHTML = ordered.map((p) => `<option value="${p.name}"></option>`).join('');
+    state.payeeOrdered = ordered;
+    renderPayeeSuggest();
+  }
+
+  // Payee suggestions under the field (replaces the old <datalist>, which
+  // was clumsy on iPhone). Typing: payees containing the text, those that
+  // start with it first. Empty field: the nearest payees with a saved
+  // location, once the position is known. Tapping one fills the field.
+  const SUGGEST_MAX = 8;
+  const SUGGEST_NEAR_KM = 2;
+  function renderPayeeSuggest() {
+    const el = state.payeeSuggEl;
+    if (!el) return;
+    const q = state.payeeEl.value.trim().toLowerCase();
+    const pos = state.capturedPosition;
+    const ordered = state.payeeOrdered || [];
+    let list;
+    if (q) {
+      const hits = ordered.filter((p) => { const n = p.name.trim().toLowerCase(); return n !== q && n.includes(q); });
+      list = hits.filter((p) => p.name.trim().toLowerCase().startsWith(q)).concat(hits.filter((p) => !p.name.trim().toLowerCase().startsWith(q)));
+    } else if (pos) {
+      list = ordered.filter((p) => p.lat != null && p.lon != null && haversineKm(pos, p) <= SUGGEST_NEAR_KM);
+    } else {
+      list = [];
+    }
+    const html = list.slice(0, SUGGEST_MAX).map((p) => {
+      const km = pos && p.lat != null && p.lon != null ? haversineKm(pos, p) : null;
+      const meta = km != null && km <= SUGGEST_NEAR_KM ? formatDistanceKm(km) : (p.category && p.category !== 'Uncategorised' ? p.category : '');
+      return `<button type="button" class="txf-sugg" data-payee="${escapeHtml(p.name)}">${escapeHtml(p.name)}${meta ? ` <span class="txf-sugg-meta">${escapeHtml(meta)}</span>` : ''}</button>`;
+    }).join('');
+    setHtml(el, html);
+  }
+
+  function onPayeeSuggestClick(e) {
+    const b = e.target.closest('[data-payee]');
+    if (!b) return;
+    state.payeeEl.value = b.dataset.payee;
+    state.payeeEl.dispatchEvent(new Event('input', { bubbles: true }));
+    state.payeeEl.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!isDocked()) state.payeeEl.blur(); // closes the phone keyboard; the tray comes back
   }
 
   // Populates the Payee field's <datalist> with every known payee (now read
@@ -1561,7 +1672,6 @@
   // normal free-text input either way, so a failure here just means no
   // suggestions rather than a broken form.
   async function loadPayees() {
-    if (!state.payeeListEl) return;
     try {
       const res = await fetch('/api/payees-list');
       const data = await res.json();
@@ -1808,6 +1918,31 @@
       // actually posted/cleared on the account, so Uncleared is the more
       // accurate starting state. Cleared is still one tap away.
       setToggle('txf-status-toggle', 'status', 'Uncleared');
+      // opts.keep (Save & add another): the next one starts with the same
+      // type, account and date.
+      const keep = opts.keep || null;
+      if (keep) {
+        if (keep.type) setToggle('txf-type-toggle', 'type', keep.type);
+        if (keep.sof) { state.prefillSof = keep.sof; state.sofEl.value = keep.sof; }
+        if (keep.date) state.dateInput.value = keep.date;
+        state.monthInput.value = guessBillingMonth(state.dateInput.value, currentSofIsCash());
+      }
+      // opts.restore: a payload whose save failed ("Not saved" toast → Edit).
+      const r = opts.restore || null;
+      if (r) {
+        setToggle('txf-type-toggle', 'type', r.type === 'Income' ? 'Income' : 'Expense');
+        state.payeeEl.value = r.payee || '';
+        if (r.sof) { state.prefillSof = r.sof; state.sofEl.value = r.sof; }
+        state.amountInput.value = formatAmountDisplay(digitsOnly(String(r.amount || '')));
+        state.notesEl.value = r.notes || '';
+        if (r.date) state.dateInput.value = r.date;
+        if (r.month) { state.monthInput.value = r.month; state.monthTouched = true; }
+        if (r.cleared) setToggle('txf-status-toggle', 'status', r.cleared);
+        if (r.categoryManual && r.category) { state.catManual = true; state.catChoice = r.category; state.catTouched = true; }
+        if (r.kindManual && r.kind) { state.kindManual = true; state.kindChoice = r.kind; state.kindTouched = true; }
+        if (r.spreadWeeks > 1) { state.spreadOn = true; state.spreadN = r.spreadWeeks; }
+        if (r.billId) state.billId = r.billId;
+      }
       state.deleteLink.style.display = 'none';
       state.ruleLink.style.display = 'none';
     }
@@ -1815,6 +1950,18 @@
     updateAmountColor();
     resizeAmountInput();
     renderKind();
+
+    // Phone layout: start on the keypad. A pre-filled amount is "fresh": the
+    // first digit typed replaces it, like a calculator.
+    state.keypadFresh = !!digitsOnly(state.amountInput.value);
+    state.amountInput.classList.toggle('txf-amount-fresh', state.keypadFresh);
+    state.sheet.classList.remove('txf-typing');
+    setPanel('keypad');
+    applyDock();
+    syncViewport();
+    renderPayeeSuggest();
+    syncFooter();
+    renderChips();
 
     // Autofocus the amount field for a new transaction so typing the amount
     // can start immediately -- but not when editing an existing one, where
@@ -1826,7 +1973,11 @@
     // Tab cycling within the sheet and wires Escape to close() -- see that
     // file's header comment.
     const sc = !isEditOpen && opts.shortcut;
-    const focusTarget = sc
+    // On phones the amount takes the in-app keypad (no phone keyboard), so
+    // focusing it is safe on every open; Payee only when a shortcut asks
+    // for one.
+    const phoneFocus = sc && sc.amount && !sc.payee ? state.payeeEl : state.amountInput;
+    const focusTarget = !isDocked() ? phoneFocus : sc
       ? (!sc.amount ? state.amountInput : !sc.payee ? state.payeeEl : !sc.account ? state.sofEl : state.amountInput)
       : isEditOpen || opts.prefill
         ? state.payeeEl
@@ -1837,6 +1988,284 @@
   function close() {
     ModalA11y.close(state.overlay);
     state.overlay.classList.remove('open');
+    state.sheet.classList.remove('txf-typing');
+    applyDock();
+    syncViewport();
+  }
+
+  // ── Layout: phone tray / wide-screen dock ───────────────────────────────
+  const DOCK_QUERY = '(min-width: 1024px)';
+  function isDocked() {
+    return !!(global.matchMedia && global.matchMedia(DOCK_QUERY).matches);
+  }
+  function isOpen() {
+    return !!(state && state.overlay.classList.contains('open'));
+  }
+
+  // From 1024px the form is a panel beside the page (html.txf-docked makes
+  // room for it); below that it covers the screen, and the page behind
+  // mustn't scroll (html.txf-locked).
+  function applyDock() {
+    const root = document.documentElement;
+    const open = isOpen();
+    const docked = isDocked();
+    root.classList.toggle('txf-docked', open && docked);
+    root.classList.toggle('txf-locked', open && !docked);
+    // The keypad types the amount on phones, so the phone keyboard stays down.
+    state.amountInput.setAttribute('inputmode', docked ? 'numeric' : 'none');
+  }
+
+  // iPhone: the keyboard shrinks the visual viewport, not the layout one, so
+  // a fixed full-height sheet slides under it. Size and place the overlay to
+  // the visual viewport instead.
+  function syncViewport() {
+    const vv = global.visualViewport;
+    const ov = state.overlay;
+    if (!vv || !isOpen() || isDocked()) {
+      ov.style.removeProperty('--txf-vvh');
+      ov.style.height = '';
+      ov.style.transform = '';
+      return;
+    }
+    ov.style.setProperty('--txf-vvh', vv.height + 'px');
+    ov.style.height = vv.height + 'px';
+    ov.style.transform = vv.offsetTop ? `translateY(${vv.offsetTop}px)` : '';
+  }
+
+  const PANEL_TITLES = { keypad: 'Amount', account: 'Account', date: 'Date', category: 'Category', more: 'More' };
+  function setPanel(name) {
+    state.panel = name;
+    state.tray.dataset.panel = name;
+    let title = PANEL_TITLES[name] || '';
+    if (name === 'account' && isTransferMode()) title = 'Accounts';
+    if (name === 'category' && splitActive()) title = 'Split';
+    state.trayTitle.textContent = title;
+    state.chipBtns.forEach((b) => {
+      const on = b.dataset.panel === name;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-expanded', on ? 'true' : 'false');
+    });
+    if (name === 'account') renderSofList();
+    if (name === 'date') renderQuickDates();
+    if (name === 'category') renderCatGrid();
+    state.trayBody.scrollTop = 0;
+  }
+
+  // Shows the panel holding `el`, then focuses it (validation errors).
+  function focusField(el) {
+    const panel = el && el.closest && el.closest('.txf-panel');
+    if (panel && !isDocked()) setPanel(panel.dataset.panel);
+    if (el) el.focus();
+  }
+
+  // Wide screens: Save & add another (Add only) and Save & close; an edit
+  // gets one Save button carrying the header button's label.
+  function syncFooter() {
+    if (!state.foot) return;
+    const isAdd = state.editingRow === null;
+    state.foot.classList.toggle('txf-foot-single', !isAdd);
+    state.saveCloseBtn.innerHTML = isAdd
+      ? 'Save &amp; close <kbd>Ctrl &#8629;</kbd>'
+      : `${escapeHtml(state.saveBtn.textContent)} <kbd>&#8629;</kbd>`;
+  }
+
+  function setSaving(on) {
+    [state.saveBtn, state.saveNextBtn, state.saveCloseBtn].forEach((b) => { if (b) b.disabled = on; });
+  }
+
+  // ── Detail chips (phones) ───────────────────────────────────────────────
+  function setChip(btn, label, value, colour) {
+    btn.querySelector('.txf-chip-label').textContent = label;
+    const dot = colour ? `<span class="txf-chip-dot" style="--ctg:${escapeHtml(colour)}"></span>` : '';
+    setHtml(btn.querySelector('.txf-chip-value'), `${dot}<span>${escapeHtml(value)}</span>`);
+  }
+
+  function isoOffset(days) {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function dayLabel(iso) {
+    if (!iso) return 'Pick a date';
+    if (iso === isoOffset(0)) return 'Today';
+    if (iso === isoOffset(-1)) return 'Yesterday';
+    const [y, m, d] = iso.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return `${WEEKDAYS[dt.getDay()]} ${d} ${SHORT_MONTHS[m - 1]}`;
+  }
+
+  function renderChips() {
+    if (!state || !state.chipBtns || !isOpen()) return;
+    const [acc, date, cat, more] = state.chipBtns;
+    const transfer = isTransferMode();
+    if (transfer) {
+      const to = state.transferToEl.value;
+      setChip(acc, isConvertMode() && !convertThisIsFrom() ? 'From → this account' : 'From → To', `${state.sofEl.value || '?'} → ${to || 'choose'}`);
+    } else {
+      setChip(acc, 'Account', state.sofEl.value || 'Choose');
+    }
+    // The billing month only shows when it isn't the date's own month.
+    const iso = state.dateInput.value;
+    const mv = state.monthInput.value;
+    const ownMonth = iso ? iso.slice(0, 7) : '';
+    const monthNote = mv && mv !== ownMonth ? ` · for ${SHORT_MONTHS[Number(mv.slice(5, 7)) - 1]}` : '';
+    setChip(date, 'Date', dayLabel(iso) + monthNote);
+
+    const catShown = state.catGroup.style.display !== 'none';
+    cat.hidden = !catShown;
+    if (catShown) {
+      if (splitActive()) {
+        setChip(cat, 'Category', `Split · ${state.splitLines.length} lines`);
+      } else {
+        const eff = effectiveCategory();
+        const CUI = global.CategoryUI;
+        setChip(cat, 'Category', eff.category || 'None', eff.category && CUI ? CUI.colourFor(eff.category) : null);
+      }
+    }
+
+    const parts = [];
+    if (state.kindGroup.style.display !== 'none') {
+      const fixed = staticKind();
+      parts.push(fixed ? fixed.kind : effectiveKind().kind);
+    }
+    parts.push(getToggle('txf-status-toggle', 'status') || 'Uncleared');
+    if (state.spreadGroup.style.display !== 'none' && state.spreadOn) parts.push(`${state.spreadN} wk`);
+    if (state.notesEl.value.trim()) parts.push('Note');
+    setChip(more, 'More', parts.join(' · '));
+    if (state.panel === 'category') renderCatGrid();
+  }
+
+  let chipsFrame = 0;
+  function scheduleChips() {
+    if (chipsFrame) return;
+    chipsFrame = (global.requestAnimationFrame || setTimeout)(() => { chipsFrame = 0; renderChips(); });
+  }
+
+  // ── Tray panels (phones) ────────────────────────────────────────────────
+  function onKeypad(e) {
+    const b = e.target.closest('[data-key]');
+    if (!b) return;
+    const k = b.dataset.key;
+    let d = digitsOnly(state.amountInput.value);
+    if (state.keypadFresh) {
+      state.keypadFresh = false;
+      state.amountInput.classList.remove('txf-amount-fresh');
+      if (k !== 'del') d = '';
+    }
+    if (k === 'del') d = d.slice(0, -1);
+    else d = (d + k).replace(/^0+/, '');
+    if (d.length > 13) return;
+    state.amountInput.value = formatAmountDisplay(d);
+    state.amountInput.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  // Phones: the account selects shown as tappable lists, built from each
+  // select's own options (the To list already leaves out the From account).
+  function optListHtml(select) {
+    const cur = select.value;
+    return Array.from(select.options).filter((o) => o.value).map((o) => {
+      const on = o.value === cur;
+      const acct = (state.accountsCache || []).find((a) => a.name === o.value);
+      const meta = acct && acct.type ? String(acct.type) : '';
+      return `<button type="button" class="txf-opt${on ? ' active' : ''}" role="option" aria-selected="${on}" data-value="${escapeHtml(o.value)}">` +
+        `<span>${escapeHtml(o.textContent)}</span>${meta ? `<span class="txf-opt-meta">${escapeHtml(meta)}</span>` : ''}</button>`;
+    }).join('');
+  }
+  function renderSofList() {
+    setHtml(state.sofListEl, optListHtml(state.sofEl));
+    if (isTransferMode()) setHtml(state.toListEl, optListHtml(state.transferToEl));
+  }
+
+  function onSofListClick(e) {
+    const b = e.target.closest('[data-value]');
+    if (!b) return;
+    const select = e.currentTarget === state.toListEl ? state.transferToEl : state.sofEl;
+    if (select.disabled) return;
+    select.value = b.dataset.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    renderSofList();
+    // A transfer needs both accounts before going back to the keypad.
+    if (!isTransferMode() || (state.sofEl.value && state.transferToEl.value)) setPanel('keypad');
+  }
+
+  function renderQuickDates() {
+    const cur = state.dateInput.value;
+    setHtml(state.quickDatesEl, [0, -1, -2].map((off) => {
+      const iso = isoOffset(off);
+      const [, m, d] = iso.split('-').map(Number);
+      const name = off === 0 ? 'Today' : off === -1 ? 'Yesterday' : WEEKDAYS[new Date(iso + 'T00:00:00').getDay()];
+      return `<button type="button" class="txf-qd${iso === cur ? ' active' : ''}" data-date="${iso}">${name}<small>${d} ${SHORT_MONTHS[m - 1]}</small></button>`;
+    }).join(''));
+  }
+
+  function onQuickDateClick(e) {
+    const b = e.target.closest('[data-date]');
+    if (!b) return;
+    state.dateInput.value = b.dataset.date;
+    state.dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    state.dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+    renderQuickDates();
+  }
+
+  // Category grid (phones): the categories this type can take, in their
+  // groups' order, plus Automatic and "All…" for the searchable picker.
+  function renderCatGrid() {
+    const CUI = global.CategoryUI;
+    const data = state.catData;
+    const show = !!(CUI && data && !splitActive());
+    state.catGroup.classList.toggle('txf-has-grid', show);
+    if (!show) { setHtml(state.catGridEl, ''); return; }
+    const type = categoryType();
+    const eff = effectiveCategory();
+    const current = eff.rule === 'manual' && eff.category ? eff.category.toLowerCase() : '';
+    let usable = data.categories.filter((c) => {
+      if (type === 'Expense' && c.group === 'Income') return false;
+      return c.active || c.name.toLowerCase() === current;
+    });
+    if (type === 'Income') usable = usable.filter((c) => c.group === 'Income').concat(usable.filter((c) => c.group !== 'Income'));
+    const auto = autoCategory();
+    let html = `<button type="button" class="txf-cat-opt txf-cat-opt-plain${current ? '' : ' active'}" data-cat="auto">Automatic${auto.category ? ` · ${escapeHtml(auto.category)}` : ''}</button>`;
+    html += usable.map((c) => {
+      const on = c.name.toLowerCase() === current;
+      return `<button type="button" class="txf-cat-opt${on ? ' active' : ''}" data-cat="${escapeHtml(c.name)}" style="--ctg:${escapeHtml(c.colour || '#9ca3af')}"><span class="ctg-dot" aria-hidden="true"></span>${escapeHtml(c.name)}</button>`;
+    }).join('');
+    html += '<button type="button" class="txf-cat-opt txf-cat-opt-plain" data-cat-more="1">Search…</button>';
+    setHtml(state.catGridEl, html);
+  }
+
+  function onCatGridClick(e) {
+    if (e.target.closest('[data-cat-more]')) { onCategoryClick(); return; }
+    const b = e.target.closest('[data-cat]');
+    if (!b) return;
+    const value = b.dataset.cat;
+    state.catTouched = true;
+    if (value === 'auto') { state.catManual = false; state.catChoice = ''; }
+    else { state.catManual = true; state.catChoice = value; }
+    renderKind();
+    renderCatGrid();
+    renderChips();
+    // Stay if "Always use X for <payee>" is now offered; else back to the keypad.
+    if (state.catRememberEl.style.display === 'none') setPanel('keypad');
+  }
+
+  // Wide screens: Enter saves (Add: and starts the next one), Ctrl/Cmd+Enter
+  // saves and closes. Phones: Enter (the keyboard's Done) just closes the
+  // keyboard.
+  function onSheetKeydown(e) {
+    if (e.key !== 'Enter' || e.isComposing || e.defaultPrevented) return;
+    const t = e.target;
+    const tag = t && t.tagName;
+    if (tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A' || tag === 'SELECT') return;
+    if (tag !== 'INPUT') return;
+    if (!isDocked()) {
+      e.preventDefault();
+      t.blur();
+      return;
+    }
+    e.preventDefault();
+    const isAdd = state.editingRow === null;
+    handleSave({ keepOpen: isAdd && !(e.ctrlKey || e.metaKey) });
   }
 
   // Keeps payeeCache in sync with our OWN successful save, without an extra
@@ -1865,9 +2294,12 @@
     }
   }
 
-  async function handleSave() {
+  // opts.keepOpen (Add only, wide screens' "Save & add another" / Enter):
+  // the form clears for the next one, keeping type, account and date.
+  async function handleSave(opts) {
+    const keepOpen = !!(opts && opts.keepOpen === true);
     const isEdit = state.options.supportEditDelete && state.editingRow !== null;
-    if (!isEdit && isTransferMode()) return handleTransferSave();
+    if (!isEdit && isTransferMode()) return handleTransferSave(keepOpen);
     if (isEdit && isTransferMode()) return handleConvertSave();
 
     const payload = {
@@ -1913,7 +2345,12 @@
       if (!isEdit) payload.split = splitPayload();
     }
 
-    state.saveBtn.disabled = true;
+    // A new row doesn't wait for the sheet: the form closes (or clears for
+    // the next one) at once and the save finishes in the background, with
+    // Undo once it lands, or Retry / Edit if it fails.
+    if (!isEdit) { startAdd(payload, keepOpen); return; }
+
+    setSaving(true);
     state.formError.style.display = 'none';
     try {
       const url = isEdit ? '/api/transactions-update' : '/api/transactions-add';
@@ -1937,8 +2374,58 @@
       state.formError.textContent = err.message;
       state.formError.style.display = 'block';
     } finally {
-      state.saveBtn.disabled = false;
+      setSaving(false);
     }
+  }
+
+  function startAdd(payload, keepOpen) {
+    const remember = !!state.catRememberCb.checked;
+    if (keepOpen) open(null, { keep: { sof: payload.sof, date: payload.date, type: payload.type } });
+    else close();
+    sendAdd(payload, remember);
+  }
+
+  async function sendAdd(payload, remember) {
+    const label = `${payload.payee} Rp ${formatAmountDisplay(payload.amount)}`;
+    showToast(`Saving ${label}…`, 0);
+    let data = {};
+    try {
+      const res = await fetch('/api/transactions-add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
+        body: JSON.stringify(payload),
+      });
+      try { data = await res.json(); } catch (_) { data = {}; }
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    } catch (err) {
+      showToast(`Not saved: ${label}. ${err.message}`, 0, [
+        { label: 'Retry', run: () => sendAdd(payload, remember) },
+        { label: 'Edit', run: () => open(null, { restore: payload }) },
+      ], { bad: true });
+      return;
+    }
+    upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
+    renderPayeeOptions();
+    const added = { rowNumber: data.rowNumber || null, payload };
+    const undo = added.rowNumber ? [{ label: 'Undo', run: () => undoAdd(added) }] : null;
+    if (data.splitError) showToast(`Saved, but not split: ${data.splitError}`, 6000, undo);
+    else showToast(`Saved · ${label}`, 5000, undo);
+    rememberPayeeCategory(payload, remember);
+    requestBudgetCheck();
+    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false);
+  }
+
+  async function undoAdd(added) {
+    showToast('Undoing…', 0);
+    try {
+      await undoQuickAdd(added);
+    } catch (err) {
+      showToast(`Couldn’t undo: ${err.message}`, 5000, null, { bad: true });
+      return;
+    }
+    showToast('Removed');
+    if (typeof state.options.onDeleted === 'function') state.options.onDeleted(added.rowNumber);
+    else if (typeof state.options.onSaved === 'function') state.options.onSaved(added.payload, false);
   }
 
   // Debt Exit WS8: a save can push this week's Variable spending past the
@@ -2051,7 +2538,28 @@
       amountInput: rootEl.querySelector('#txf-f-amount'),
       amountCurrency: rootEl.querySelector('#txf-amount-currency'),
       payeeEl: rootEl.querySelector('#txf-f-payee'),
-      payeeListEl: rootEl.querySelector('#txf-payee-list'),
+      payeeSuggEl: rootEl.querySelector('#txf-payee-sugg'),
+      payeeOrdered: [],
+      sheet: rootEl.querySelector('#txf-sheet'),
+      tray: rootEl.querySelector('#txf-tray'),
+      trayBody: rootEl.querySelector('#txf-tray-body'),
+      trayTitle: rootEl.querySelector('#txf-tray-title'),
+      trayDone: rootEl.querySelector('#txf-tray-done'),
+      keypadEl: rootEl.querySelector('#txf-keypad'),
+      chipBtns: Array.from(rootEl.querySelectorAll('#txf-chips .txf-chip')),
+      sofListEl: rootEl.querySelector('#txf-sof-list'),
+      toListEl: rootEl.querySelector('#txf-to-list'),
+      quickDatesEl: rootEl.querySelector('#txf-quick-dates'),
+      catGridEl: rootEl.querySelector('#txf-cat-grid'),
+      catData: null,
+      panel: 'keypad',
+      keypadFresh: false,
+      foot: rootEl.querySelector('#txf-foot'),
+      saveNextBtn: rootEl.querySelector('#txf-save-next'),
+      saveCloseBtn: rootEl.querySelector('#txf-save-close'),
+      toastMsg: rootEl.querySelector('#txf-toast-msg'),
+      toastActions: rootEl.querySelector('#txf-toast-actions'),
+      toastHasActions: false,
       locToggle: rootEl.querySelector('#txf-loc-toggle'),
       locHint: rootEl.querySelector('#txf-loc-hint'),
       locDist: rootEl.querySelector('#txf-loc-dist'),
@@ -2233,7 +2741,8 @@
     state.dateInput.addEventListener('input', renderSpread);
     // Category names and colours for the button; re-render once they land.
     if (global.CategoryUI) {
-      global.CategoryUI.load().then(() => {
+      global.CategoryUI.load().then((data) => {
+        state.catData = data;
         if (state.overlay.classList.contains('open')) renderKind(); // Kind too: an income offset depends on the category list
       }).catch(() => {});
     }
@@ -2245,7 +2754,37 @@
     state.fab.addEventListener('click', () => open(null));
     state.sheetClose.addEventListener('click', close);
     state.overlay.addEventListener('click', (e) => { if (e.target === state.overlay) close(); });
-    state.saveBtn.addEventListener('click', handleSave);
+    state.saveBtn.addEventListener('click', () => handleSave());
+    state.saveNextBtn.addEventListener('click', () => handleSave({ keepOpen: true }));
+    state.saveCloseBtn.addEventListener('click', () => handleSave());
+
+    // Phone tray, chips and suggestions.
+    state.chipBtns.forEach((b) => b.addEventListener('click', () => setPanel(state.panel === b.dataset.panel ? 'keypad' : b.dataset.panel)));
+    state.trayDone.addEventListener('click', () => setPanel('keypad'));
+    // Keypad keys mustn't take focus (it would leave the amount field).
+    state.keypadEl.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-key]')) e.preventDefault(); });
+    state.keypadEl.addEventListener('click', onKeypad);
+    state.amountInput.addEventListener('focus', () => { if (!isDocked() && state.panel !== 'keypad') setPanel('keypad'); });
+    // Typing on a hardware keyboard ends "fresh" too.
+    state.amountInput.addEventListener('keydown', () => { state.keypadFresh = false; state.amountInput.classList.remove('txf-amount-fresh'); });
+    state.sofListEl.addEventListener('click', onSofListClick);
+    state.toListEl.addEventListener('click', onSofListClick);
+    state.quickDatesEl.addEventListener('click', onQuickDateClick);
+    state.catGridEl.addEventListener('click', onCatGridClick);
+    // A suggestion tap must not blur Payee first: the keyboard closing
+    // would move the chips out from under the finger before the click.
+    state.payeeSuggEl.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-payee]')) e.preventDefault(); });
+    state.payeeSuggEl.addEventListener('click', onPayeeSuggestClick);
+    state.payeeEl.addEventListener('input', renderPayeeSuggest);
+    state.payeeEl.addEventListener('focus', () => { if (!isDocked()) state.sheet.classList.add('txf-typing'); renderPayeeSuggest(); });
+    state.payeeEl.addEventListener('blur', () => { state.sheet.classList.remove('txf-typing'); });
+    state.sheet.addEventListener('keydown', onSheetKeydown);
+    ['input', 'change', 'click'].forEach((ev) => state.sheet.addEventListener(ev, scheduleChips));
+    if (global.visualViewport) {
+      global.visualViewport.addEventListener('resize', syncViewport);
+      global.visualViewport.addEventListener('scroll', syncViewport);
+    }
+    global.addEventListener('resize', () => { if (isOpen()) { applyDock(); syncViewport(); } });
     state.deleteLink.addEventListener('click', handleDelete);
     state.matchConfirmBtn.addEventListener('click', handleConfirmMatch);
     state.matchDeclineBtn.addEventListener('click', handleDeclineMatch);
