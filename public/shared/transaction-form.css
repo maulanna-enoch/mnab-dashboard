@@ -271,6 +271,27 @@ input.txf-field::-webkit-date-and-time-value { text-align: left; }
 /* Date and billing month: one per row. */
 .txf-panel[data-panel="date"] .txf-row-2 { display: block; }
 .txf-panel[data-panel="date"] .txf-row-2 > div:empty { display: none; }
+/* Phones: "Other date" and billing-month stepper rows stand in for the
+   native date/month inputs (wide screens show the inputs instead). */
+.txf-date-rows { display: flex; flex-direction: column; gap: 10px; }
+.txf-panel[data-panel="date"] .txf-row-2 { display: none; }
+.txf-date-row {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 50px; padding: 0 6px 0 14px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--text); font-size: 15px;
+}
+label.txf-date-row { padding-right: 14px; cursor: pointer; }
+.txf-date-row-val { color: var(--muted); font-size: 14px; }
+/* The real date input covers the row, invisible, so a tap opens the
+   phone's own date picker. */
+.txf-other-date-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; margin: 0; padding: 0; cursor: pointer; }
+.txf-stepper { display: flex; align-items: center; gap: 2px; }
+.txf-stepper button {
+  width: 40px; height: 40px; border: 0; background: none; color: var(--muted);
+  font: inherit; font-size: 22px; line-height: 1; cursor: pointer; touch-action: manipulation;
+}
+.txf-stepper button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.txf-stepper-val { min-width: 82px; text-align: center; font-variant-numeric: tabular-nums; }
 .txf-toggle-row { display: flex; gap: 8px; margin-bottom: 12px; }
 .txf-toggle-btn {
   flex: 1;
@@ -659,7 +680,8 @@ input.txf-field::-webkit-date-and-time-value { text-align: left; }
   .txf-amount-block:focus-within .txf-amount-row { border-color: var(--accent); }
   .txf-amount-input { font-size: 24px; text-align: left; }
   .txf-amount-rule { display: none; }
-  .txf-opt-list, .txf-quick-dates, .txf-cat-grid { display: none; }
+  .txf-opt-list, .txf-quick-dates, .txf-cat-grid, .txf-date-rows { display: none; }
+  .txf-panel[data-panel="date"] .txf-row-2 { display: block; }
   .txf-native-sof { display: block; }
   .txf-has-grid .txf-cat-btn { display: flex; }
   .txf-foot {
