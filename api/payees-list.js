@@ -51,6 +51,13 @@
 //   POST action=rule-apply-plan            -> what Apply would change
 //   POST action=rule-apply   { rows: [{ row, payee }] }
 //
+// Transaction shortcuts (Home's quick-add chips, edited on /shortcuts;
+// logic in api/_lib/shortcuts.js), addressed by label:
+//   GET ?action=shortcuts                 -> { shortcuts, fromTab }
+//   POST action=shortcut-save    { original?, shortcut }
+//   POST action=shortcut-delete  { label }
+//   POST action=shortcut-reorder { labels }
+//
 // POST action=backfill: seeds `Payees` (existence-only, no coordinates)
 // from every distinct payee name already in `transactions` history. Needed
 // once after this feature ships, since `Payees` starts empty -- without it
@@ -71,6 +78,7 @@ const {
 const { normalizeSpendingKind } = require('./_lib/kinds');
 const manage = require('./_lib/manage');
 const payeeRules = require('./_lib/payee-rules');
+const shortcuts = require('./_lib/shortcuts');
 const { sortCategories, UNCATEGORISED, normalizeCategoryName } = require('./_lib/categories');
 
 async function actionList(res) {
@@ -226,7 +234,12 @@ module.exports = async (req, res) => {
         res.setHeader('Cache-Control', 'no-store');
         return res.status(200).json(data);
       }
-      res.status(400).json({ error: 'Unknown GET action. Use ?action=list (or omit action), ?action=categories or ?action=rules.' });
+      if (action === 'shortcuts') {
+        const data = await shortcuts.listShortcuts(getSheetsClient());
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(200).json(data);
+      }
+      res.status(400).json({ error: 'Unknown GET action. Use ?action=list (or omit action), ?action=categories, ?action=rules or ?action=shortcuts.' });
       return;
     }
 
@@ -261,8 +274,14 @@ module.exports = async (req, res) => {
         return res.status(200).json(await payeeRules.applyPlan(getSheetsClient()));
       case 'rule-apply':
         return res.status(200).json(await payeeRules.applyRules(getWriteSheetsClient(), req.body));
+      case 'shortcut-save':
+        return res.status(200).json(await shortcuts.saveShortcut(getWriteSheetsClient(), req.body));
+      case 'shortcut-delete':
+        return res.status(200).json(await shortcuts.deleteShortcut(getWriteSheetsClient(), req.body));
+      case 'shortcut-reorder':
+        return res.status(200).json(await shortcuts.reorderShortcuts(getWriteSheetsClient(), req.body));
       default:
-        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill, category-create, category-update, category-delete, rule-save, rule-reorder, rule-delete, rule-apply-plan, rule-apply.' });
+        res.status(400).json({ error: 'Unknown or missing action. Use one of: set-coords, set-kind, set-category, backfill, category-create, category-update, category-delete, rule-save, rule-reorder, rule-delete, rule-apply-plan, rule-apply, shortcut-save, shortcut-delete, shortcut-reorder.' });
     }
   } catch (err) {
     if (err instanceof manage.ManageError) {

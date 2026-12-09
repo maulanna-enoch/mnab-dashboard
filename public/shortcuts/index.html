@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Shortcuts · MNAB</title>
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="MNAB" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<script src="/shared/pwa.js"></script>
+<link rel="stylesheet" href="/shared/responsive.css" />
+<link rel="stylesheet" href="/shared/bottom-nav.css" />
+<!--
+  Transaction shortcuts: the quick-add chips under Left this week on Home.
+  Reads ?action=shortcuts, writes shortcut-save / -delete / -reorder (all on
+  api/payees-list.js; logic in api/_lib/shortcuts.js). Payee, Account and
+  Amount left blank are asked each time (the chip opens the Add form);
+  Category and Kind left blank are automatic. ?new=1 opens a new one.
+  Every id/class here is prefixed sc-.
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115; --card: #1a1d24; --line: #2a2e37; --text: #f4f4f5;
+    --muted: #9ca3af; --dim: #6b7280; --accent: #22c55e; --negative: #e24b4a;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    padding: 20px 16px calc(100px + env(safe-area-inset-bottom));
+  }
+  button, input, select, textarea { font: inherit; }
+  .sc-wrap { max-width: var(--page-max-width); margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  .sc-top { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+  .sc-top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; }
+  .sc-icon { width: 44px; height: 44px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--muted); border-radius: 10px; }
+  .sc-icon svg { width: 22px; height: 22px; }
+  .sc-panel { background: var(--card); border-radius: 16px; padding: 4px 16px; }
+  .sc-erow { display: flex; align-items: stretch; border-bottom: 1px solid var(--line); background: var(--card); position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .sc-erow:last-child { border-bottom: none; }
+  .sc-erow.dragging { z-index: 5; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); border-radius: 10px; }
+  .sc-erow.shift { transition: transform 0.15s ease; }
+  .sc-handle { flex: none; width: 30px; margin-left: -10px; display: flex; align-items: center; justify-content: center; color: var(--dim); cursor: grab; touch-action: none; border: 0; background: none; padding: 0; }
+  .sc-handle:active { cursor: grabbing; }
+  .sc-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+  .sc-handle svg { width: 16px; height: 16px; }
+  .sc-row { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 12px 0; min-height: 56px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; }
+  .sc-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .sc-main { flex: 1; min-width: 0; }
+  .sc-name { font-weight: 500; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-meta { font-size: 0.78rem; color: var(--muted); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sc-amt { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.9rem; }
+  .sc-amt.ask { font-weight: 400; color: var(--muted); }
+  .sc-amt.in { color: var(--good-text); }
+  .sc-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
+  .sc-add { min-height: 48px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--accent); font-size: 0.95rem; cursor: pointer; }
+  .sc-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: 0.9rem; }
+  .sc-error { color: var(--bad-text); font-size: 0.9rem; padding: 8px 4px; }
+  .sc-loading { color: var(--muted); text-align: center; padding: 32px 0; }
+  .sc-btn { min-height: 44px; border-radius: 12px; border: none; padding: 0 18px; font-weight: 600; cursor: pointer; }
+  .sc-btn.primary { background: var(--accent); color: var(--on-accent); }
+  .sc-btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .sc-btn.danger { background: transparent; color: var(--negative); border: 1px solid var(--bad-border); }
+  .sc-btn[disabled] { opacity: 0.55; cursor: default; }
+  .sc-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+  .sc-overlay.open { display: flex; }
+  .sc-sheet { background: var(--card); width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); }
+  @media (min-width: 700px) { .sc-overlay { align-items: center; } .sc-sheet { border-radius: 18px; } }
+  .sc-sheet h2 { margin: 0 0 12px; font-size: 1.1rem; }
+  .sc-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+  .sc-field > span { font-size: 0.8rem; color: var(--muted); }
+  .sc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
+  .sc-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+  .sc-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .sc-input::placeholder { color: var(--dim); }
+  .sc-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 3px; }
+  .sc-seg button { min-height: 38px; border: none; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+  .sc-seg button[aria-pressed="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+  .sc-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+  .sc-actions .grow { flex: 1; }
+  .sc-form-error { color: var(--bad-text); font-size: 0.85rem; margin-top: 10px; min-height: 1em; }
+  .sc-toast { position: fixed; left: 50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); background: var(--toast-bg); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; border-radius: 999px; font-size: 0.85rem; z-index: 60; opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .sc-toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="sc-wrap" id="sc-app"><div class="sc-loading">Loading…</div></div>
+<div class="sc-overlay" id="sc-overlay" role="dialog" aria-modal="true" aria-labelledby="sc-sheet-title">
+  <div class="sc-sheet" id="sc-sheet"></div>
+</div>
+<div class="sc-toast" id="sc-toast" role="status" aria-live="polite"></div>
+<datalist id="sc-payees"></datalist>
+<div id="bnv-root"></div>
+<script src="/shared/modal-a11y.js"></script>
+<script src="/shared/bottom-nav.js"></script>
+<script src="/shared/keyboard-nav.js"></script>
+<script>
+(function () {
+  'use strict';
+  const app = document.getElementById('sc-app');
+  const overlay = document.getElementById('sc-overlay');
+  const sheet = document.getElementById('sc-sheet');
+  const ICON = {
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+    grip: '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>',
+    chev: '<svg class="sc-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+  };
+  const SPREADS = [2, 3, 4, 5, 6, 8, 10, 12, 26, 52];
+
+  let list = null;      // shortcuts, in chip order
+  let accounts = [];    // [{ name, type }]
+  let categories = [];  // [{ name, group, active }]
+
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  // "." is a thousands separator, never a decimal point (rupiah are whole).
+  const digits = (s) => String(s || '').replace(/\D/g, '');
+  const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
+  function toast(msg) {
+    const t = document.getElementById('sc-toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
+  }
+  async function getJson(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+  async function postJson(url, body) {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* empty */ }
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  // ---- data --------------------------------------------------------------
+  async function load() {
+    try {
+      const [sc, acc, cat] = await Promise.all([
+        getJson('/api/payees-list?action=shortcuts'),
+        getJson('/api/accounts-list'),
+        getJson('/api/payees-list?action=categories'),
+      ]);
+      list = sc.shortcuts || [];
+      accounts = acc.accounts || [];
+      categories = cat.categories || [];
+      render();
+      if (/[?&]new=1(&|$)/.test(location.search)) {
+        history.replaceState(null, '', location.pathname);
+        openForm(null);
+      }
+    } catch (err) {
+      app.innerHTML = `${headHtml()}<div class="sc-error">Couldn't load: ${esc(err.message)}</div>`;
+    }
+    // Payee suggestions are a nicety: never block the page on them.
+    getJson('/api/payees-list').then((d) => {
+      document.getElementById('sc-payees').innerHTML = (d.payees || []).map((p) => `<option value="${esc(p.name)}"></option>`).join('');
+    }).catch(() => {});
+  }
+
+  function headHtml() {
+    return `<div class="sc-top"><a class="sc-icon" href="/" aria-label="Back to Home">${ICON.back}</a><h1>Shortcuts</h1></div>`;
+  }
+
+  function metaOf(s) {
+    return [s.payee || 'Payee asked', s.account || 'Account asked', s.category || null, s.kind || null, s.spreadWeeks ? `${s.spreadWeeks} wks` : null]
+      .filter(Boolean).join(' · ');
+  }
+
+  function render() {
+    const rows = list.map((s, i) => {
+      const handle = list.length > 1
+        ? `<button type="button" class="sc-handle" data-i="${i}" aria-label="Move ${esc(s.label)}. Arrow keys move it.">${ICON.grip}</button>`
+        : '';
+      const amt = s.amount
+        ? `<span class="sc-amt${s.type === 'Income' ? ' in' : ''}">${s.type === 'Income' ? '+' : ''}${esc(rp(s.amount))}</span>`
+        : '<span class="sc-amt ask">Typed</span>';
+      return `<div class="sc-erow">${handle}<button type="button" class="sc-row" data-edit="${i}">
+        <div class="sc-main"><div class="sc-name">${esc(s.label)}</div><div class="sc-meta">${esc(metaOf(s))}</div></div>
+        ${amt}${ICON.chev}</button></div>`;
+    }).join('');
+    app.innerHTML = headHtml()
+      + (list.length ? `<div class="sc-panel" id="sc-list">${rows}</div>` : '<div class="sc-panel"><div class="sc-empty">No shortcuts yet.</div></div>')
+      + '<button type="button" class="sc-add" id="sc-new">+ New shortcut</button>';
+    document.getElementById('sc-new').addEventListener('click', () => openForm(null));
+    const el = document.getElementById('sc-list');
+    if (el) {
+      el.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-edit]');
+        if (b) openForm(list[Number(b.dataset.edit)]);
+      });
+      el.addEventListener('pointerdown', onHandleDown);
+      el.addEventListener('pointermove', onHandleMove);
+      el.addEventListener('pointerup', onHandleUp);
+      el.addEventListener('pointercancel', onHandleUp);
+      el.addEventListener('keydown', onHandleKey);
+    }
+  }
+
+  // ---- Order: drag a handle (or arrow keys on it) -----------------------
+  // The order is the Shortcuts tab's row order (shortcut-reorder moves the
+  // rows), which is the chips' order on Home. Same gesture as /manage.
+  let drag = null;
+  function onHandleDown(e) {
+    const h = e.target.closest('.sc-handle');
+    if (!h || e.button > 0) return;
+    e.preventDefault();
+    const row = h.closest('.sc-erow');
+    const rows = [...document.querySelectorAll('#sc-list .sc-erow')];
+    const from = rows.indexOf(row);
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    h.setPointerCapture(e.pointerId);
+    row.classList.add('dragging');
+    rows.forEach((r) => { if (r !== row) r.classList.add('shift'); });
+    drag = { id: e.pointerId, row, rows, from, to: from, rects, size: rects[from].height, startY: e.clientY, y: e.clientY, startScroll: window.scrollY, raf: 0 };
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+  function layoutDrag() {
+    const d = drag;
+    const dy = d.y - d.startY + (window.scrollY - d.startScroll);
+    d.row.style.transform = `translateY(${dy}px)`;
+    const mid = d.rects[d.from].top + d.rects[d.from].height / 2 + dy;
+    let to = 0;
+    d.rects.forEach((r, i) => { if (i !== d.from && r.top + r.height / 2 - (window.scrollY - d.startScroll) < mid) to += 1; });
+    d.to = to;
+    d.rows.forEach((r, i) => {
+      if (i === d.from) return;
+      let shift = 0;
+      if (d.from < d.to && i > d.from && i <= d.to) shift = -d.size;
+      if (d.from > d.to && i >= d.to && i < d.from) shift = d.size;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  }
+  function autoScroll() {
+    if (!drag) return;
+    const edge = 70;
+    let v = 0;
+    if (drag.y < edge) v = -Math.ceil((edge - drag.y) / 6);
+    else if (drag.y > window.innerHeight - edge - 60) v = Math.ceil((drag.y - (window.innerHeight - edge - 60)) / 6);
+    if (v) { window.scrollBy(0, v); layoutDrag(); }
+    drag.raf = requestAnimationFrame(autoScroll);
+  }
+  function onHandleMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.y = e.clientY;
+    layoutDrag();
+  }
+  function onHandleUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    cancelAnimationFrame(d.raf);
+    d.rows.forEach((r) => { r.style.transform = ''; r.classList.remove('shift', 'dragging'); });
+    if (e.type === 'pointercancel' || d.to === d.from) return;
+    move(d.from, d.to);
+  }
+  function onHandleKey(e) {
+    const h = e.target.closest('.sc-handle');
+    if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const from = Number(h.dataset.i);
+    const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= list.length) return;
+    move(from, to).then(() => {
+      const next = document.querySelector(`#sc-list .sc-handle[data-i="${to}"]`);
+      if (next) next.focus();
+    });
+  }
+  async function move(from, to) {
+    const before = list.slice();
+    const [m] = list.splice(from, 1);
+    list.splice(to, 0, m);
+    render();
+    try {
+      await postJson('/api/payees-list', { action: 'shortcut-reorder', labels: list.map((s) => s.label) });
+    } catch (err) {
+      list = before;
+      render();
+      toast(`Couldn't reorder: ${err.message}`);
+    }
+  }
+
+  // ---- Form --------------------------------------------------------------
+  let editing = null; // the shortcut being edited, or null for a new one
+  let formType = 'Expense';
+
+  function categoryOptions(type, current) {
+    const fits = categories.filter((c) => (type === 'Income' ? true : c.group !== 'Income') && (c.active !== false || c.name === current));
+    const groups = [];
+    fits.forEach((c) => {
+      let g = groups.find((x) => x.name === c.group);
+      if (!g) { g = { name: c.group, items: [] }; groups.push(g); }
+      g.items.push(c.name);
+    });
+    return `<option value="">Automatic</option>` + groups.map((g) =>
+      `<optgroup label="${esc(g.name)}">${g.items.map((n) => `<option value="${esc(n)}"${n === current ? ' selected' : ''}>${esc(n)}</option>`).join('')}</optgroup>`).join('');
+  }
+
+  function openForm(s) {
+    editing = s;
+    formType = s && s.type === 'Income' ? 'Income' : 'Expense';
+    const v = s || {};
+    const acctKnown = !v.account || accounts.some((a) => a.name === v.account);
+    sheet.innerHTML = `
+      <h2 id="sc-sheet-title">${s ? 'Edit shortcut' : 'New shortcut'}</h2>
+      <label class="sc-field"><span>Label</span><input class="sc-input" id="sc-f-label" maxlength="30" value="${esc(v.label || '')}" autocomplete="off" /></label>
+      <div class="sc-field"><span>Type</span>
+        <div class="sc-seg" role="group" aria-label="Type">
+          <button type="button" data-type="Expense" aria-pressed="${formType === 'Expense'}">Expense</button>
+          <button type="button" data-type="Income" aria-pressed="${formType === 'Income'}">Income</button>
+        </div></div>
+      <label class="sc-field"><span>Payee</span><input class="sc-input" id="sc-f-payee" list="sc-payees" placeholder="Ask each time" value="${esc(v.payee || '')}" autocomplete="off" /></label>
+      <div class="sc-grid">
+        <label class="sc-field"><span>Account</span><select class="sc-input" id="sc-f-account">
+          <option value="">Ask each time</option>
+          ${accounts.map((a) => `<option value="${esc(a.name)}"${a.name === v.account ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}
+          ${acctKnown ? '' : `<option value="${esc(v.account)}" selected>${esc(v.account)}</option>`}
+        </select></label>
+        <label class="sc-field"><span>Amount</span><input class="sc-input" id="sc-f-amount" inputmode="numeric" placeholder="Ask each time" value="${v.amount ? esc(fmtAmount(String(v.amount))) : ''}" autocomplete="off" /></label>
+      </div>
+      <div class="sc-grid">
+        <label class="sc-field"><span>Category</span><select class="sc-input" id="sc-f-category">${categoryOptions(formType, v.category || '')}</select></label>
+        <label class="sc-field" id="sc-kind-field"><span>Kind</span><select class="sc-input" id="sc-f-kind">
+          <option value="">Automatic</option>
+          <option value="Variable"${v.kind === 'Variable' ? ' selected' : ''}>Variable</option>
+          <option value="Fixed"${v.kind === 'Fixed' ? ' selected' : ''}>Fixed</option>
+        </select></label>
+      </div>
+      <div class="sc-grid">
+        <label class="sc-field"><span>Spread</span><select class="sc-input" id="sc-f-spread">
+          <option value="">Off</option>
+          ${SPREADS.concat(v.spreadWeeks && !SPREADS.includes(v.spreadWeeks) ? [v.spreadWeeks] : []).sort((a, b) => a - b).map((n) => `<option value="${n}"${n === v.spreadWeeks ? ' selected' : ''}>${n} weeks</option>`).join('')}
+        </select></label>
+        <label class="sc-field"><span>Notes</span><input class="sc-input" id="sc-f-notes" value="${esc(v.notes || '')}" autocomplete="off" /></label>
+      </div>
+      <div class="sc-form-error" id="sc-f-error" role="alert"></div>
+      <div class="sc-actions">
+        ${s ? '<button type="button" class="sc-btn danger" id="sc-f-delete">Delete</button>' : ''}
+        <span class="grow"></span>
+        <button type="button" class="sc-btn ghost" id="sc-f-cancel">Cancel</button>
+        <button type="button" class="sc-btn primary" id="sc-f-save">Save</button>
+      </div>`;
+    syncType();
+    sheet.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { formType = b.dataset.type; syncType(true); }));
+    const amt = document.getElementById('sc-f-amount');
+    amt.addEventListener('input', () => { amt.value = fmtAmount(amt.value); });
+    document.getElementById('sc-f-cancel').addEventListener('click', closeForm);
+    document.getElementById('sc-f-save').addEventListener('click', save);
+    const del = document.getElementById('sc-f-delete');
+    if (del) del.addEventListener('click', remove);
+    overlay.classList.add('open');
+    ModalA11y.open(overlay, { focus: document.getElementById('sc-f-label'), onClose: closeForm });
+  }
+
+  // Kind is for expenses only; the category list follows the type.
+  function syncType(rebuildCategories) {
+    sheet.querySelectorAll('[data-type]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.type === formType)));
+    document.getElementById('sc-kind-field').hidden = formType !== 'Expense';
+    if (rebuildCategories) {
+      const sel = document.getElementById('sc-f-category');
+      const keep = sel.value;
+      sel.innerHTML = categoryOptions(formType, keep);
+      if (![...sel.options].some((o) => o.value === keep)) sel.value = '';
+    }
+  }
+
+  function closeForm() {
+    ModalA11y.close(overlay);
+    overlay.classList.remove('open');
+    editing = null;
+  }
+
+  function formError(msg) { document.getElementById('sc-f-error').textContent = msg || ''; }
+
+  async function save() {
+    const val = (id) => document.getElementById(id).value.trim();
+    const shortcut = {
+      label: val('sc-f-label'),
+      type: formType,
+      payee: val('sc-f-payee'),
+      account: val('sc-f-account'),
+      amount: digits(val('sc-f-amount')) ? Number(digits(val('sc-f-amount'))) : '',
+      category: val('sc-f-category'),
+      kind: formType === 'Expense' ? val('sc-f-kind') : '',
+      spreadWeeks: val('sc-f-spread') ? Number(val('sc-f-spread')) : '',
+      notes: val('sc-f-notes'),
+    };
+    if (!shortcut.label) { formError('A shortcut needs a label.'); return; }
+    const btn = document.getElementById('sc-f-save');
+    btn.disabled = true;
+    formError('');
+    try {
+      await postJson('/api/payees-list', { action: 'shortcut-save', original: editing ? editing.label : null, shortcut });
+      closeForm();
+      toast(`Saved ${shortcut.label}`);
+      list = (await getJson('/api/payees-list?action=shortcuts')).shortcuts || [];
+      render();
+    } catch (err) {
+      formError(err.message);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function remove() {
+    const s = editing;
+    if (!s) return;
+    const btn = document.getElementById('sc-f-delete');
+    if (btn.dataset.armed !== '1') {
+      btn.dataset.armed = '1';
+      btn.textContent = 'Tap again to delete';
+      return;
+    }
+    btn.disabled = true;
+    try {
+      await postJson('/api/payees-list', { action: 'shortcut-delete', label: s.label });
+      closeForm();
+      toast(`Deleted ${s.label}`);
+      list = list.filter((x) => x !== s);
+      render();
+    } catch (err) {
+      formError(err.message);
+      btn.disabled = false;
+    }
+  }
+
+  BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
+  KeyboardNav.mount();
+  load();
+})();
+</script>
+</body>
+</html>

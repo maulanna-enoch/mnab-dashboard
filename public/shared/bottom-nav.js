@@ -55,6 +55,7 @@
     { href: '/manage', label: 'Envelopes & categories' },
     { href: '/steals', label: 'Steals from the Future' },
     { href: '/payees', label: 'Payees & rules' },
+    { href: '/shortcuts', label: 'Shortcuts' },
   ];
   const SETTINGS = { href: '/settings', label: 'Settings' };
   // Same letters as shared/keyboard-nav.js's ROUTES.
