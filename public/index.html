@@ -841,21 +841,15 @@
     loadWeek();
     loadDebt();
 
-    // The FAB adds a transaction and then hands off to the Transactions
-    // page, so it's visible in the feed. Rows in This week's spending and
-    // Spread income open that transaction to edit or delete, and their
-    // "+ Spread …" buttons add one; those stay here and reload the week.
-    let stayHome = false;
+    // Every save stays on Home and reloads the week: adds save in the
+    // background with an Undo toast. Rows in This week's spending and Spread
+    // income open that transaction to edit or delete, and their
+    // "+ Spread …" buttons add one.
     TransactionForm.mount(document.getElementById('txf-root'), {
       supportEditDelete: true,
-      onSaved: (txn, isEdit) => {
-        if (isEdit || stayHome) { stayHome = false; txnCache = null; loadWeek(); loadDebt(); return; }
-        window.location.href = '/transactions';
-      },
-      onDeleted: () => { stayHome = false; txnCache = null; loadWeek(); loadDebt(); },
+      onSaved: () => { txnCache = null; loadWeek(); loadDebt(); },
+      onDeleted: () => { txnCache = null; loadWeek(); loadDebt(); },
     });
-    // The FAB (and N key) open a plain add, which leaves Home on save.
-    document.getElementById('txf-fab').addEventListener('click', () => { stayHome = false; }, true);
 
     // Week lines carry only a row number; the form needs the whole row.
     let txnCache = null;
@@ -873,7 +867,6 @@
       try {
         const txn = await transactionRow(row);
         if (!txn) throw new Error('That transaction is gone. Refresh to see the latest.');
-        stayHome = true;
         TransactionForm.open(txn);
       } catch (err) {
         TransactionForm.toast(err.message, 3500);
@@ -886,7 +879,7 @@
         const rowBtn = e.target.closest('.hm-txn-row');
         if (rowBtn) { openRow(rowBtn); return; }
         const add = e.target.closest('[data-add]');
-        if (add) { stayHome = true; TransactionForm.open(null, { type: add.dataset.add, spread: true }); return; }
+        if (add) { TransactionForm.open(null, { type: add.dataset.add, spread: true }); return; }
         const sort = e.target.closest('[data-sort]');
         if (sort && sort.dataset.sort !== weekSort) {
           weekSort = sort.dataset.sort;
@@ -968,7 +961,6 @@
       const s = shortcuts[Number(chip.dataset.hq)];
       if (!s) return;
       if (s.oneTap) { quickAdd(s); return; }
-      stayHome = true;
       TransactionForm.open(null, { shortcut: s });
     });
     document.getElementById('hq-undo').addEventListener('click', async () => {

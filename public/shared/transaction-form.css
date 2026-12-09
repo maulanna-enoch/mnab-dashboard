@@ -59,44 +59,196 @@
   z-index: 20;
 }
 .txf-toast.show { opacity: 1; }
+/* A toast with actions (Undo, Retry, Edit) takes taps and wraps. */
+.txf-toast { display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 32px); box-sizing: border-box; font-size: 13px; }
+.txf-toast-msg { min-width: 0; }
+.txf-toast-actions { display: flex; gap: 12px; flex: none; }
+.txf-toast-actions:empty { display: none; }
+.txf-toast.show.txf-toast-act { pointer-events: auto; border-radius: 12px; padding: 10px 14px; background: var(--toast-bg); border: 1px solid var(--border); }
+.txf-toast-actions button { border: 0; background: none; padding: 2px; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.txf-toast.txf-toast-bad .txf-toast-msg { color: var(--bad-text); }
+@media (min-width: 1024px) {
+  /* Centred under the page content, clear of the docked panel. */
+  .txf-toast { bottom: 24px; left: calc(var(--bnv-side-width, 240px) + (100vw - var(--bnv-side-width, 240px)) / 2); }
+  html.txf-docked .txf-toast { left: calc(var(--bnv-side-width, 240px) + (100vw - var(--bnv-side-width, 240px) - var(--txf-dock-width)) / 2); }
+}
 
+/* ── Layout (reimagined Add / Edit form) ─────────────────────────────────────────
+   Phone and tablet (< 1024px): one full-height screen that doesn't scroll
+   as a whole. Header (close, title, Save) on top; the body holds type,
+   amount, payee and four detail chips; the tray at the bottom shows one
+   panel at a time (keypad, account, date, category, more). The sheet
+   follows the visual viewport (--txf-vvh, set by transaction-form.js), so
+   the phone keyboard never covers it.
+   From 1024px: a panel docked on the right with no backdrop, so the page
+   stays visible and clickable; html.txf-docked makes room for it. */
 .txf-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(0,0,0,0.55);
+  background: var(--bg);
   display: none;
-  align-items: flex-end;
   justify-content: center;
-  /* Above shared/bottom-nav.js's .bnv-bar (z-index: 10) -- otherwise the
-     nav bar, mounted after #txf-root in every host page's DOM, paints on
-     top of this overlay at equal z-index and obstructs the sheet's Save
-     button, which sits flush against the bottom of the viewport (issue:
-     nav interrupts transaction form / save button obstructed). */
+  /* Above shared/bottom-nav.js's .bnv-bar (z-index: 10). */
   z-index: 12;
 }
 .txf-overlay.open { display: flex; }
 .txf-sheet {
   width: 100%;
-  max-width: 420px;
-  max-height: 85vh;
-  overflow-y: auto;
-  background: var(--card);
-  border-radius: 16px 16px 0 0;
-  /* Bottom padding includes the safe-area inset, same as .txf-fab/.txf-toast
-     and every page body below -- without it the sheet's bottom edge (and
-     the Save button inside it) sits flush against the device's bottom
-     edge/home indicator with no breathing room. */
-  padding: 18px 16px calc(24px + env(safe-area-inset-bottom));
+  max-width: 520px;
+  height: var(--txf-vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
 }
 .txf-sheet-header {
+  flex: none;
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  margin-bottom: 14px;
+  gap: 6px;
+  padding: 6px 10px 4px 4px;
 }
-.txf-sheet-title { font-size: 15px; font-weight: 600; }
-.txf-sheet-close { color: var(--muted); font-size: 20px; cursor: pointer; background: none; border: none; padding: 0; line-height: 1; font-family: inherit; }
-.txf-sheet-close:focus-visible { outline: 2px solid var(--accent, #22c55e); outline-offset: 2px; border-radius: 4px; }
+.txf-sheet-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txf-sheet-close {
+  flex: none; width: 44px; height: 44px;
+  color: var(--muted); font-size: 26px; cursor: pointer; background: none; border: none; padding: 0; line-height: 1; font-family: inherit;
+}
+.txf-sheet-close:focus-visible, .txf-head-save:focus-visible, .txf-chip:focus-visible, .txf-keypad button:focus-visible,
+.txf-opt:focus-visible, .txf-sugg:focus-visible, .txf-tray-done:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.txf-esc-hint { display: none; }
+.txf-head-save {
+  flex: none; max-width: 60%; height: 40px; padding: 0 16px; border: 0; border-radius: 10px;
+  background: var(--accent); color: var(--on-accent); font: inherit; font-size: 15px; font-weight: 700; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.txf-head-save:disabled { opacity: 0.6; }
+.txf-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 16px 10px;
+}
+.txf-type-row { margin-bottom: 4px; }
+
+/* Detail chips: what each tray panel holds, at a glance. */
+.txf-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.txf-chip {
+  min-width: 0; min-height: 54px; padding: 7px 12px; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  font-family: inherit; color: var(--text); cursor: pointer;
+}
+.txf-chip.active { border-color: var(--accent); }
+.txf-chip[hidden] { display: none; }
+.txf-chip-label { display: block; font-size: 11px; color: var(--muted); }
+.txf-chip-value { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txf-chip-value > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.txf-chip-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ctg, var(--muted)); }
+
+/* Payee suggestions: tap to fill. One scrolling line on phones. */
+.txf-payee-sugg { display: flex; gap: 6px; overflow-x: auto; margin: -4px 0 4px; padding-bottom: 2px; scrollbar-width: none; }
+.txf-payee-sugg::-webkit-scrollbar { display: none; }
+.txf-payee-sugg:empty { display: none; }
+.txf-sugg {
+  flex: none; height: 32px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--card); color: var(--text-2); font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.txf-sugg-meta { color: var(--muted); font-size: 11px; }
+
+/* Tray: one panel at a time. */
+.txf-tray {
+  flex: none;
+  height: clamp(250px, 40vh, 330px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+/* The phone keyboard is up for Payee: it stands in for the tray. */
+.txf-sheet.txf-typing .txf-tray { display: none; }
+.txf-tray-head { flex: none; display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin-bottom: 6px; }
+.txf-tray-title { font-size: 12px; font-weight: 600; color: var(--muted); letter-spacing: 0.3px; text-transform: uppercase; }
+.txf-tray-done { border: 0; background: none; color: var(--accent); font: inherit; font-size: 14px; padding: 4px 6px; cursor: pointer; }
+.txf-tray[data-panel="keypad"] .txf-tray-done { visibility: hidden; }
+.txf-tray-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.txf-panel { display: none; }
+.txf-tray[data-panel="keypad"] .txf-panel[data-panel="keypad"],
+.txf-tray[data-panel="account"] .txf-panel[data-panel="account"],
+.txf-tray[data-panel="date"] .txf-panel[data-panel="date"],
+.txf-tray[data-panel="category"] .txf-panel[data-panel="category"],
+.txf-tray[data-panel="more"] .txf-panel[data-panel="more"] { display: block; }
+.txf-tray[data-panel="keypad"] .txf-tray-body { overflow: hidden; }
+.txf-panel-keypad { height: 100%; }
+.txf-keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 6px; height: 100%; }
+.txf-keypad button {
+  border: 0; border-radius: 10px; background: var(--line); color: var(--text);
+  font: inherit; font-size: 24px; font-weight: 500; cursor: pointer; touch-action: manipulation;
+  -webkit-user-select: none; user-select: none;
+}
+.txf-keypad button:active { background: var(--border); }
+
+/* Account list (stands in for the select on phones). */
+.txf-opt-list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; }
+.txf-opt {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 46px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg); color: var(--text); font: inherit; font-size: 15px; text-align: left; cursor: pointer;
+}
+.txf-opt.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.txf-opt-meta { font-size: 12px; color: var(--muted); }
+.txf-native-sof { display: none; }
+/* Convert to transfer locks the row's own account: show the plain select. */
+.txf-sof-locked #txf-sof-list { display: none; }
+.txf-sof-locked #txf-f-sof { display: block; }
+
+/* Quick dates. */
+.txf-quick-dates { display: flex; gap: 8px; margin: 4px 0 10px; }
+.txf-qd {
+  flex: 1; min-height: 50px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg);
+  color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+}
+.txf-qd small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.txf-qd.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* Category grid (phones): tap a category; "More…" opens the full picker. */
+.txf-cat-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
+.txf-cat-grid:empty { display: none; }
+.txf-cat-opt {
+  --ctg: var(--muted);
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
+}
+.txf-cat-opt.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.txf-cat-opt .ctg-dot { background: var(--ctg); }
+.txf-cat-opt-plain { color: var(--muted); }
+/* With the grid there, the picker button is only needed on wide screens. */
+.txf-has-grid .txf-cat-btn { display: none; }
+
+/* Phones: the page behind the full-screen form doesn't scroll; the
+   location note and the labels the tray's own title repeats are dropped. */
+@media (max-width: 1023px) {
+  html.txf-locked, html.txf-locked body { overflow: hidden; }
+  .txf-sheet { -webkit-tap-highlight-color: transparent; }
+  /* While the form covers the screen, toasts sit under its header. */
+  html.txf-locked .txf-toast { top: calc(env(safe-area-inset-top) + 60px); bottom: auto; }
+  .txf-loc-hint { display: none !important; }
+  .txf-tray:not(.txf-transfer) #txf-sof-label, #txf-cat-label { visibility: hidden; }
+  .txf-tray:not(.txf-transfer) #txf-sof-label { display: none; }
+}
+/* A pre-filled amount the keypad will replace on the first digit. */
+.txf-amount-input.txf-amount-fresh { background: rgba(var(--ov), 0.08); border-radius: 6px; }
+@media (min-width: 1024px) { .txf-amount-input.txf-amount-fresh { background: transparent; } }
+
+/* Footer: wide screens only. */
+.txf-foot { display: none; }
+.txf-foot kbd { font: inherit; font-weight: 500; opacity: 0.7; margin-left: 4px; }
+
+
 .txf-field-label { font-size: 11px; color: var(--muted); }
 .txf-field {
   width: 100%;
@@ -219,6 +371,11 @@
 .txf-save-btn:disabled { opacity: 0.6; }
 .txf-delete-link {
   display: none;
+  width: 100%;
+  background: none;
+  border: 0;
+  font-family: inherit;
+  margin-top: 4px;
   text-align: center;
   color: var(--negative);
   font-size: 13px;
@@ -234,7 +391,7 @@
   margin-bottom: 4px;
   text-decoration: none;
 }
-.txf-error { color: var(--bad-text); font-size: 0.9rem; }
+.txf-error { color: var(--bad-text); font-size: 0.9rem; margin-top: 10px; }
 
 /* Proposed-match banner (issue #51) -- shown only when editing a row that
    EmailImport.gs stamped with a shared Match ID against a manually-entered
@@ -439,3 +596,66 @@
 .txf-split-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .txf-split-left { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .txf-split-left.txf-split-off { color: var(--yellow-strong, #eab308); }
+
+/* ── Wide screens: docked panel ──────────────────────────────────────────
+   Last in the file so it wins over the phone rules above. From 1280px the
+   page makes room for the panel (html.txf-docked); at 1024–1279px that
+   would leave the Transactions table too little width, so the panel sits
+   over the page's right edge instead. */
+@media (min-width: 1024px) {
+  :root { --txf-dock-width: 380px; }
+  .txf-overlay {
+    inset: 0 0 0 auto;
+    width: var(--txf-dock-width);
+    background: none;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
+  }
+  .txf-sheet {
+    max-width: none;
+    height: 100%;
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    padding-top: 0;
+  }
+  .txf-sheet-header { padding: 12px 12px 6px 20px; }
+  .txf-sheet-close { order: 3; width: 32px; height: 32px; font-size: 22px; }
+  .txf-esc-hint { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
+  .txf-head-save { display: none; }
+  .txf-body { flex: none; overflow: visible; padding: 4px 20px 0; }
+  .txf-chips, .txf-tray-head, .txf-panel-keypad, .txf-payee-sugg-phone { display: none !important; }
+  .txf-payee-sugg { flex-wrap: wrap; overflow: visible; }
+  /* The tray becomes the rest of the form, every panel shown. */
+  .txf-tray {
+    flex: 1 1 auto; height: auto; min-height: 0;
+    background: none; border-top: 0; padding: 0 20px 8px;
+  }
+  .txf-tray-body { overflow-y: auto; }
+  .txf-tray .txf-panel { display: block !important; }
+  .txf-tray .txf-panel-keypad { display: none !important; }
+  .txf-amount-block { text-align: left; margin-bottom: 12px; padding: 0; border-radius: 0; }
+  .txf-amount-label { text-align: left; }
+  .txf-amount-row { justify-content: flex-start; border: 1px solid var(--border); border-radius: 10px; padding: 6px 12px; background: var(--bg); }
+  .txf-amount-block:focus-within { background: none; }
+  .txf-amount-block:focus-within .txf-amount-row { border-color: var(--accent); }
+  .txf-amount-input { font-size: 24px; text-align: left; }
+  .txf-amount-rule { display: none; }
+  .txf-opt-list, .txf-quick-dates, .txf-cat-grid { display: none; }
+  .txf-native-sof { display: block; }
+  .txf-has-grid .txf-cat-btn { display: flex; }
+  .txf-panel[data-panel="date"] .txf-row-2 + .txf-row-2 { margin-top: -4px; }
+  .txf-foot {
+    display: flex; flex-direction: column; gap: 8px; flex: none;
+    padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+  }
+  .txf-foot .txf-save-btn { margin: 0; }
+  .txf-save-close {
+    width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: transparent;
+    color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .txf-save-close:disabled { opacity: 0.6; }
+  .txf-foot.txf-foot-single .txf-save-btn { display: none; }
+  .txf-foot.txf-foot-single .txf-save-close { background: var(--accent); color: var(--on-accent); border-color: transparent; font-size: 14px; font-weight: 600; padding: 12px; }
+}
+@media (min-width: 1280px) {
+  html.txf-docked { padding-right: var(--txf-dock-width); }
+}
