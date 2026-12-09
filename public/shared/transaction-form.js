@@ -127,6 +127,14 @@
 
             <section class="txf-panel" data-panel="date" aria-label="Date">
               <div class="txf-quick-dates" id="txf-quick-dates"></div>
+              <div class="txf-date-rows">
+                <label class="txf-date-row">
+                  <span>Other date</span>
+                  <span class="txf-date-row-val" id="txf-other-date-val">Pick &#8250;</span>
+                  <input type="date" class="txf-other-date-input" id="txf-other-date-input" aria-label="Other date" />
+                </label>
+                <div id="txf-month-steps"></div>
+              </div>
               <div class="txf-row-2">
                 <div>
                   <label class="txf-field-label" for="txf-f-date">Date</label>
@@ -2134,6 +2142,7 @@
     if (state.notesEl.value.trim()) parts.push('Note');
     setChip(more, 'More', parts.join(' · '));
     if (state.panel === 'category') renderCatGrid();
+    if (state.panel === 'date') renderQuickDates();
   }
 
   let chipsFrame = 0;
@@ -2197,6 +2206,46 @@
       const name = off === 0 ? 'Today' : off === -1 ? 'Yesterday' : WEEKDAYS[new Date(iso + 'T00:00:00').getDay()];
       return `<button type="button" class="txf-qd${iso === cur ? ' active' : ''}" data-date="${iso}">${name}<small>${d} ${SHORT_MONTHS[m - 1]}</small></button>`;
     }).join(''));
+    renderDateRows();
+  }
+
+  // Phones: billing month as ‹ Mon YYYY › steppers (from and to on a
+  // transfer); the month inputs themselves are wide-screen only.
+  function monthText(v) {
+    if (!v) return 'Choose';
+    return `${SHORT_MONTHS[Number(v.slice(5, 7)) - 1]} ${v.slice(0, 4)}`;
+  }
+  function renderDateRows() {
+    const iso = state.dateInput.value;
+    const quick = [0, -1, -2].map(isoOffset);
+    state.otherDateVal.textContent = iso && !quick.includes(iso) ? `${dayLabel(iso)} ›` : 'Pick ›';
+    state.otherDateInput.value = iso || '';
+    const rows = [[state.monthInput, state.monthLabel.textContent, 'from']];
+    if (isTransferMode() && state.toMonthRow.style.display !== 'none') rows.push([state.toMonthInput, state.toMonthLabel.textContent, 'to']);
+    setHtml(state.monthStepsEl, rows.map(([input, label, key]) =>
+      `<div class="txf-date-row txf-month-step"><span>${escapeHtml(label)}</span><span class="txf-stepper">` +
+      `<button type="button" data-month-step="-1" data-month-key="${key}" aria-label="Earlier month">&#8249;</button>` +
+      `<span class="txf-stepper-val">${escapeHtml(monthText(input.value))}</span>` +
+      `<button type="button" data-month-step="1" data-month-key="${key}" aria-label="Later month">&#8250;</button></span></div>`).join(''));
+  }
+  function onMonthStepClick(e) {
+    const b = e.target.closest('[data-month-step]');
+    if (!b) return;
+    const input = b.dataset.monthKey === 'to' ? state.toMonthInput : state.monthInput;
+    const base = input.value || (state.dateInput.value || todayISO()).slice(0, 7);
+    const d = new Date(Number(base.slice(0, 4)), Number(base.slice(5, 7)) - 1, 1);
+    d.setMonth(d.getMonth() + Number(b.dataset.monthStep));
+    input.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    input.dispatchEvent(new Event('input', { bubbles: true })); // marks it hand-set
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    renderDateRows();
+  }
+  function onOtherDateChange() {
+    if (!state.otherDateInput.value) return;
+    state.dateInput.value = state.otherDateInput.value;
+    state.dateInput.dispatchEvent(new Event('input', { bubbles: true }));
+    state.dateInput.dispatchEvent(new Event('change', { bubbles: true }));
+    renderQuickDates();
   }
 
   function onQuickDateClick(e) {
@@ -2550,6 +2599,9 @@
       sofListEl: rootEl.querySelector('#txf-sof-list'),
       toListEl: rootEl.querySelector('#txf-to-list'),
       quickDatesEl: rootEl.querySelector('#txf-quick-dates'),
+      otherDateVal: rootEl.querySelector('#txf-other-date-val'),
+      otherDateInput: rootEl.querySelector('#txf-other-date-input'),
+      monthStepsEl: rootEl.querySelector('#txf-month-steps'),
       catGridEl: rootEl.querySelector('#txf-cat-grid'),
       catData: null,
       panel: 'keypad',
@@ -2770,6 +2822,8 @@
     state.sofListEl.addEventListener('click', onSofListClick);
     state.toListEl.addEventListener('click', onSofListClick);
     state.quickDatesEl.addEventListener('click', onQuickDateClick);
+    state.monthStepsEl.addEventListener('click', onMonthStepClick);
+    state.otherDateInput.addEventListener('change', onOtherDateChange);
     state.catGridEl.addEventListener('click', onCatGridClick);
     // A suggestion tap must not blur Payee first: the keyboard closing
     // would move the chips out from under the finger before the click.
