@@ -377,7 +377,7 @@
       ${cats.fromTab ? '' : `<div class="mg-panel"><div class="mg-warn" style="margin:0">${esc(cats.warning || '')}</div></div>`}
       <div class="mg-h2"><span>Categories</span><button class="mg-add" data-act="newCategory">+ Add category</button></div>
       <section class="mg-panel list" aria-label="Categories">${body || '<div class="mg-empty">No categories.</div>'}</section>
-      <p class="mg-note">Renaming a category moves everything stored under the old name (transactions, payee defaults, bills and payee rules) to the new one. "Stored" counts those places.</p>`;
+      <p class="mg-note">Renaming a category moves everything stored under the old name (transactions, payee defaults, bills, payee rules and shortcuts) to the new one. "Stored" counts those places.</p>`;
   }
 
   // ---- sheet -------------------------------------------------------------
@@ -586,7 +586,7 @@
     openSheet(`
       <h2 id="mg-sheet-title">${isNew ? 'New category' : 'Edit category'}</h2>
       <label class="mg-field"><span>Name</span><input class="mg-input" id="mg-c-name" maxlength="60" value="${esc(c.name || '')}" placeholder="e.g. Swimming lessons" />
-        ${isNew ? '' : `<small>Renaming moves its ${c.used || 0} stored reference${c.used === 1 ? '' : 's'} (transactions, payee defaults, bills, payee rules) to the new name.</small>`}</label>
+        ${isNew ? '' : `<small>Renaming moves its ${c.used || 0} stored reference${c.used === 1 ? '' : 's'} (transactions, payee defaults, bills, payee rules, shortcuts) to the new name.</small>`}</label>
       <label class="mg-field"><span>Group</span><input class="mg-input" id="mg-c-group" list="mg-groups" value="${esc(c.group || '')}" placeholder="e.g. Family &amp; Kids" />
         <datalist id="mg-groups">${groups.map((g) => `<option value="${esc(g)}"></option>`).join('')}</datalist></label>
       <div class="mg-field"><span>Colour</span>

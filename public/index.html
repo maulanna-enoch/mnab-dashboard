@@ -154,6 +154,25 @@
   .hm-sort button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; }
   .hm-add-line { background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent); font: inherit; font-size: 0.78rem; padding: 4px 12px; min-height: 32px; cursor: pointer; }
   .hm-list-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+  /* Quick add: transaction shortcuts (api/_lib/shortcuts.js) as chips under
+     Left this week. A chip with payee, account and amount saves in one tap
+     (Undo in the toast); the rest open the Add form pre-filled. */
+  .hq-row { width: 100%; max-width: var(--page-max-width); display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 14px; }
+  .hq-row[hidden] { display: none; }
+  .hq-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--chip-bg); color: var(--text-2); font: inherit; font-size: 0.88rem; cursor: pointer; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+  .hq-chip:hover { border-color: var(--border-hover); }
+  .hq-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hq-chip:disabled { opacity: 0.55; cursor: default; }
+  .hq-amt { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .hq-amt.in { color: var(--good-text); }
+  .hq-chip svg { width: 13px; height: 13px; color: var(--muted); flex: none; }
+  .hq-edit { background: none; border-style: dashed; border-color: var(--border-strong); color: var(--muted); justify-content: center; min-width: 44px; padding: 0 12px; }
+  .hq-edit svg { width: 16px; height: 16px; }
+  .hq-toast { position: fixed; left: 50%; transform: translate(-50%, 12px); bottom: calc(var(--bnv-height, 64px) + 88px + env(safe-area-inset-bottom)); width: min(92vw, 400px); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 16px; min-height: 52px; border-radius: 12px; background: var(--toast-bg); border: 1px solid var(--border); color: var(--text); font-size: 0.88rem; z-index: 30; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; }
+  .hq-toast.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+  .hq-toast span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hq-toast button { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+  .hq-toast button[hidden] { display: none; }
   .hm-txns li .hm-txn-payee { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .hm-txns li .hm-txn-date { color: var(--muted); font-size: 0.75rem; margin-left: 6px; }
   /* Spread expense part: "week 2 of 4 · Rp total" under the payee. */
@@ -325,6 +344,11 @@
       <ul class="hm-txns" id="hm-week-txns"></ul>
     </details>
   </div>
+
+  <!-- Quick add: transaction shortcuts from ?action=shortcuts (payees-list),
+       edited on /shortcuts. -->
+  <div class="hq-row" id="hq-row" hidden></div>
+  <div class="hq-toast" id="hq-toast" role="status" aria-live="polite"><span id="hq-toast-text"></span><button type="button" id="hq-undo" hidden>Undo</button></div>
 
   <!-- Envelopes: from the week response's `envelopes`. Hidden while the
        sheet has no Envelopes tab. -->
@@ -871,6 +895,100 @@
         }
       });
     });
+
+    // ---- Quick add: transaction shortcuts (api/_lib/shortcuts.js) ----
+    // One-tap chips save through TransactionForm.quickAdd and offer Undo;
+    // chips with a blank payee, account or amount open the form pre-filled.
+    // Both stay on Home and reload the week.
+    const HQ_PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+    const HQ_PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+    let shortcuts = [];
+    const hqBusy = new Set();
+    // 25000 -> "25rb", 1250000 -> "1,25jt".
+    function shortRp(n) {
+      if (n >= 1e6) return `${(Math.round(n / 1e4) / 100).toLocaleString('id-ID')}jt`;
+      if (n >= 1e3) return `${(Math.round(n / 100) / 10).toLocaleString('id-ID')}rb`;
+      return String(n);
+    }
+    function renderShortcuts() {
+      const row = document.getElementById('hq-row');
+      const chips = shortcuts.map((s, i) => {
+        const tail = s.oneTap
+          ? `<span class="hq-amt${s.type === 'Income' ? ' in' : ''}">${s.type === 'Income' ? '+' : ''}${escapeHtml(shortRp(s.amount))}</span>`
+          : HQ_PENCIL;
+        const label = s.oneTap
+          ? `Add ${s.label}, ${formatIDR(s.amount)}`
+          : `${s.label}: open the form`;
+        return `<button type="button" class="hq-chip" data-hq="${i}" aria-label="${escapeHtml(label)}"${hqBusy.has(s.label) ? ' disabled' : ''}>${escapeHtml(s.label)} ${tail}</button>`;
+      });
+      chips.push(shortcuts.length
+        ? `<a class="hq-chip hq-edit" href="/shortcuts" aria-label="Edit shortcuts">${HQ_PLUS}</a>`
+        : `<a class="hq-chip hq-edit" href="/shortcuts?new=1">${HQ_PLUS}Shortcut</a>`);
+      row.innerHTML = chips.join('');
+      row.hidden = false;
+    }
+    async function loadShortcuts() {
+      try {
+        shortcuts = (await getJson('/api/payees-list?action=shortcuts')).shortcuts || [];
+        renderShortcuts();
+      } catch (err) {
+        document.getElementById('hq-row').hidden = true;
+      }
+    }
+    let hqTimer = null;
+    let hqLast = null;
+    function hqToast(text, added) {
+      const t = document.getElementById('hq-toast');
+      document.getElementById('hq-toast-text').textContent = text;
+      document.getElementById('hq-undo').hidden = !added;
+      hqLast = added || null;
+      t.classList.add('show');
+      clearTimeout(hqTimer);
+      hqTimer = setTimeout(() => { t.classList.remove('show'); hqLast = null; }, added ? 6000 : 3500);
+    }
+    async function quickAdd(s) {
+      if (hqBusy.has(s.label)) return;
+      hqBusy.add(s.label);
+      renderShortcuts();
+      try {
+        const added = await TransactionForm.quickAdd(s);
+        hqToast(`${s.label} · ${formatIDR(s.amount)} added`, added);
+        txnCache = null;
+        refreshHome();
+      } catch (err) {
+        hqToast(`Couldn't add ${s.label}: ${err.message}`);
+      } finally {
+        hqBusy.delete(s.label);
+        renderShortcuts();
+      }
+    }
+    document.getElementById('hq-row').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-hq]');
+      if (!chip || chip.disabled) return;
+      const s = shortcuts[Number(chip.dataset.hq)];
+      if (!s) return;
+      if (s.oneTap) { quickAdd(s); return; }
+      stayHome = true;
+      TransactionForm.open(null, { shortcut: s });
+    });
+    document.getElementById('hq-undo').addEventListener('click', async () => {
+      const added = hqLast;
+      if (!added) return;
+      hqLast = null;
+      const btn = document.getElementById('hq-undo');
+      btn.disabled = true;
+      try {
+        await TransactionForm.undoQuickAdd(added);
+        hqToast('Removed');
+        txnCache = null;
+        refreshHome();
+      } catch (err) {
+        hqToast(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    loadShortcuts();
 
     BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
     KeyboardNav.mount();

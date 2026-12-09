@@ -1658,6 +1658,11 @@
   // opts.type / opts.spread (add-mode only): start as that type ('Expense'
   // or 'Income') with Spread switched on.
   //
+  // opts.shortcut (add-mode only): a transaction shortcut (Home's quick-add
+  // chips, api/_lib/shortcuts.js) whose payee, account or amount is asked
+  // each time. Starts as its type with everything it sets filled in
+  // (category and kind as picked), and focuses the first blank field.
+  //
   // opts.prefill (add-mode only): { payee, sof, amount, notes, billId } --
   // the Bills page's Pay button on a bill with no auto-insert row yet. The
   // new row is linked to the bill (Source ID), so it counts as Paid and
@@ -1782,11 +1787,22 @@
         state.payeeEl.value = prefill.payee || '';
         if (prefill.billId) state.billId = prefill.billId; // billIdOriginal stays '' so the save sends it
       }
+      const sc = opts.shortcut || null;
+      if (sc) {
+        if (sc.payee) state.payeeEl.value = sc.payee;
+        if (sc.account) { state.prefillSof = sc.account; state.sofEl.value = sc.account; }
+        if (sc.amount) state.amountInput.value = formatAmountDisplay(digitsOnly(String(Math.round(sc.amount))));
+        if (sc.notes) state.notesEl.value = sc.notes;
+        if (sc.category) { state.catManual = true; state.catChoice = sc.category; state.catTouched = true; }
+        if (sc.kind && sc.type !== 'Income') { state.kindManual = true; state.kindChoice = sc.kind; state.kindTouched = true; }
+        if (sc.spreadWeeks > 1) { state.spreadOn = true; state.spreadN = sc.spreadWeeks; }
+      }
       state.dateInput.value = todayStr;
       state.monthInput.value = guessBillingMonth(todayStr, currentSofIsCash());
       // opts.type ('Expense' / 'Income') and opts.spread (start with the
       // spread switched on): Home's "+ Spread expense" / "+ Spread income".
-      setToggle('txf-type-toggle', 'type', opts.type === 'Income' ? 'Income' : 'Expense');
+      const startType = sc ? sc.type : opts.type;
+      setToggle('txf-type-toggle', 'type', startType === 'Income' ? 'Income' : 'Expense');
       if (opts.spread) state.spreadOn = true;
       // Default to Uncleared -- most transactions are logged before they've
       // actually posted/cleared on the account, so Uncleared is the more
@@ -1809,9 +1825,12 @@
     // already done. ModalA11y.open() applies this focus target, then keeps
     // Tab cycling within the sheet and wires Escape to close() -- see that
     // file's header comment.
-    const focusTarget = isEditOpen || opts.prefill
-      ? state.payeeEl
-      : (opts.prefillAmount != null ? state.payeeEl : state.amountInput);
+    const sc = !isEditOpen && opts.shortcut;
+    const focusTarget = sc
+      ? (!sc.amount ? state.amountInput : !sc.payee ? state.payeeEl : !sc.account ? state.sofEl : state.amountInput)
+      : isEditOpen || opts.prefill
+        ? state.payeeEl
+        : (opts.prefillAmount != null ? state.payeeEl : state.amountInput);
     ModalA11y.open(state.overlay, { focus: focusTarget, onClose: close });
   }
 
@@ -2252,7 +2271,7 @@
       open(null);
     });
 
-    loadAccounts();
+    state.accountsReady = loadAccounts();
     loadPayees();
     loadBillRegistry();
 
@@ -2267,5 +2286,61 @@
     }
   }
 
-  global.TransactionForm = { mount, open, close, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck };
+  // ── Quick add (transaction shortcuts) ─────────────────────────────────
+  // Home's quick-add chips (api/_lib/shortcuts.js). A shortcut with payee,
+  // account and amount all set saves without opening the form: dated today,
+  // Uncleared, billing month guessed for its account, category / kind as
+  // the shortcut sets them (else automatic). Same endpoint and payload as
+  // handleSave(), so the server treats it like any other add. Resolves to
+  // { rowNumber, payload }; rejects with the server's message.
+  async function quickAdd(sc) {
+    if (!sc || !sc.payee || !sc.account || !(Number(sc.amount) > 0)) throw new Error('This shortcut needs a payee, account and amount to save in one tap.');
+    await state.accountsReady;
+    const acct = (state.accountsCache || []).find((a) => a.name === sc.account);
+    if (!acct) throw new Error(`There's no account called ${sc.account}.`);
+    const date = todayISO();
+    const payload = {
+      payee: sc.payee,
+      type: sc.type === 'Income' ? 'Income' : 'Expense',
+      sof: acct.name,
+      amount: String(Math.round(Number(sc.amount))),
+      date,
+      month: guessBillingMonth(date, isCashAccountType(acct.type)),
+      cleared: 'Uncleared',
+      notes: sc.notes || '',
+      updatePayeeLocation: false,
+    };
+    if (sc.category) { payload.category = sc.category; payload.categoryManual = true; }
+    if (sc.kind && payload.type === 'Expense') { payload.kind = sc.kind; payload.kindManual = true; }
+    if (sc.spreadWeeks > 1) payload.spreadWeeks = sc.spreadWeeks;
+    const res = await fetch('/api/transactions-add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
+      body: JSON.stringify(payload),
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) { /* no body */ }
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    upsertLocalPayeeCache(payload.payee);
+    renderPayeeOptions();
+    requestBudgetCheck();
+    return { rowNumber: data.rowNumber || null, payload };
+  }
+
+  // Undo for quickAdd: deletes that row, only if it still holds that
+  // payee and amount (transactions-delete's expect check).
+  async function undoQuickAdd(added) {
+    if (!added || !added.rowNumber) throw new Error('Couldn’t find the new row. Delete it from Transactions.');
+    const res = await fetch('/api/transactions-delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
+      body: JSON.stringify({ rowNumber: added.rowNumber, expect: { payee: added.payload.payee, amount: added.payload.amount } }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) { /* no body */ }
+    if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
+    requestBudgetCheck();
+  }
+
+  global.TransactionForm = { mount, open, close, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck, quickAdd, undoQuickAdd };
 })(window);

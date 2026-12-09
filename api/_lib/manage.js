@@ -9,6 +9,7 @@
 //              Payees        column F (payee default category)
 //              installmentsbills  Category column   (bill categories)
 //              PayeeRules    Set Category column    (email-import rules)
+//              Shortcuts     Category column        (quick-add chips)
 //            The `Envelope` column is on the category's own row, so its
 //            envelope comes along by itself. Renaming onto another
 //            existing category is a MERGE: only with merge: true, and the
@@ -75,6 +76,9 @@ const {
 const { parseRupiah } = require('./settings');
 
 const CATEGORIES_TAB = 'Categories';
+// api/_lib/shortcuts.js's tab (named here, not required: shortcuts.js needs
+// this module's helpers).
+const SHORTCUTS_TAB = 'Shortcuts';
 
 class ManageError extends Error {
   constructor(message, status = 400, extra = {}) {
@@ -270,20 +274,22 @@ async function findCategoryRefs(sheets, tabs, name) {
     for (let i = 1; i < values.length; i += 1) if (key(values[i][col]) === k) rows.push(i + 1);
     out.push({ title, col, rows, ...extra });
   };
-  const [tx, payees, bills, rules] = await Promise.all([
+  const [tx, payees, bills, rules, shortcuts] = await Promise.all([
     readTab(sheets, tabs, 'transactions', 'AZ'),
     readTab(sheets, tabs, 'Payees', 'F'),
     readTab(sheets, tabs, 'installmentsbills', 'Z'),
     readTab(sheets, tabs, 'PayeeRules', 'Z'),
+    readTab(sheets, tabs, SHORTCUTS_TAB, 'Z'),
   ]);
   scan('transactions', tx, headerCol(tx, 'Category'), { ruleCol: headerCol(tx, 'Category Rule') });
   scan('Payees', payees, payees ? 5 : -1);
   scan('installmentsbills', bills, headerCol(bills, 'Category'));
   scan('PayeeRules', rules, headerCol(rules, 'Set Category'));
+  scan(SHORTCUTS_TAB, shortcuts, headerCol(shortcuts, 'Category'));
   return out;
 }
 
-const REF_LABELS = { transactions: 'transactions', Payees: 'payee defaults', installmentsbills: 'bills', PayeeRules: 'payee rules' };
+const REF_LABELS = { transactions: 'transactions', Payees: 'payee defaults', installmentsbills: 'bills', PayeeRules: 'payee rules', Shortcuts: 'shortcuts' };
 
 // Points every reference at `to`, or clears it (to = ''). Clearing a
 // transaction's category also clears its Category Rule, so the row is
@@ -412,11 +418,12 @@ async function categoryDetails(sheets) {
     const name = tidy(r[0]);
     if (name) out[key(name)] = { envelope: envCol >= 0 ? tidy(r[envCol]) || null : null, customColour: tidy(r[2]) || null, used: 0 };
   });
-  const [tx, payees, bills, rules] = await Promise.all([
+  const [tx, payees, bills, rules, shortcuts] = await Promise.all([
     readTab(sheets, tabs, 'transactions', 'AZ'),
     readTab(sheets, tabs, 'Payees', 'F'),
     readTab(sheets, tabs, 'installmentsbills', 'Z'),
     readTab(sheets, tabs, 'PayeeRules', 'Z'),
+    readTab(sheets, tabs, SHORTCUTS_TAB, 'Z'),
   ]);
   const count = (vals, col) => {
     if (!vals || col < 0) return;
@@ -429,6 +436,7 @@ async function categoryDetails(sheets) {
   count(payees, payees ? 5 : -1);
   count(bills, headerCol(bills, 'Category'));
   count(rules, headerCol(rules, 'Set Category'));
+  count(shortcuts, headerCol(shortcuts, 'Category'));
   return { fromTab: !!(values && values.length > 1), envelopeColumn: envCol >= 0, byCategory: out };
 }
 
