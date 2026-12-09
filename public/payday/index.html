@@ -22,21 +22,17 @@
 <style>
   :root {
     color-scheme: light dark;
-    --bg: #0f1115;
-    --card: #1a1d24;
-    --text: #f4f4f5;
-    --muted: #9ca3af;
-    --line: #2a2e37;
     --good: var(--accent);
     --bad: var(--warn);
     /* Split colours: told apart by lightness as well as hue. */
     --c-bills: var(--blue);
     --c-cards: var(--teal);
-    --c-steals: var(--purple);
-    --c-env: #f472b6;
+    --c-env: var(--pink);
     --c-allow: var(--yellow);
+    --c-fee: var(--purple);
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -46,141 +42,149 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 24px 16px calc(140px + env(safe-area-inset-bottom));
+    padding: 16px 16px calc(var(--bnv-height, 64px) + 32px + env(safe-area-inset-bottom));
   }
   .num { font-variant-numeric: tabular-nums; }
-  header.top { width: 100%; max-width: var(--page-max-width); text-align: center; margin-bottom: 16px; }
-  header.top h1 { font-size: 1.1rem; font-weight: 500; color: var(--muted); margin: 0 0 4px; }
-  header.top .period { font-size: 0.85rem; color: var(--muted); }
-  .card { width: 100%; max-width: var(--page-max-width); background: var(--card); border-radius: 16px; padding: 20px; margin-bottom: 12px; }
-  .label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-  .hero-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .hero-amount { font-size: 2rem; font-weight: 700; margin: 6px 0 2px; word-break: break-word; }
-  .hero-meta { font-size: 0.8rem; color: var(--muted); }
-  .extra-list { list-style: none; margin: 10px 0 0; padding: 0; }
-  .extra-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; padding: 3px 0; }
-  .extra-list .plus { color: var(--good); font-weight: 600; }
-  .extra-list .meta { font-size: 0.7rem; color: var(--muted); }
-  .total-in { display: flex; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; font-size: 0.85rem; font-weight: 600; }
-  .btn { font: inherit; font-size: 0.85rem; font-weight: 600; border-radius: 999px; padding: 10px 16px; min-height: 44px; cursor: pointer; }
-  .btn.ghost { background: none; border: 1px solid var(--border); color: var(--text); }
-  .btn.add { margin-top: 14px; width: 100%; background: var(--good-bg); border: 1px solid var(--add-border); color: var(--add-text); }
+  .wrap { width: 100%; max-width: var(--page-max-width); }
 
-  .split { margin-top: 18px; }
-  .bar-labels { position: relative; height: 16px; font-size: 0.7rem; color: var(--muted); }
-  .bar-labels span { position: absolute; transform: translateX(-100%); padding-right: 4px; white-space: nowrap; }
-  .bar { position: relative; display: flex; gap: 2px; height: 22px; border-radius: 8px; overflow: hidden; background: var(--track); }
+  /* ── Header ── */
+  .pd-top { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .pd-top h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.25rem; font-weight: 700; }
+  .pd-period { font-size: 0.8rem; color: var(--muted); font-weight: 500; display: block; margin-top: 2px; }
+  .pd-period .long { display: none; }
+  .icon-btn { flex: none; width: 44px; height: 44px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+  .icon-btn svg { width: 18px; height: 18px; }
+  .icon-btn.busy svg { animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .card { background: var(--card); border-radius: 16px; padding: 18px; margin-bottom: 12px; }
+  .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+
+  /* ── Hero: the answer first ── */
+  .hero .amt { font-size: 2.1rem; font-weight: 750; line-height: 1.1; margin: 6px 0 4px; letter-spacing: -0.01em; word-break: break-word; }
+  .hero.pos .amt { color: var(--good); }
+  .hero.neg .amt { color: var(--bad); }
+  .hero .hole { font-size: 0.85rem; color: var(--text-2); }
+  .hero .hole b { font-weight: 600; color: var(--text); }
+
+  .bar-wrap { margin: 16px 0 4px; }
+  .bar { position: relative; display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--track); }
   .bar .seg { height: 100%; min-width: 0; }
-  .bar .over { position: absolute; top: 0; bottom: 0; right: 0;
-    background: repeating-linear-gradient(135deg, rgba(15,17,21,0.7) 0 4px, rgba(15,17,21,0) 4px 9px);
-    border-left: 2px solid var(--text); }
-  .bar .spare { height: 100%; background: repeating-linear-gradient(135deg, rgba(34,197,94,0.35) 0 4px, rgba(34,197,94,0.12) 4px 9px); }
-  .bar-foot { display: flex; justify-content: flex-end; margin-top: 4px; }
-  .bar-foot span { font-size: 0.7rem; font-weight: 700; text-align: center; padding-top: 3px; border-top: 2px solid; }
-  .bar-foot .short { color: var(--bad); border-color: var(--bad); }
-  .bar-foot .left { color: var(--good); border-color: var(--good); }
-  .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; margin-top: 12px; font-size: 0.75rem; color: var(--text-3); }
-  .legend span { display: flex; align-items: center; gap: 6px; }
-  .sw { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .bar .spare { height: 100%; flex: none; background: repeating-linear-gradient(135deg, var(--good) 0 3px, transparent 3px 8px); opacity: 0.45; }
+  .bar .over { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(135deg, var(--card) 0 3px, transparent 3px 8px); opacity: 0.75; }
+  .bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+  .bar-axis { position: relative; height: 16px; margin-top: 3px; font-size: 0.7rem; color: var(--muted); }
+  .bar-axis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
+  .bar-axis span.end { transform: translateX(-100%); }
 
-  .left-card.neg { background: var(--short-bg); border: 1px solid var(--warn-border); }
-  .left-card.pos { background: var(--left-bg); border: 1px solid var(--good-border); }
-  .left-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .left-title { font-weight: 600; }
-  .left-amt { font-size: 1.5rem; font-weight: 700; }
-  .neg .left-amt { color: var(--bad); }
-  .pos .left-amt { color: var(--good); }
-  .left-note { font-size: 0.85rem; line-height: 1.45; margin: 8px 0 0; color: var(--text-2); }
-  .why { display: flex; gap: 8px; align-items: flex-start; font-size: 0.8rem; line-height: 1.4; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--why-bg); color: var(--yellow-text); }
+  .inc { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .inc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 0.85rem; padding: 3px 0; }
+  .inc-row .k { min-width: 0; }
+  .inc-row .meta { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
+  .inc-row .v { white-space: nowrap; font-weight: 600; }
+  .inc-row .v.plus { color: var(--good); }
+  .inc-row.total { border-top: 1px solid var(--line-soft, var(--line)); margin-top: 4px; padding-top: 6px; font-weight: 600; }
+  .link-btn { font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--add-text); background: none; border: 0; padding: 10px 0 0; min-height: 44px; cursor: pointer; text-align: left; }
+  .why { font-size: 0.78rem; line-height: 1.4; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--why-bg); color: var(--yellow-text); }
 
-  .preview .seg-toggle { display: flex; gap: 4px; background: var(--track); border-radius: 999px; padding: 4px; margin: 10px 0; }
-  .preview .seg-toggle button { flex: 1; min-height: 40px; background: none; border: 0; border-radius: 999px; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
-  .preview .seg-toggle button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+  /* ── Extra income preview ── */
+  .seg-toggle { display: flex; gap: 4px; background: var(--track); border-radius: 999px; padding: 4px; margin: 10px 0; }
+  .seg-toggle button { flex: 1; min-height: 40px; background: none; border: 0; border-radius: 999px; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+  .seg-toggle button[aria-pressed="true"] { background: var(--line); color: var(--text); }
   .kv { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; padding: 4px 0; }
   .kv .k { color: var(--muted); }
-  .preview .hint { font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
+  .kv .v { text-align: right; }
+  .hint { font-size: 0.72rem; color: var(--muted); margin-top: 6px; }
 
-  a.sum-row { display: flex; align-items: center; gap: 12px; text-decoration: none; color: inherit; min-height: 44px; }
-  .stripe { width: 6px; align-self: stretch; border-radius: 3px; flex: none; }
-  .sum-main { flex: 1; min-width: 0; }
-  .sum-title { font-weight: 600; }
-  .sum-sub { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-  .sum-right { text-align: right; white-space: nowrap; }
-  .sum-amt { font-weight: 700; }
-  .sum-pct { font-size: 0.75rem; color: var(--muted); }
-  .chev { color: var(--muted); flex: none; }
-
-  .sec-head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  /* ── Where it goes: one list, rows expand in place ── */
+  .goes { padding: 6px 0 4px; }
+  .goes .label { padding: 10px 18px 4px; }
+  .goes details { border-top: 1px solid var(--line); }
+  .goes .label + details { border-top: 0; }
+  .goes summary { list-style: none; display: flex; align-items: center; gap: 12px; padding: 12px 18px; min-height: 56px; cursor: pointer; }
+  .goes summary::-webkit-details-marker { display: none; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+  .g-main { flex: 1; min-width: 0; }
+  .g-name { font-weight: 600; font-size: 0.92rem; }
+  .g-sub { font-size: 0.74rem; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .g-right { text-align: right; white-space: nowrap; }
+  .g-amt { font-weight: 700; font-size: 0.92rem; }
+  .g-pct { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+  .chev { width: 16px; height: 16px; color: var(--muted); flex: none; transition: transform 0.15s; }
+  details[open] > summary .chev { transform: rotate(90deg); }
+  .g-body { padding: 0 18px 12px 40px; }
   .rows { list-style: none; margin: 0; padding: 0; }
-  .rows li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .rows .name { font-weight: 600; font-size: 0.9rem; }
-  .rows .meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+  .rows li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 0.85rem; }
+  .rows li:first-child { border-top: 0; }
+  .rows .name { font-weight: 600; }
+  .rows .meta { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
   .rows .right { text-align: right; white-space: nowrap; }
   .rows .amt { font-weight: 600; }
   .rows li.past { opacity: 0.5; }
-  .pill { display: inline-block; font-size: 0.7rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-top: 4px; }
+  .pill { display: inline-block; font-size: 0.68rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-top: 3px; }
   .pill.now { background: var(--good-bg); color: var(--good-text-2); }
   .pill.soon, .pill.extra { background: var(--yellow-bg); color: var(--yellow); }
-  .pill.later, .pill.past { background: var(--chip-bg); color: var(--muted); }
-  .flag { font-size: 0.8rem; color: var(--yellow); margin: 4px 0 6px; }
-  .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; border-top: 1px solid var(--line); }
+  .pill.later, .pill.past, .pill.paid { background: var(--chip-bg); color: var(--muted); }
+  .g-link { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; margin-top: 2px; font-size: 0.8rem; font-weight: 600; color: var(--muted); text-decoration: none; }
+  .g-link svg { width: 14px; height: 14px; }
+  .g-empty { font-size: 0.82rem; color: var(--muted); padding: 4px 0; }
 
-  .totals .kv.final { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; font-size: 1rem; font-weight: 700; }
-  .totals .good { color: var(--good); }
-  .totals .bad { color: var(--bad); }
-  .notice { width: 100%; max-width: var(--page-max-width); font-size: 0.8rem; color: var(--yellow); background: var(--notice-bg); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+  .g-foot { border-top: 1px solid var(--line); padding: 10px 18px 8px; }
+  .g-foot .kv.final { font-weight: 700; font-size: 0.95rem; }
+  .g-foot .good { color: var(--good); }
+  .g-foot .bad { color: var(--bad); }
+
+  .notice { font-size: 0.8rem; color: var(--yellow); background: var(--notice-bg); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
   .notice summary { cursor: pointer; }
   .notice ul { margin: 8px 0 0; padding-left: 18px; color: var(--yellow-text); }
   .error { color: var(--bad-text); font-size: 0.9rem; }
+  .skel { color: var(--muted); }
 
-  @media (min-width: 1024px) {
-    /* Two columns on a laptop: the hero + what's left on the left, the
-       breakdown on the right. */
-    main.grid { width: 100%; max-width: var(--page-max-width); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
-    main.grid .col { display: flex; flex-direction: column; }
+  @media (min-width: 480px) {
+    .pd-period .long { display: inline; }
+    .pd-period .short { display: none; }
   }
-  main.grid { width: 100%; max-width: var(--page-max-width); }
-  main.grid .col .card, main.grid .col .notice { max-width: none; }
+  @media (min-width: 1024px) {
+    /* Laptop: the answer on the left, the breakdown on the right. */
+    main.grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 0 16px; align-items: start; }
+    .hero .amt { font-size: 2.5rem; }
+  }
 </style>
 </head>
 <body>
-  <header class="top">
-    <h1>Payday</h1>
-    <div class="period" id="period">Loading…</div>
-  </header>
+  <div class="wrap">
+    <header class="pd-top">
+      <h1>Payday<span class="pd-period" id="period">Loading…</span></h1>
+      <button type="button" class="icon-btn" id="refresh" aria-label="Refresh">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+      </button>
+    </header>
 
-  <div id="notices" style="width:100%;display:flex;flex-direction:column;align-items:center"></div>
+    <div id="notices"></div>
 
-  <main class="grid">
-    <div class="col">
-      <section class="card" aria-labelledby="hero-label">
-        <div class="hero-top">
-          <span class="label" id="hero-label">Salary received</span>
-          <span class="hero-meta" id="hero-src"></span>
-        </div>
-        <div class="hero-amount num" id="hero-amount">Loading…</div>
-        <div class="hero-meta" id="hero-meta"></div>
-        <ul class="extra-list" id="extra-list"></ul>
-        <div class="total-in num" id="total-in" hidden></div>
-        <div class="split" id="split"></div>
-        <button type="button" class="btn add" id="add-extra">+ Add extra income</button>
-      </section>
+    <main class="grid">
+      <div class="col">
+        <section class="card hero" id="hero" aria-live="polite">
+          <div class="label" id="hero-label">This pay period</div>
+          <div class="amt num" id="hero-amt"><span class="skel">Loading…</span></div>
+          <div class="hole num" id="hero-hole"></div>
+          <div class="bar-wrap" id="split"></div>
+          <div class="inc" id="inc"></div>
+          <div id="why"></div>
+          <button type="button" class="link-btn" id="add-extra">+ Add extra income</button>
+        </section>
+        <section class="card" id="preview" hidden></section>
+      </div>
 
-      <section class="card left-card" id="left-card" aria-live="polite"></section>
-      <section class="card preview" id="preview" hidden></section>
-    </div>
-
-    <div class="col">
-      <section class="card"><a class="sum-row" id="sum-bills" href="/installments/#cycle"></a></section>
-      <section class="card"><a class="sum-row" id="sum-cards" href="/installments/#cycle"></a></section>
-      <section class="card" id="steals"></section>
-      <section class="card" id="envelopes"></section>
-      <section class="card" id="allowances"></section>
-      <section class="card totals" id="totals"></section>
-    </div>
-  </main>
-
-  <button class="btn ghost" onclick="load()">Refresh</button>
+      <div class="col">
+        <section class="card goes" id="goes" aria-labelledby="goes-label">
+          <div class="label" id="goes-label">Where it goes</div>
+          <div id="goes-rows"></div>
+          <div class="g-foot" id="goes-foot"></div>
+        </section>
+      </div>
+    </main>
+  </div>
 
   <div id="txf-root"></div>
   <div id="bnv-root"></div>
@@ -196,14 +200,30 @@
     // api/_lib/payday.js). Dates are 'YYYY-MM-DD' calendar days (Jakarta):
     // parsed from their parts here, never new Date('YYYY-MM-DD') or
     // toISOString().
+    //
+    // Layout: the hero answers "what does this pay period do to the hole",
+    // then one "Where it goes" list. Each list row is a <details> that
+    // expands in place (open by default from 1024px); its colour dot is
+    // also the bar's legend.
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', steals: 'var(--c-steals)', env: 'var(--c-env)', allow: 'var(--c-allow)' };
+    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', env: 'var(--c-env)', allow: 'var(--c-allow)', fee: 'var(--c-fee)' };
+    const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    const WIDE = window.matchMedia('(min-width: 1024px)');
     let data = null;
     let allocation = 'hole'; // extra income preview: 'hole' | 'buffer' (client-side only)
+    const openRows = new Set(); // which list rows are open, kept across reloads
 
     function formatIDR(value) {
       return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value || 0);
+    }
+    // Short form for tight spots (bar axis): Rp 12,4 jt.
+    function shortIDR(v) {
+      const a = Math.abs(v || 0);
+      if (a >= 1e6) return `Rp ${(a / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`;
+      if (a >= 1e3) return `Rp ${Math.round(a / 1e3).toLocaleString('id-ID')} rb`;
+      return formatIDR(a);
     }
     function esc(str) {
       return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -222,16 +242,22 @@
       const wd = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
       return `${DAYS[wd]} ${p.d} ${MONTHS[p.m - 1]}`;
     }
+    function monthLabel(ym) {
+      const m = /^(\d{4})-(\d{2})/.exec(ym || '');
+      return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : (ym || '');
+    }
     function pct(n) {
       return typeof n === 'number' ? `${n.toFixed(1)}%` : '—';
     }
     const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+    function leftTitle(v) { return v < 0 ? 'Hole grows by' : 'To the hole'; }
 
     // ── Header + notices ───────────────────────────────────────────────────
     function renderHeader(d) {
       const p = d.period;
-      document.getElementById('period').textContent =
-        `${weekdayDayMonth(p.start)} → next payroll ${weekdayDayMonth(p.nextPayday)} · ${p.days} days`;
+      document.getElementById('period').innerHTML =
+        `<span class="short">${esc(dayMonth(p.start))} – ${esc(dayMonth(p.end))} · ${p.days} days</span>`
+        + `<span class="long">${esc(weekdayDayMonth(p.start))} → next payroll ${esc(weekdayDayMonth(p.nextPayday))} · ${p.days} days</span>`;
     }
     function renderNotices(d) {
       const list = [...(d.warnings || []), ...(d.settingsWarnings || []).filter((w) => /payday|salary|allowance|day-to-day|daytoday/i.test(w))];
@@ -240,72 +266,70 @@
         : '';
     }
 
-    // ── Hero: salary, extra income, the stacked bar ───────────────────────
+    // ── Hero: the answer, the bar, money in ───────────────────────────────
     function renderHero(d) {
-      const s = d.salary;
-      document.getElementById('hero-label').textContent = s.source === 'transaction' ? 'Salary received' : 'Salary expected';
-      document.getElementById('hero-amount').textContent = s.amount === null ? 'Not set' : formatIDR(s.amount);
-      document.getElementById('hero-src').textContent = s.source === 'transaction' ? [s.payee, s.sof].filter(Boolean).join(' · ') : 'from Settings';
-      document.getElementById('hero-meta').textContent = s.source === 'transaction'
-        ? `Credited ${weekdayDayMonth(s.date)}${d.period.startSource === 'transaction' && d.period.start !== d.period.nominalStart ? ` (payday ${dayMonth(d.period.nominalStart)})` : ''}`
-        : 'Not in transactions yet';
-      const ex = d.extraIncome;
-      document.getElementById('extra-list').innerHTML = ex.items.map((i) => `<li>
-          <span>${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<div class="meta">${esc([i.payee, dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</div></span>
-          <span class="plus num">+${formatIDR(i.amount)}</span></li>`).join('');
-      const totalIn = document.getElementById('total-in');
-      totalIn.hidden = !ex.count;
-      totalIn.innerHTML = `<span>Total in</span><span>${formatIDR(d.totalIn)}</span>`;
+      const neg = d.whatsLeft < 0;
+      const hero = document.getElementById('hero');
+      hero.className = `card hero ${neg ? 'neg' : 'pos'}`;
+      document.getElementById('hero-label').textContent = leftTitle(d.whatsLeft);
+      document.getElementById('hero-amt').textContent = formatIDR(Math.abs(d.whatsLeft));
+      const h = d.hole;
+      document.getElementById('hero-hole').innerHTML = h.before === null ? ''
+        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>`;
       renderSplit(d);
+      renderIncome(d);
+      document.getElementById('why').innerHTML = weeksWhy(d.allowances);
     }
 
-    function renderSplit(d) {
-      const segs = [
+    function segments(d) {
+      return [
         { key: 'bills', label: 'Bills', v: d.bills.total, p: d.bills.pct },
         { key: 'cards', label: 'Card statements', v: d.statements.total, p: d.statements.pct },
-        { key: 'steals', label: 'Hole fee', v: d.steals.total, p: d.steals.pct },
         { key: 'env', label: 'Envelopes', v: d.envelopes.total, p: d.envelopes.pct },
-        { key: 'allow', label: 'Allowances', v: d.allowances.total, p: d.allowances.pct },
+        { key: 'allow', label: 'Weekly allowances', v: d.allowances.total, p: d.allowances.pct },
+        { key: 'fee', label: 'Hole fee', v: d.steals.total, p: d.steals.pct },
       ];
+    }
+
+    // One bar: committed segments in list order against money in. A marker
+    // shows where money in ends; past it is hatched (short), or the spare
+    // part is hatched green (to the hole).
+    function renderSplit(d) {
+      const segs = segments(d);
       const inn = d.totalIn || 0;
       const out = d.committed || 0;
       const scale = Math.max(inn, out, 1);
       const w = (v) => `${((v / scale) * 100).toFixed(2)}%`;
       const inPct = (inn / scale) * 100;
       const short = out > inn;
-      const label = d.extraIncome.count ? 'Money in ends here' : 'Salary ends here';
-      const bar = segs.filter((s) => s.v > 0).map((s) => `<div class="seg" style="width:${w(s.v)};background:${COLORS[s.key]}" title="${esc(s.label)} ${esc(formatIDR(s.v))}"></div>`).join('')
+      const bar = segs.filter((s) => s.v > 0).map((s) => `<div class="seg" style="width:${w(s.v)};background:${COLORS[s.key]}"></div>`).join('')
         + (!short && inn > out ? `<div class="spare" style="width:${w(inn - out)}"></div>` : '')
-        + (short ? `<div class="over" style="left:${inPct.toFixed(2)}%"></div>` : '');
-      const footW = short ? ((out - inn) / scale) * 100 : ((inn - out) / scale) * 100;
+        + (short ? `<div class="over" style="left:${inPct.toFixed(2)}%"></div><div class="mark" style="left:${inPct.toFixed(2)}%"></div>` : '');
+      const inLabel = d.extraIncome.count ? 'Money in' : 'Salary';
+      const axis = `<span class="end" style="left:100%">${inLabel} ${esc(shortIDR(inn))}${short ? ` · out ${esc(shortIDR(out))}` : ''}</span>`;
       document.getElementById('split').innerHTML = `
-        ${short ? `<div class="bar-labels" aria-hidden="true"><span style="left:${inPct.toFixed(2)}%">${label}</span></div>` : ''}
         <div class="bar" role="img" aria-label="${esc(segs.map((s) => `${s.label} ${pct(s.p)} of salary`).join(', '))}">${bar}</div>
-        ${footW > 0 ? `<div class="bar-foot"><span class="${short ? 'short' : 'left'}" style="width:${Math.max(footW, 12).toFixed(2)}%">${short ? 'Short' : 'Left'}</span></div>` : ''}
-        <div class="legend">${segs.map((s) => `<span><i class="sw" style="background:${COLORS[s.key]}"></i>${esc(s.label)} ${pct(s.p)}</span>`).join('')}</div>`;
+        <div class="bar-axis num" aria-hidden="true">${axis}</div>`;
     }
 
-    // ── What's left ────────────────────────────────────────────────────────
+    function renderIncome(d) {
+      const s = d.salary;
+      const meta = s.source === 'transaction'
+        ? [s.payee, s.sof, `credited ${dayMonth(s.date)}`].filter(Boolean).join(' · ')
+          + (d.period.startSource === 'transaction' && d.period.start !== d.period.nominalStart ? ` (payday ${dayMonth(d.period.nominalStart)})` : '')
+        : 'Expected · not in transactions yet';
+      const ex = d.extraIncome;
+      document.getElementById('inc').innerHTML = `
+        <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
+        ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([i.payee, dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
+        ${ex.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
+    }
+
     function weeksWhy(a) {
       if (!a.unusual || !a.weeks.length) return '';
       const first = a.weeks[0];
       const last = a.weeks[a.weeks.length - 1];
-      const more = a.count > a.usual;
-      return `<div class="why"><span aria-hidden="true">${more ? '!' : 'i'}</span><span>${more ? 'Why: t' : 'T'}his pay period has <b>${a.count} allowance weeks</b> (${esc(a.weekStartDay)}s ${esc(dayMonth(first.start))} – ${esc(dayMonth(last.start))}). A usual period has ${a.usual}.</span></div>`;
-    }
-    function leftTitle(v) { return v < 0 ? 'Hole grows by' : 'To the hole'; }
-    function renderLeft(d) {
-      const el = document.getElementById('left-card');
-      const neg = d.whatsLeft < 0;
-      el.className = `card left-card ${neg ? 'neg' : 'pos'}`;
-      const h = d.hole;
-      const note = h.before === null ? ''
-        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b> (${h.change > 0 ? '+' : h.change < 0 ? '−' : '±'}${formatIDR(Math.abs(h.change))})`;
-      el.innerHTML = `
-        <div class="left-row"><span class="left-title">${leftTitle(d.whatsLeft)}</span>
-          <span class="left-amt num">${formatIDR(Math.abs(d.whatsLeft))}</span></div>
-        ${note ? `<p class="left-note">${note}</p>` : ''}
-        ${weeksWhy(d.allowances)}`;
+      return `<div class="why">${a.count} allowance weeks this period (${esc(a.weekStartDay)}s ${esc(dayMonth(first.start))} – ${esc(dayMonth(last.start))}), not the usual ${a.usual}.</div>`;
     }
 
     // ── Extra income preview (client-side only, nothing is saved) ──────────
@@ -316,139 +340,131 @@
       const useIt = allocation === 'hole';
       const left = useIt ? d.whatsLeft : d.withoutExtra.whatsLeft;
       const holeAfter = useIt ? d.hole.after : d.withoutExtra.holeAfter;
-      const buffer = useIt ? 0 : d.extraIncome.total;
       el.innerHTML = `
-        <div class="label">Extra income ${formatIDR(d.extraIncome.total)}: what it does</div>
+        <div class="label">Extra income ${formatIDR(d.extraIncome.total)}</div>
         <div class="seg-toggle" role="group" aria-label="Use extra income for">
           <button type="button" data-alloc="hole" aria-pressed="${useIt}">Pay down the hole</button>
           <button type="button" data-alloc="buffer" aria-pressed="${!useIt}">Keep as buffer</button>
         </div>
-        <div class="kv"><span class="k">${leftTitle(left)}</span><span class="num" style="color:${left < 0 ? 'var(--bad)' : 'var(--good)'}">${formatIDR(Math.abs(left))}</span></div>
-        ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole after payday</span><span class="num">${formatIDR(holeAfter)}</span></div>` : ''}
-        ${buffer ? `<div class="kv"><span class="k">Buffer kept aside</span><span class="num">${formatIDR(buffer)}</span></div>` : ''}
-        <div class="kv"><span class="k">Without the extra income</span><span class="num">${leftTitle(d.withoutExtra.whatsLeft)} ${formatIDR(Math.abs(d.withoutExtra.whatsLeft))}${d.hole.before !== null ? ` · hole ${formatIDR(d.withoutExtra.holeAfter)}` : ''}</span></div>
-        <div class="hint">A preview only: nothing is saved.</div>`;
+        <div class="kv"><span class="k">${leftTitle(left)}</span><span class="v num" style="color:${left < 0 ? 'var(--bad)' : 'var(--good)'}">${formatIDR(Math.abs(left))}</span></div>
+        ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole after payday</span><span class="v num">${formatIDR(holeAfter)}</span></div>` : ''}
+        ${!useIt ? `<div class="kv"><span class="k">Buffer kept aside</span><span class="v num">${formatIDR(d.extraIncome.total)}</span></div>` : ''}
+        <div class="hint">Preview only.</div>`;
       el.querySelectorAll('[data-alloc]').forEach((b) => b.addEventListener('click', () => { allocation = b.dataset.alloc; renderPreview(data); }));
     }
 
-    // ── Bills + card statements: one summary row each ──────────────────────
-    function sumRow(id, color, title, sub, total, p) {
-      document.getElementById(id).innerHTML = `
-        <span class="stripe" style="background:${color}"></span>
-        <span class="sum-main"><span class="sum-title">${esc(title)}</span><div class="sum-sub">${esc(sub)}</div></span>
-        <span class="sum-right"><div class="sum-amt num">${formatIDR(total)}</div><div class="sum-pct num">${pct(p)} of salary</div></span>
-        <svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
-      document.getElementById(id).setAttribute('aria-label', `${title}: ${formatIDR(total)}. Open the Bills page`);
+    // ── Where it goes ──────────────────────────────────────────────────────
+    function row(key, title, sub, amount, p, body) {
+      const open = openRows.has(key) || (WIDE.matches && !openRows.has(`-${key}`));
+      return `<details data-key="${key}"${open ? ' open' : ''}>
+        <summary>
+          <span class="dot" style="background:${COLORS[key]}"></span>
+          <span class="g-main"><div class="g-name">${esc(title)}</div><div class="g-sub">${esc(sub)}</div></span>
+          <span class="g-right"><div class="g-amt num">${formatIDR(amount)}</div><div class="g-pct num">${pct(p)}</div></span>
+          ${CHEV}
+        </summary>
+        <div class="g-body">${body}</div>
+      </details>`;
     }
-    function renderSummaries(d) {
+    const link = (href, text) => `<a class="g-link" href="${href}">${esc(text)}${ARROW}</a>`;
+
+    function billsRow(d) {
       const b = d.bills;
-      const bSub = [plural(b.count, 'bill'), 'from cash', b.paidCount ? `${b.paidCount} paid` : '', b.lateCount ? `${b.lateCount} late` : ''].filter(Boolean).join(' · ');
-      sumRow('sum-bills', COLORS.bills, 'Bills due before payroll', bSub, b.total, b.pct);
+      const sub = [plural(b.count, 'bill'), b.paidCount ? `${b.paidCount} paid` : '', b.lateCount ? `${b.lateCount} late` : ''].filter(Boolean).join(' · ');
+      const body = `<div class="g-empty">Due ${esc(dayMonth(b.cycleStart))} – ${esc(dayMonth(b.cyclePayroll))}</div>${link('/installments/#cycle', 'Open in Bills')}`;
+      return row('bills', 'Bills', sub, b.total, b.pct, body);
+    }
+    function cardsRow(d) {
       const c = d.statements;
-      const cSub = [plural(c.count, 'statement'), c.dayToDay ? `${formatIDR(c.full)} − ${formatIDR(c.dayToDay)} day-to-day` : '', c.paidCount ? `${c.paidCount} paid` : ''].filter(Boolean).join(' · ');
-      sumRow('sum-cards', COLORS.cards, 'Card statements', cSub, c.total, c.pct);
+      const sub = [plural(c.count, 'statement'), c.paidCount ? `${c.paidCount} paid` : ''].filter(Boolean).join(' · ');
+      const lines = (c.lines || []).map((l) => `<li><div><div class="name">${esc(l.card)}</div><div class="meta">${esc(monthLabel(l.month))}${l.dayToDay ? ` · ${esc(formatIDR(l.full))} − ${esc(formatIDR(l.dayToDay))} day-to-day` : ''}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(l.counted)}</div>${l.status === 'paid' ? '<span class="pill paid">Paid</span>' : ''}</div></li>`).join('');
+      const note = c.dayToDay ? `<div class="g-empty">${esc(formatIDR(c.full))} − ${esc(formatIDR(c.dayToDay))} day-to-day</div>` : '';
+      const body = note + (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
+      return row('cards', 'Card statements', sub, c.total, c.pct, body);
     }
-
-    // ── Steals: the fee is committed; sources are listed with their rollover ──
-    function renderSteals(d) {
-      const s = d.steals;
-      const feePct = `${(s.feeRate * 100).toFixed(s.feeRate * 100 % 1 ? 1 : 0)}%`;
-      const head = `<div class="sec-head"><span class="stripe" style="background:${COLORS.steals};height:28px"></span>
-        <span class="sum-main"><span class="sum-title">Hole fee</span><div class="sum-sub">${d.hole.before !== null ? esc([`Hole ${formatIDR(d.hole.before)}`, s.rolling ? `${formatIDR(s.rolling)} rolls before payday` : ''].filter(Boolean).join(' · ')) : 'No Steals log'}</div></span>
-        <span class="sum-right"><div class="sum-amt num">${formatIDR(s.total)}</div><div class="sum-pct num">${pct(s.pct)} of salary</div></span></div>`;
-      const rows = s.items.length ? `<ul class="rows">${s.items.map((i) => {
-        const soon = i.rollsThisPeriod;
-        return `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · fee ${feePct} · ${formatIDR(i.fee)}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.owed)}</div>${i.rollDate ? `<span class="pill ${soon ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`;
-      }).join('')}</ul>` : '<div class="empty">Nothing owed to the future.</div>';
-      document.getElementById('steals').innerHTML = head + rows;
-    }
-
-    // ── Envelopes funded this payday: itemised ─────────────────────────────
-    function renderEnvelopes(d) {
+    function envRow(d) {
       const e = d.envelopes;
-      const el = document.getElementById('envelopes');
-      el.hidden = !e.count && !e.total;
-      if (el.hidden) { el.innerHTML = ''; return; }
-      const head = `<div class="sec-head"><span class="stripe" style="background:${COLORS.env};height:28px"></span>
-        <span class="sum-main"><span class="sum-title">Envelopes</span><div class="sum-sub">Funded on the ${esc(e.cycleLabel)} payday</div></span>
-        <span class="sum-right"><div class="sum-amt num">${formatIDR(e.total)}</div><div class="sum-pct num">${pct(e.pct)} of salary</div></span></div>`;
-      const rows = `<ul class="rows">${e.items.map((i) => `<li><div><div class="name">${esc(i.name)}</div><div class="meta">${esc([i.kind, i.overridden ? 'one-off amount' : '', typeof i.balance === 'number' ? `balance ${formatIDR(i.balance)}` : ''].filter(Boolean).join(' · '))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.funded)}</div></div></li>`).join('')}</ul>`;
-      el.innerHTML = head + rows + '<a class="sum-sub" href="/manage/" style="display:inline-block;margin-top:8px;color:var(--muted)">Manage envelopes</a>';
+      if (!e.count && !e.total) return '';
+      const items = e.items.map((i) => `<li><div><div class="name">${esc(i.name)}</div><div class="meta">${esc([i.kind, i.overridden ? 'one-off amount' : '', typeof i.balance === 'number' ? `balance ${formatIDR(i.balance)}` : ''].filter(Boolean).join(' · '))}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(i.funded)}</div></div></li>`).join('');
+      return row('env', 'Envelopes', `${plural(e.count, 'envelope')} · ${e.cycleLabel} payday`, e.total, e.pct, `<ul class="rows">${items}</ul>${link('/manage/', 'Manage envelopes')}`);
     }
-
-    // ── Weekly allowances: itemised ────────────────────────────────────────
-    function renderAllowances(d) {
+    function allowRow(d) {
       const a = d.allowances;
       const label = { now: 'Now', next: 'Next', later: 'Later', past: 'Done' };
       const sub = !a.base && !a.spread
         ? 'Day-to-day total not set'
-        : [a.weekly !== null ? `${a.count} weeks × ${formatIDR(a.weekly)}` : plural(a.count, 'week'),
-          a.spread ? `+ ${formatIDR(a.spread)} spread income` : ''].filter(Boolean).join(' ');
-      const head = `<div class="sec-head"><span class="stripe" style="background:${COLORS.allow};height:28px"></span>
-        <span class="sum-main"><span class="sum-title">Weekly allowances</span><div class="sum-sub">${esc(sub)}</div></span>
-        <span class="sum-right"><div class="sum-amt num">${formatIDR(a.total)}</div><div class="sum-pct num">${pct(a.pct)} of salary</div></span></div>`;
-      const flag = a.unusual ? `<div class="flag">${a.count} weeks this period, not the usual ${a.usual}.</div>` : '';
-      const rows = `<ul class="rows">${a.weeks.map((w) => {
+        : [a.weekly !== null ? `${a.count} × ${shortIDR(a.weekly)}` : plural(a.count, 'week'), a.spread ? `+ ${shortIDR(a.spread)} spread` : ''].filter(Boolean).join(' ');
+      const weeks = a.weeks.map((w) => {
         const extra = a.count > a.usual && w.n > a.usual;
-        const pill = extra ? 'extra' : w.status;
-        const text = extra ? 'Extra' : label[w.status];
-        return `<li class="${w.status === 'past' ? 'past' : ''}"><div><div class="name">Week ${w.n}</div><div class="meta">${esc(weekdayDayMonth(w.start))} – ${esc(weekdayDayMonth(w.end))}${w.crossesPayroll ? ' · crosses payroll' : ''}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(w.amount)}</div><span class="pill ${pill}">${text}</span></div></li>`;
-      }).join('')}</ul>`;
-      document.getElementById('allowances').innerHTML = head + flag + rows;
+        return `<li class="${w.status === 'past' ? 'past' : ''}"><div><div class="name">Week ${w.n}</div><div class="meta">${esc(dayMonth(w.start))} – ${esc(dayMonth(w.end))}${w.crossesPayroll ? ' · crosses payroll' : ''}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(w.amount)}</div><span class="pill ${extra ? 'extra' : w.status}">${extra ? 'Extra' : label[w.status]}</span></div></li>`;
+      }).join('');
+      const spread = a.spread ? `<li><div><div class="name">Spread income</div><div class="meta">${plural(a.spreadCount, 'item')}</div></div><div class="right"><div class="amt num">${formatIDR(a.spread)}</div></div></li>` : '';
+      return row('allow', 'Weekly allowances', sub, a.total, a.pct, `<ul class="rows">${weeks}${spread}</ul>`);
+    }
+    function feeRow(d) {
+      const s = d.steals;
+      const feePct = `${(s.feeRate * 100).toFixed(s.feeRate * 100 % 1 ? 1 : 0)}%`;
+      const sub = d.hole.before === null ? 'No Steals log'
+        : [`${feePct} of the hole`, s.rollingCount ? `${s.rollingCount} rolling` : ''].filter(Boolean).join(' · ');
+      const items = s.items.map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · owed ${esc(formatIDR(i.owed))}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(i.fee)}</div>${i.rollDate ? `<span class="pill ${i.rollsThisPeriod ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`).join('');
+      const body = (items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>') + link('/steals', 'Open Steals');
+      return row('fee', 'Hole fee', sub, s.total, s.pct, body);
     }
 
-    function renderTotals(d) {
+    function renderGoes(d) {
+      const rows = document.getElementById('goes-rows');
+      rows.innerHTML = billsRow(d) + cardsRow(d) + envRow(d) + allowRow(d) + feeRow(d);
+      rows.querySelectorAll('details').forEach((el) => el.addEventListener('toggle', () => {
+        const k = el.dataset.key;
+        openRows.delete(k); openRows.delete(`-${k}`);
+        if (el.open) openRows.add(k); else if (WIDE.matches) openRows.add(`-${k}`);
+      }));
       const neg = d.whatsLeft < 0;
-      document.getElementById('totals').innerHTML = `
-        <div class="kv"><span class="k">Salary</span><span class="num">${formatIDR(d.salary.amount)}</span></div>
-        ${d.extraIncome.count ? `<div class="kv"><span class="k">Extra income</span><span class="num">+${formatIDR(d.extraIncome.total)}</span></div>` : ''}
-        <div class="kv"><span class="k">Committed this period</span><span class="num">−${formatIDR(d.committed)}</span></div>
-        <div class="kv" style="font-size:0.75rem"><span class="k">of which day-to-day (envelopes + allowances)</span><span class="num k">${formatIDR(d.dayToDay.total)}</span></div>
-        <div class="kv final"><span>${leftTitle(d.whatsLeft)}</span><span class="num ${neg ? 'bad' : 'good'}">${formatIDR(Math.abs(d.whatsLeft))}</span></div>
-        ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole</span><span class="num">${formatIDR(d.hole.before)} → ${formatIDR(d.hole.after)}</span></div>` : ''}`;
+      document.getElementById('goes-foot').innerHTML = `
+        <div class="kv"><span class="k">Committed</span><span class="v num">${formatIDR(d.committed)}</span></div>
+        <div class="kv"><span class="k">of which day-to-day</span><span class="v num k">${formatIDR(d.dayToDay.total)}</span></div>
+        <div class="kv final"><span>${leftTitle(d.whatsLeft)}</span><span class="v num ${neg ? 'bad' : 'good'}">${formatIDR(Math.abs(d.whatsLeft))}</span></div>`;
     }
 
     function render(d) {
       renderHeader(d);
       renderNotices(d);
       renderHero(d);
-      renderLeft(d);
       renderPreview(d);
-      renderSummaries(d);
-      renderSteals(d);
-      renderEnvelopes(d);
-      renderAllowances(d);
-      renderTotals(d);
+      renderGoes(d);
     }
 
     async function load() {
+      const btn = document.getElementById('refresh');
+      btn.classList.add('busy');
       try {
         const d = await fetch('/api/cashflow-summary?action=payday').then((r) => r.json());
         if (d.error) throw new Error(d.error);
         data = d;
         render(d);
       } catch (err) {
-        document.getElementById('hero-amount').textContent = '—';
-        document.getElementById('hero-meta').innerHTML = `<span class="error">${esc(err.message)}</span>`;
+        document.getElementById('hero-amt').textContent = '—';
+        document.getElementById('hero-hole').innerHTML = `<span class="error">${esc(err.message)}</span>`;
         document.getElementById('period').textContent = '';
+      } finally {
+        btn.classList.remove('busy');
       }
     }
+    document.getElementById('refresh').addEventListener('click', load);
 
-    // Shared Add transaction form, add-only. "Add extra income" opens it
-    // and switches its type toggle to Income (the form has no type option,
-    // so this presses its own Income button rather than changing the module).
+    // Shared Add transaction form, add-only. "Add extra income" opens it as
+    // Income (TransactionForm.open's `type` option, #218).
     TransactionForm.mount(document.getElementById('txf-root'), {
       supportEditDelete: false,
       showFab: false,
       onSaved: () => load(),
     });
     document.getElementById('add-extra').addEventListener('click', () => {
-      TransactionForm.open(null);
-      const income = document.querySelector('#txf-type-toggle [data-type="Income"]');
-      if (income) income.click();
+      TransactionForm.open(null, { type: 'Income' });
     });
 
     BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
