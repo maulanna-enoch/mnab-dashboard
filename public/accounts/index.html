@@ -110,6 +110,8 @@
     margin: 18px 0 8px;
   }
   .section-label:first-of-type { margin-top: 0; }
+  .acct-invest-head { display: flex; justify-content: space-between; align-items: center; }
+  .acct-invest-head a { color: var(--accent); text-decoration: none; text-transform: none; letter-spacing: 0; font-size: 0.78rem; }
 
   .acct-header {
     background: var(--card);
@@ -699,6 +701,10 @@
     <div id="acct-list-credit"></div>
     <div class="section-label">Cash &amp; Bank</div>
     <div id="acct-list-cash"></div>
+    <div id="acct-invest-wrap" style="display:none;">
+      <div class="section-label acct-invest-head"><span>Investments · off-budget</span><a href="/investments">Open ›</a></div>
+      <div id="acct-list-invest"></div>
+    </div>
   </div>
 </div>
 
@@ -1198,10 +1204,38 @@
     acctHighlightIndex = -1;
     const cashEl = document.getElementById('acct-list-cash');
     const creditEl = document.getElementById('acct-list-credit');
+    const investEl = document.getElementById('acct-list-invest');
     cashEl.innerHTML = '';
     creditEl.innerHTML = '';
+    investEl.innerHTML = '';
 
-    accounts.forEach((a) => {
+    // Investment accounts (Type contains "invest", api/_lib/investments.js)
+    // are off the budget: listed on their own with what they're worth, and
+    // open on the Investments page. Their transfers still show in
+    // /transactions as usual.
+    const isInvest = (a) => /invest/i.test(a.type || '');
+    const invest = accounts.filter(isInvest);
+    document.getElementById('acct-invest-wrap').style.display = invest.length ? '' : 'none';
+    invest.forEach((a) => {
+      const row = document.createElement('div');
+      row.className = 'acct-row';
+      row.dataset.invest = a.name;
+      row.onclick = () => { window.location.href = '/investments?account=' + encodeURIComponent(a.name); };
+      row.innerHTML = `
+        <div>
+          <div class="acct-name">${a.name}</div>
+          <div class="acct-type">${a.type || ''}</div>
+        </div>
+        <div class="acct-balance-block">
+          <div class="acct-balance" data-invest-value>…</div>
+          <div class="acct-uncleared" data-invest-asof></div>
+        </div>
+      `;
+      investEl.appendChild(row);
+    });
+    if (invest.length) loadInvestmentValues();
+
+    accounts.filter((a) => !isInvest(a)).forEach((a) => {
       const stats = accountStats(a.name, transactions);
       const isCredit = (a.type || '').toLowerCase().includes('credit');
       const isBad = stats.runningTotal > 0;
@@ -1224,6 +1258,25 @@
       `;
       (isCredit ? creditEl : cashEl).appendChild(row);
     });
+  }
+
+  // Values for the Investments section (GET ?action=investments).
+  async function loadInvestmentValues() {
+    try {
+      const res = await fetch('/api/accounts-list?action=investments', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok || data.error) throw new Error(data.error || 'Request failed');
+      document.querySelectorAll('#acct-list-invest [data-invest]').forEach((row) => {
+        const a = (data.accounts || []).find((x) => x.name === row.dataset.invest);
+        row.querySelector('[data-invest-value]').textContent = a && a.value != null ? formatIDR(a.value) : '–';
+        const asOf = row.querySelector('[data-invest-asof]');
+        const m = a && a.asOf ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.asOf) : null;
+        asOf.textContent = m ? `as of ${m[3]}/${m[2]}/${m[1]}` : 'No value yet';
+        asOf.classList.toggle('stale', !!(a && a.stale));
+      });
+    } catch (err) {
+      document.querySelectorAll('#acct-list-invest [data-invest-value]').forEach((el) => { el.textContent = '–'; });
+    }
   }
 
   let currentAccount = null;

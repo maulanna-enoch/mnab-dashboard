@@ -968,6 +968,7 @@ async function fetchBudgetContext(options = {}) {
 }
 
 module.exports = {
+  fetchTabWithHeader,
   fetchEnvelopeTabs,
   fetchBudgetContext,
   fetchStealsRows,

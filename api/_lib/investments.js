@@ -1,0 +1,532 @@
+// Investments (the /investments page): investment accounts tracked off the
+// budget, from a log of activities.
+//
+// ---- Which accounts -----------------------------------------------------
+//
+// An investment account is a row of the Accounts tab whose Type contains
+// "invest" (e.g. "Investment", or "Investment: Reksa dana" -- the part after
+// the colon or dash is the class the allocation bar groups by; no class =
+// the account's own name). Nothing else changes for those accounts: money
+// moved in or out is still a normal Transfer in `transactions` (Kind
+// Transfer, so the budget never counts it), and they stay available as a
+// SOF in the transaction form.
+//
+// ---- The log ------------------------------------------------------------
+//
+// INVESTMENTS_TAB, created on the first save, one row per activity:
+//   Date | Account | Type | Units | Price | Amount | Notes | Steal
+// Type:
+//   Buy    money in.  Amount (Rp) required; Units (and Price per unit)
+//          for an account tracked in units. Price blank = Amount / Units.
+//   Sell   money out. Same fields. Steal TRUE = it paid for spending (a
+//          Steal row was written to the Steals log when it was saved).
+//   Income coupon, interest or dividend paid out. Amount.
+//   Price  the price per unit on that date (NAB/UP, Jago's buyback rate,
+//          the exchange's sell price, gold's buyback price). Price.
+//   Value  the whole account's value on that date, for an account with
+//          no units (deposito, SBN). Amount.
+// An account with any Buy/Sell that has Units is a *holdings* account:
+// value = units x the latest price (from a Price row or a Buy/Sell). Any
+// other account is *balance-only*: value = the latest Value row, plus Buys
+// and minus Sells dated after it.
+//
+// ---- Numbers (computeInvestments) ----------------------------------------
+//
+//   contributed  Buy amounts - Sell amounts (money put in, net)
+//   income       Income amounts
+//   gain         value + income - contributed
+//   avgCost      moving average cost per unit: a Buy adds its amount to the
+//                cost, a Sell takes out cost at the average (the average
+//                itself doesn't change), as fund and exchange apps show it
+//   market move  change in value over a period minus the money added and
+//                plus the money withdrawn in it, so a redemption doesn't
+//                read as a loss
+//   xirr         money-weighted annual return: Buys out, Sells and Income
+//                in, today's value in. Only once the first activity is at
+//                least XIRR_MIN_DAYS old (a few weeks annualised is noise).
+// Values are worked out as of any date from the rows up to it, so history
+// (month ends) and "since last review" need no stored snapshots.
+
+const { getTabs, readTab, ensureRows, ManageError } = require('./manage');
+const steals = require('./steals');
+
+// Type given to a Steal / Payback logged from here: a withdrawal from an
+// investment is taking from a reserve (debt.js RESERVE_TYPES), so it counts
+// toward Owed to the future.
+const STEAL_TYPE = 'Penarikan RD/Tbgn';
+
+const INVESTMENTS_TAB = 'Investments';
+const HEADERS = ['Date', 'Account', 'Type', 'Units', 'Price', 'Amount', 'Notes', 'Steal'];
+const TYPES = ['Buy', 'Sell', 'Income', 'Price', 'Value'];
+// A price older than this is flagged; a balance-only account (deposito,
+// SBN) is typically updated monthly, so it gets longer.
+const STALE_DAYS = 7;
+const STALE_DAYS_BALANCE = 35;
+const XIRR_MIN_DAYS = 90;
+const HISTORY_MONTHS = 12;
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const tidy = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ');
+const key = (s) => tidy(s).toLowerCase();
+const DAY = 86400000;
+
+function isInvestmentType(type) {
+  return /invest/i.test(String(type || ''));
+}
+
+// "Investment: Reksa dana" -> "Reksa dana"; "Investment" -> ''.
+function classOf(type) {
+  const m = /invest\w*\s*[:\-–—]\s*(.+)$/i.exec(String(type || ''));
+  return m ? tidy(m[1]) : '';
+}
+
+function serialIso(raw) {
+  if (typeof raw === 'number' && raw > 0) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(raw) * DAY);
+    return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  }
+  const s = tidy(raw);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (iso) return s;
+  const dmy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  return dmy ? `${dmy[3]}-${pad2(dmy[2])}-${pad2(dmy[1])}` : '';
+}
+
+const numOrNull = (v) => {
+  if (v === '' || v === null || v === undefined) return null;
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+const dayNum = (iso) => Date.parse(`${iso}T00:00:00Z`) / DAY;
+
+// ---- reading ---------------------------------------------------------------
+
+// The log's header columns (missing ones are -1).
+function columnsOf(values) {
+  const header = ((values && values[0]) || []).map(key);
+  const col = {};
+  HEADERS.forEach((h) => { col[h] = header.indexOf(key(h)); });
+  return col;
+}
+
+// Raw tab values -> activity rows (rowNumber = sheet row). Rows without a
+// date, account or known type are skipped and counted.
+function parseActivities(values) {
+  const out = [];
+  let skipped = 0;
+  if (!values || !values.length) return { rows: out, skipped };
+  const col = columnsOf(values);
+  const cell = (row, h) => (col[h] >= 0 ? row[col[h]] : '');
+  for (let i = 1; i < values.length; i += 1) {
+    const row = values[i] || [];
+    if (!row.some((c) => tidy(c) !== '')) continue;
+    const date = serialIso(cell(row, 'Date'));
+    const account = tidy(cell(row, 'Account'));
+    const type = TYPES.find((t) => key(t) === key(cell(row, 'Type')));
+    if (!date || !account || !type) { skipped += 1; continue; }
+    const stealRaw = cell(row, 'Steal');
+    out.push({
+      rowNumber: i + 1,
+      date,
+      account,
+      type,
+      units: numOrNull(cell(row, 'Units')),
+      price: numOrNull(cell(row, 'Price')),
+      amount: numOrNull(cell(row, 'Amount')),
+      notes: tidy(cell(row, 'Notes')),
+      steal: stealRaw === true || key(stealRaw) === 'true',
+    });
+  }
+  return { rows: out, skipped };
+}
+
+// ---- computing -------------------------------------------------------------
+
+const unitPriceOf = (r) => (r.price != null ? r.price : (r.units && r.amount != null ? r.amount / r.units : null));
+
+// One account's state from its rows (sorted by date, then row) up to and
+// including `asOf`.
+function accountState(rows, asOf) {
+  const s = {
+    holdings: rows.some((r) => (r.type === 'Buy' || r.type === 'Sell') && r.units),
+    units: 0, cost: 0, contributed: 0, added: 0, withdrawn: 0, income: 0,
+    price: null, priceDate: null, lastValue: null, lastValueDate: null, flowsAfterValue: 0,
+  };
+  rows.forEach((r) => {
+    if (asOf && r.date > asOf) return;
+    const amount = r.amount || 0;
+    if (r.type === 'Buy') {
+      s.contributed += amount; s.added += amount; s.flowsAfterValue += amount;
+      if (r.units) { s.units += r.units; s.cost += amount; }
+    } else if (r.type === 'Sell') {
+      s.contributed -= amount; s.withdrawn += amount; s.flowsAfterValue -= amount;
+      if (r.units) {
+        const share = s.units > 0 ? Math.min(1, r.units / s.units) : 1;
+        s.cost -= s.cost * share;
+        s.units -= r.units;
+      }
+    } else if (r.type === 'Income') {
+      s.income += amount;
+    } else if (r.type === 'Value' && r.amount != null) {
+      s.lastValue = r.amount; s.lastValueDate = r.date; s.flowsAfterValue = 0;
+    }
+    const p = r.type === 'Price' ? r.price : ((r.type === 'Buy' || r.type === 'Sell') && r.units ? unitPriceOf(r) : null);
+    if (p != null && (!s.priceDate || r.date >= s.priceDate)) { s.price = p; s.priceDate = r.date; }
+  });
+  if (Math.abs(s.units) < 1e-9) { s.units = 0; s.cost = 0; }
+  if (s.holdings) {
+    s.value = s.price != null ? s.units * s.price : (s.units === 0 ? 0 : null);
+    s.asOf = s.priceDate;
+  } else if (s.lastValue != null) {
+    s.value = s.lastValue + s.flowsAfterValue;
+    s.asOf = s.lastValueDate;
+  } else {
+    s.value = null;
+    s.asOf = null;
+  }
+  return s;
+}
+
+// Annual money-weighted return. flows: [{ day (number), amount }], money out
+// of your pocket negative. null when it can't be solved.
+function xirr(flows) {
+  if (!flows.length || !flows.some((f) => f.amount < 0) || !flows.some((f) => f.amount > 0)) return null;
+  const d0 = flows[0].day;
+  const npv = (r) => flows.reduce((sum, f) => sum + f.amount / Math.pow(1 + r, (f.day - d0) / 365), 0);
+  let lo = -0.9999;
+  let hi = 10;
+  let flo = npv(lo);
+  const fhi = npv(hi);
+  if (!Number.isFinite(flo) || !Number.isFinite(fhi) || flo * fhi > 0) return null;
+  for (let i = 0; i < 200; i += 1) {
+    const mid = (lo + hi) / 2;
+    const fm = npv(mid);
+    if (Math.abs(fm) < 1e-6 || hi - lo < 1e-9) return mid;
+    if (flo * fm < 0) hi = mid; else { lo = mid; flo = fm; }
+  }
+  return (lo + hi) / 2;
+}
+
+function flowsFor(rows, endValue, today) {
+  const flows = [];
+  rows.forEach((r) => {
+    if (r.date > today || !r.amount) return;
+    if (r.type === 'Buy') flows.push({ day: dayNum(r.date), amount: -r.amount });
+    else if (r.type === 'Sell' || r.type === 'Income') flows.push({ day: dayNum(r.date), amount: r.amount });
+  });
+  if (endValue) flows.push({ day: dayNum(today), amount: endValue });
+  return flows.sort((a, b) => a.day - b.day);
+}
+
+function xirrFor(rows, endValue, today) {
+  const dated = rows.filter((r) => r.date <= today && (r.type === 'Buy' || r.type === 'Sell' || r.type === 'Income'));
+  if (!dated.length) return null;
+  const first = dated.reduce((m, r) => (r.date < m ? r.date : m), dated[0].date);
+  if (dayNum(today) - dayNum(first) < XIRR_MIN_DAYS) return null;
+  const r = xirr(flowsFor(rows, endValue, today));
+  return r == null ? null : Math.round(r * 10000) / 10000;
+}
+
+function monthEnds(today, n) {
+  const [y, m] = today.split('-').map(Number);
+  const out = [];
+  for (let i = n - 1; i >= 1; i -= 1) {
+    const end = new Date(Date.UTC(y, m - i, 0));
+    out.push(end.toISOString().slice(0, 10));
+  }
+  out.push(today);
+  return out;
+}
+
+// accounts: Accounts-tab rows ({ name, type }); activities: parseActivities
+// rows; options: { today 'YYYY-MM-DD', since 'YYYY-MM-DD' }.
+function computeInvestments(accounts, activities, options = {}) {
+  const today = options.today;
+  const since = options.since && options.since < today ? options.since : null;
+  const invest = (accounts || []).filter((a) => isInvestmentType(a.type));
+  const known = new Map(invest.map((a) => [key(a.name), a]));
+  const byAccount = new Map(invest.map((a) => [key(a.name), []]));
+  const unknownAccounts = new Set();
+  (activities || []).forEach((r) => {
+    const list = byAccount.get(key(r.account));
+    if (list) list.push(r); else unknownAccounts.add(r.account);
+  });
+
+  const chronological = new Map(); // account name -> rows, oldest first
+  const list = invest.map((a) => {
+    const rows = byAccount.get(key(a.name)).sort((x, y) => x.date.localeCompare(y.date) || x.rowNumber - y.rowNumber);
+    chronological.set(a.name, rows);
+    const s = accountState(rows, today);
+    const value = s.value;
+    const gain = value == null ? null : value + s.income - s.contributed;
+    let move = null;
+    if (since) {
+      const b = accountState(rows, since);
+      const added = s.added - b.added;
+      const withdrawn = s.withdrawn - b.withdrawn;
+      const income = s.income - b.income;
+      const market = value != null && b.value != null ? value - b.value - added + withdrawn : null;
+      move = { market, added, withdrawn, income, valueBefore: b.value };
+    }
+    const staleDays = s.asOf ? Math.round(dayNum(today) - dayNum(s.asOf)) : null;
+    const staleAfter = s.holdings ? STALE_DAYS : STALE_DAYS_BALANCE;
+    return {
+      name: a.name,
+      type: a.type,
+      class: classOf(a.type) || a.name,
+      mode: s.holdings ? 'holdings' : 'balance',
+      value: value == null ? null : Math.round(value),
+      asOf: s.asOf,
+      stale: staleDays != null && staleDays > staleAfter,
+      staleDays,
+      units: s.holdings ? Math.round(s.units * 1e6) / 1e6 : null,
+      price: s.holdings ? s.price : null,
+      avgCost: s.holdings && s.units > 0 ? s.cost / s.units : null,
+      contributed: Math.round(s.contributed),
+      income: Math.round(s.income),
+      gain: gain == null ? null : Math.round(gain),
+      xirr: xirrFor(rows, value, today),
+      move,
+      activities: rows.slice().reverse(),
+    };
+  });
+
+  const valued = list.filter((a) => a.value != null);
+  const sum = (arr, f) => arr.reduce((t, a) => t + (f(a) || 0), 0);
+  const totalValue = sum(valued, (a) => a.value);
+  const totalContributed = sum(list, (a) => a.contributed);
+  const totalIncome = sum(list, (a) => a.income);
+  const allRows = list.reduce((all, a) => all.concat(chronological.get(a.name)), []);
+
+  let move = null;
+  if (since) {
+    const moves = list.map((a) => a.move);
+    const market = moves.some((m) => m.market == null && m.valueBefore != null) ? null : sum(moves, (m) => m.market);
+    move = { since, market, added: sum(moves, (m) => m.added), withdrawn: sum(moves, (m) => m.withdrawn), income: sum(moves, (m) => m.income) };
+  }
+
+  // Month ends. An account with money in but no value or price yet counts
+  // at what was put in, so it doesn't read as a loss.
+  const history = monthEnds(today, HISTORY_MONTHS).map((date) => {
+    let value = 0;
+    let contributed = 0;
+    let hasValue = false;
+    list.forEach((a) => {
+      const s = accountState(chronological.get(a.name), date);
+      contributed += s.contributed;
+      const v = s.value != null ? s.value : (s.contributed > 0 ? s.contributed : null);
+      if (v != null) { value += v; hasValue = true; }
+    });
+    return { date, value: hasValue ? Math.round(value) : null, contributed: Math.round(contributed) };
+  });
+
+  const classes = new Map();
+  valued.forEach((a) => classes.set(a.class, (classes.get(a.class) || 0) + a.value));
+  const allocation = Array.from(classes, ([name, value]) => ({ name, value, share: totalValue > 0 ? value / totalValue : 0 }))
+    .sort((x, y) => y.value - x.value);
+
+  return {
+    today,
+    accounts: list,
+    totals: {
+      value: Math.round(totalValue),
+      contributed: Math.round(totalContributed),
+      income: Math.round(totalIncome),
+      gain: Math.round(totalValue + totalIncome - totalContributed),
+      xirr: xirrFor(allRows, totalValue, today),
+      unvalued: list.filter((a) => a.value == null).map((a) => a.name),
+      stale: list.filter((a) => a.stale).map((a) => a.name),
+    },
+    move,
+    history,
+    allocation,
+    unknownAccounts: Array.from(unknownAccounts),
+  };
+}
+
+// ---- writing ---------------------------------------------------------------
+
+const quote = (title) => `'${String(title).replace(/'/g, "''")}'`;
+
+// The log tab, created with its header row on the first save.
+async function loadLog(sheets) {
+  const tabs = await getTabs(sheets);
+  let props = tabs.get(INVESTMENTS_TAB);
+  if (!props) {
+    try {
+      const res = await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: process.env.SHEET_ID,
+        requestBody: { requests: [{ addSheet: { properties: { title: INVESTMENTS_TAB, gridProperties: { frozenRowCount: 1 } } } }] },
+      });
+      props = res.data.replies[0].addSheet.properties;
+    } catch (err) {
+      if (!/already exists/i.test(String(err && err.message))) throw err;
+      props = (await getTabs(sheets)).get(INVESTMENTS_TAB);
+    }
+    tabs.set(INVESTMENTS_TAB, props);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: process.env.SHEET_ID,
+      range: `${quote(INVESTMENTS_TAB)}!A1:H1`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [HEADERS] },
+    });
+  }
+  let values = (await readTab(sheets, tabs, INVESTMENTS_TAB, 'Z')) || [];
+  if (!values.length || !(values[0] || []).some((c) => tidy(c))) {
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: process.env.SHEET_ID,
+      range: `${quote(INVESTMENTS_TAB)}!A1:H1`,
+      valueInputOption: 'RAW',
+      requestBody: { values: [HEADERS] },
+    });
+    values = [HEADERS].concat(values.slice(1));
+  }
+  const col = columnsOf(values);
+  const missing = ['Date', 'Account', 'Type'].filter((h) => col[h] < 0);
+  if (missing.length) throw new ManageError(`The ${INVESTMENTS_TAB} tab has no ${missing.join(', ')} column.`);
+  return { props, values, col };
+}
+
+function parseIsoDate(v) {
+  const s = tidy(v);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) throw new ManageError('Date should be a date.');
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (d.getUTCMonth() !== +m[2] - 1 || d.getUTCDate() !== +m[3]) throw new ManageError("Date isn't a real date.");
+  return s;
+}
+
+function positive(v, label, required) {
+  const n = numOrNull(v);
+  if (n == null) {
+    if (required) throw new ManageError(`${label} is needed.`);
+    return null;
+  }
+  if (!(n > 0)) throw new ManageError(`${label} should be more than 0.`);
+  return n;
+}
+
+// Page input -> a clean activity. accounts: investment account names.
+function cleanActivity(input, accountNames) {
+  const i = input || {};
+  const account = accountNames.find((n) => key(n) === key(i.account));
+  if (!account) throw new ManageError("Pick an investment account (an Accounts row whose Type says Investment).");
+  const type = TYPES.find((t) => key(t) === key(i.type));
+  if (!type) throw new ManageError(`Type should be one of: ${TYPES.join(', ')}.`);
+  const a = { date: parseIsoDate(i.date), account, type, units: null, price: null, amount: null, notes: tidy(i.notes).slice(0, 300) };
+  if (type === 'Buy' || type === 'Sell') {
+    a.amount = positive(i.amount, 'Amount', true);
+    a.units = positive(i.units, 'Units', false);
+    a.price = positive(i.price, 'Price', false);
+    if (a.price != null && a.units == null) throw new ManageError('Add the units too, or leave the price blank.');
+  } else if (type === 'Income' || type === 'Value') {
+    a.amount = numOrNull(i.amount);
+    if (a.amount == null || a.amount < 0 || (type === 'Income' && a.amount === 0)) throw new ManageError('Amount is needed.');
+  } else {
+    a.price = positive(i.price, 'Price', true);
+  }
+  if (a.amount != null) a.amount = Math.round(a.amount);
+  return a;
+}
+
+function rowCells(a, steal) {
+  const n = (v) => (v == null ? '' : v);
+  const notes = /^[=+\-@']/.test(a.notes) ? `'${a.notes}` : a.notes;
+  return [a.date, a.account, a.type, n(a.units), n(a.price), n(a.amount), notes, steal ? true : ''];
+}
+
+// The row still holds what the page showed?
+function sameRow(current, original) {
+  return !!(current && original)
+    && current.date === String(original.date || '')
+    && key(current.account) === key(original.account)
+    && current.type === original.type
+    && Number(current.amount || 0) === Number(original.amount || 0);
+}
+
+function currentRow(values, rowNumber) {
+  const { rows } = parseActivities([values[0]].concat(values.slice(1).map((r, i) => (i + 2 === rowNumber ? r : []))));
+  return rows.find((r) => r.rowNumber === rowNumber) || null;
+}
+
+// body: { rowNumber | null, original, activity, steal: true to also log a
+// Steal (Sell) or Payback (Buy) in the Steals log -- new rows only }.
+async function saveActivity(sheets, body, accountNames) {
+  const b = body || {};
+  const activity = cleanActivity(b.activity, accountNames);
+  const { props, values } = await loadLog(sheets);
+  const isEdit = b.rowNumber !== null && b.rowNumber !== undefined && b.rowNumber !== '';
+  let rowNumber;
+  let keepSteal = false;
+  if (isEdit) {
+    rowNumber = Number(b.rowNumber);
+    if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new ManageError('Unknown row.');
+    const current = currentRow(values, rowNumber);
+    if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
+    keepSteal = current.steal;
+  } else {
+    let last = 1;
+    for (let i = 1; i < values.length; i += 1) if ((values[i] || []).some((c) => tidy(c))) last = i + 1;
+    rowNumber = last + 1;
+    await ensureRows(sheets, props, rowNumber);
+  }
+
+  const logSteal = !isEdit && !!b.steal && (activity.type === 'Sell' || activity.type === 'Buy');
+  let steal = null;
+  if (logSteal) {
+    // Written first: if the Steals tab is missing the activity isn't saved
+    // either, so the page can say so and nothing is half-done.
+    steal = await steals.saveSteal(sheets, {
+      rowNumber: null,
+      steal: {
+        date: activity.date,
+        direction: activity.type === 'Sell' ? 'Steal' : 'Payback',
+        type: STEAL_TYPE,
+        source: activity.account,
+        amount: activity.amount,
+        notes: activity.notes ? `Investments: ${activity.notes}` : 'From Investments',
+      },
+    });
+  }
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: process.env.SHEET_ID,
+    range: `${quote(INVESTMENTS_TAB)}!A${rowNumber}:H${rowNumber}`,
+    valueInputOption: 'USER_ENTERED',
+    requestBody: { values: [rowCells(activity, logSteal || keepSteal)] },
+  });
+  return { rowNumber, created: !isEdit, activity, steal };
+}
+
+// body: { rowNumber, original }.
+async function deleteActivity(sheets, body) {
+  const b = body || {};
+  const { props, values } = await loadLog(sheets);
+  const rowNumber = Number(b.rowNumber);
+  if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > values.length) throw new ManageError('Unknown row.');
+  const current = currentRow(values, rowNumber);
+  if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: { requests: [{ deleteDimension: { range: { sheetId: props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }] },
+  });
+  return { deleted: rowNumber, activity: current };
+}
+
+module.exports = {
+  INVESTMENTS_TAB,
+  HEADERS,
+  TYPES,
+  STALE_DAYS,
+  STALE_DAYS_BALANCE,
+  isInvestmentType,
+  classOf,
+  parseActivities,
+  accountState,
+  computeInvestments,
+  xirr,
+  cleanActivity,
+  saveActivity,
+  deleteActivity,
+};
