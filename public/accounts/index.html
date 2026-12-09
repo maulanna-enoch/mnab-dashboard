@@ -1163,7 +1163,20 @@
   // reconcile done in between didn't show up until a full page reload.
   function backToAccounts() {
     goto('accounts');
+    setAccountInUrl(null);
     loadAccountsList({ silent: true });
+  }
+
+  // ?account=<name> is the open account, so the sidebar's account links
+  // (shared/bottom-nav.js) can open one from any page and a reload keeps
+  // it open. replaceState, not pushState: Back still leaves the page, as
+  // before.
+  function setAccountInUrl(name) {
+    const url = new URL(window.location.href);
+    if (name) url.searchParams.set('account', name);
+    else url.searchParams.delete('account');
+    if (url.href !== window.location.href) history.replaceState(history.state, '', url.href);
+    BottomNav.setActiveAccount(name);
   }
 
   // Accounts not reconciled within this many days get their "Last
@@ -2305,6 +2318,7 @@
 
   async function openAccountDetail(name) {
     currentAccount = name;
+    setAccountInUrl(name);
     if (detailListFiltersAccount !== name) {
       // Months and categories belong to one account: start each one clean.
       detailListFiltersAccount = name;
@@ -3906,10 +3920,13 @@
   });
 
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'accounts' });
+  BottomNav.setAccountHandler((name) => openAccountDetail(name));
   KeyboardNav.mount();
 
   setupPullToRefresh();
   loadAccountsList();
+  const startAccount = new URLSearchParams(window.location.search).get('account');
+  if (startAccount) openAccountDetail(startAccount);
 </script>
 </body>
 </html>
