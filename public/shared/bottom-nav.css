@@ -80,6 +80,10 @@
     overflow-y: auto;
     z-index: 10;
   }
+  /* A flex column squeezes its children to fit before it scrolls: keep
+     every item at its own height and let the sidebar scroll instead
+     (the account list can make it taller than the window). */
+  .bnv-side > * { flex-shrink: 0; }
   .bnv-side-brand {
     padding: 4px 12px 16px;
     font-size: 18px;
