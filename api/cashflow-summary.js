@@ -23,6 +23,12 @@
 //   The response also has `where`: this week's spending by category and top
 //   payees (the Home "Where it went" card), same as ?action=where below.
 //
+// GET ?action=widget          -> today's and this week's budget left, for
+//                                the Scriptable iPhone widget
+//                                (api/_lib/widget.js). When WIDGET_TOKEN
+//                                is set, needs "Authorization: Bearer
+//                                <WIDGET_TOKEN>".
+//
 // GET ?action=where           -> Where it went (Debt Exit WS8): Variable
 //                                spending by category and payee for a week
 //                                or calendar month, compared with the one
@@ -93,6 +99,7 @@ const { projectDebt } = require('./_lib/debt');
 const { computeWhere } = require('./_lib/where');
 const manage = require('./_lib/manage');
 const steals = require('./_lib/steals');
+const widget = require('./_lib/widget');
 
 async function actionSettings(req, res) {
   const q = req.query || {};
@@ -198,6 +205,17 @@ async function actionWeek(req, res) {
     splitWarnings: ctx.splitWarnings,
     updatedAt: new Date().toISOString(),
   });
+}
+
+async function actionWidget(req, res) {
+  if (process.env.WIDGET_TOKEN && !widget.tokenMatches(req.headers && req.headers.authorization)) {
+    res.status(401).json({ error: 'Bad or missing bearer token' });
+    return;
+  }
+  const ctx = await fetchBudgetContext();
+  const result = computeWeek(ctx.rows, ctx.settings, { includeTransactions: false, ...ctx.weekOptions });
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ...widget.widgetSummary(result), updatedAt: new Date().toISOString() });
 }
 
 async function actionWhere(req, res) {
@@ -312,12 +330,13 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'week') return await actionWeek(req, res);
     if (req.query && req.query.action === 'debt') return await actionDebt(req, res);
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
+    if (req.query && req.query.action === 'widget') return await actionWidget(req, res);
     if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
     if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
     // WS8 payday screen: rules and fetch live in api/_lib/payday.js.
     if (req.query && req.query.action === 'payday') return await require('./_lib/payday').handlePayday(req, res);
 
-    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=where, ?action=debt, ?action=envelopes, ?action=payday, ?action=steals or ?action=settings.' });
+    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=widget, ?action=where, ?action=debt, ?action=envelopes, ?action=payday, ?action=steals or ?action=settings.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });
