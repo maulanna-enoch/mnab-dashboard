@@ -610,26 +610,35 @@
     background: none;
     box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
   }
+  /* One scroll for the whole form; header and footer stick. (Splitting the
+     height between body and tray squashed the tray to nothing when the
+     payee suggestions wrapped onto many lines.) */
   .txf-sheet {
     max-width: none;
     height: 100%;
     background: var(--card);
     border-left: 1px solid var(--line);
     padding-top: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
-  .txf-sheet-header { padding: 12px 12px 6px 20px; }
+  .txf-sheet-header { position: sticky; top: 0; z-index: 2; background: var(--card); padding: 12px 12px 6px 20px; }
   .txf-sheet-close { order: 3; width: 32px; height: 32px; font-size: 22px; }
   .txf-esc-hint { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
   .txf-head-save { display: none; }
   .txf-body { flex: none; overflow: visible; padding: 4px 20px 0; }
   .txf-chips, .txf-tray-head, .txf-panel-keypad, .txf-payee-sugg-phone { display: none !important; }
-  .txf-payee-sugg { flex-wrap: wrap; overflow: visible; }
+  /* Suggestions only while typing in Payee (a tap keeps focus there), at
+     most five. */
+  .txf-payee-sugg { flex-wrap: wrap; overflow: visible; margin-top: 0; }
+  #txf-payee-group:not(:focus-within) .txf-payee-sugg { display: none; }
+  .txf-sugg:nth-child(n+6) { display: none; }
   /* The tray becomes the rest of the form, every panel shown. */
   .txf-tray {
-    flex: 1 1 auto; height: auto; min-height: 0;
+    flex: none; height: auto; min-height: 0;
     background: none; border-top: 0; padding: 0 20px 8px;
   }
-  .txf-tray-body { overflow-y: auto; }
+  .txf-tray-body { overflow: visible; }
   .txf-tray .txf-panel { display: block !important; }
   .txf-tray .txf-panel-keypad { display: none !important; }
   .txf-amount-block { text-align: left; margin-bottom: 12px; padding: 0; border-radius: 0; }
@@ -646,6 +655,7 @@
   .txf-foot {
     display: flex; flex-direction: column; gap: 8px; flex: none;
     padding: 12px 20px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line);
+    position: sticky; bottom: 0; z-index: 2; margin-top: auto; background: var(--card);
   }
   .txf-foot .txf-save-btn { margin: 0; }
   .txf-save-close {
