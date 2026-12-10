@@ -65,7 +65,8 @@
     },
   ];
 
-  // Pages with no bottom-bar tab. Sidebar only.
+  // Pages with no bottom-bar tab: the sidebar's More list, and Home's More
+  // card on phones (BottomNav.more()).
   const MORE = [
     { href: '/where', label: 'Where it went' },
     { href: '/payday', label: 'Payday' },
@@ -396,5 +397,6 @@
     wireAccounts(rootEl);
   }
 
-  global.BottomNav = { mount, setAccountHandler, setActiveAccount, refreshBalances: () => loadBalances(true) };
+  // more(): the pages with no tab, for phone entry points (Home's More list).
+  global.BottomNav = { mount, setAccountHandler, setActiveAccount, refreshBalances: () => loadBalances(true), more: () => MORE.map((l) => ({ ...l })) };
 })(window);

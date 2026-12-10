@@ -239,6 +239,17 @@
   .hm-foot .hm-settings-link { margin-top: 0; }
   .hm-bell { background: none; border: 0; font: inherit; font-size: 0.9rem; cursor: pointer; }
   .hm-bell.psh-on { color: var(--accent); }
+  /* More: the pages with no tab (BottomNav.more()), phones only; from
+     1024px the sidebar lists them. */
+  #hm-more-wrap { width: 100%; max-width: var(--page-max-width); }
+  #hm-more-wrap[hidden] { display: none; }
+  .hm-more { display: block; padding: 4px 16px; }
+  .hm-more a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; color: var(--text); text-decoration: none; font-size: 0.95rem; border-top: 1px solid var(--line); }
+  .hm-more a:first-child { border-top: none; }
+  .hm-more a svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+  .hm-more a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .hm-more-label { margin: 20px 4px 8px; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  @media (min-width: 1024px) { #hm-more-wrap { display: none; } }
   .hm-sub-pct { font-size: 0.85rem; color: var(--muted); margin-top: 2px; }
 
   /* ---- WS8: Where it went card (links to /where) ---- */
@@ -398,6 +409,12 @@
   </a>
 
   <button class="refresh" onclick="refreshHome()">Refresh</button>
+
+  <!-- More: every page with no tab, filled from BottomNav.more(). Phones only. -->
+  <div id="hm-more-wrap" hidden>
+    <div class="hm-more-label">More</div>
+    <nav class="card hm-more" id="hm-more" aria-label="More pages"></nav>
+  </div>
 
   <!-- Footer links: Notifications (shared/push.js) and Settings (/settings). -->
   <div class="hm-foot">
@@ -982,7 +999,17 @@
     });
     loadShortcuts();
 
+    // Home's More card: links to the pages with no bottom-bar tab.
+    function renderMoreLinks() {
+      const list = (BottomNav.more && BottomNav.more()) || [];
+      const nav = document.getElementById('hm-more');
+      const chev = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+      const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      nav.innerHTML = list.map((l) => `<a href="${esc(l.href)}"><span>${esc(l.label)}</span>${chev}</a>`).join('');
+      document.getElementById('hm-more-wrap').hidden = !list.length;
+    }
     BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
+    renderMoreLinks();
     KeyboardNav.mount();
     PushToggle.mount(document.getElementById('psh-bell'));
 
