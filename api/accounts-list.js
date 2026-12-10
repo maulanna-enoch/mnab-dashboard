@@ -11,7 +11,8 @@ const { ManageError } = require('./_lib/manage');
 //      &since=YYYY-MM-DD       -> also the market move since that day
 // POST ?action=investment-save   { rowNumber | null, original, activity, steal }
 // POST ?action=investment-delete { rowNumber, original }
-// POST ?action=investment-account-save   { original | null, name, class, purpose, start }
+// POST ?action=investment-account-save   { original | null, name, class, purpose, start, dryRun }
+//      (an edit with a new name renames the account everywhere it's stored)
 // POST ?action=investment-account-delete { name }
 //   original = { date, account, type, amount } as the page showed them; a
 //   row that no longer matches is refused with 409.

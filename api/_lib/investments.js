@@ -545,8 +545,8 @@ async function deleteActivity(sheets, body) {
 // An investment account is an Accounts row: Name, and Type `Investment` or
 // `Investment: <class>`. The page adds one (with an optional starting point,
 // written to the log in the same call), changes its class, or deletes it
-// while nothing refers to it. Renaming isn't offered: the name is also the
-// SOF on transactions and the Source on Steals rows.
+// while nothing refers to it. Renaming rewrites the name everywhere it's
+// stored (RENAME_PLACES below) in one values.batchUpdate.
 
 const ACCOUNTS_TAB = 'Accounts';
 const PURPOSE_HEADER = 'Purpose';
@@ -629,6 +629,55 @@ async function loadAccounts(sheets) {
   return { props, values, nameCol, typeCol, purposeCol, rowOf };
 }
 
+// Every place an account's name is stored, by header (row 1). Matching is
+// trimmed and case-insensitive; fallback = the column used when the header
+// is missing (as the readers do), or -1 to skip the tab.
+const RENAME_PLACES = [
+  { tab: 'transactions', header: 'SOF', fallback: 2, label: 'transaction' },
+  { tab: INVESTMENTS_TAB, header: 'Account', fallback: -1, label: 'activity', plural: 'activities' },
+  { tab: 'Steals', header: 'Source', fallback: -1, label: 'steal' },
+  { tab: 'Shortcuts', header: 'Account', fallback: -1, label: 'shortcut' },
+  { tab: 'Reconciliations', header: 'Account', fallback: -1, label: 'reconciliation' },
+  { tab: 'installmentsbills', header: 'SOF', fallback: 1, label: 'bill' },
+  { tab: 'PayeeRules', header: 'SOF', fallback: -1, label: 'payee rule' },
+];
+
+// Names EmailImport.gs writes as the SOF (mirrored in payee-rules.js):
+// renaming one would split its future imports from its history.
+function emailImportSof(name) {
+  // Required here, not at the top: payee-rules.js isn't needed otherwise.
+  const { sourceForSof } = require('./payee-rules');
+  return !!sourceForSof(name);
+}
+
+// The cells to change, and how many per place. Reads every tab in one call.
+async function renamePlan(sheets, from, to) {
+  const tabs = await getTabs(sheets);
+  const places = RENAME_PLACES.filter((p) => tabs.has(p.tab));
+  const res = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId: process.env.SHEET_ID,
+    ranges: places.map((p) => `${quote(p.tab)}!A1:AZ`),
+    valueRenderOption: 'UNFORMATTED_VALUE',
+  });
+  const ranges = (res.data && res.data.valueRanges) || [];
+  const data = [];
+  const counts = [];
+  places.forEach((p, i) => {
+    const values = (ranges[i] && ranges[i].values) || [];
+    let col = (values[0] || []).map(key).indexOf(key(p.header));
+    if (col < 0) col = p.fallback;
+    if (col < 0) return;
+    let n = 0;
+    for (let r = 1; r < values.length; r += 1) {
+      if (key((values[r] || [])[col]) !== key(from)) continue;
+      data.push({ range: `${quote(p.tab)}!${colLetter(col)}${r + 1}`, values: [[to]] });
+      n += 1;
+    }
+    if (n) counts.push({ tab: p.tab, count: n, label: n === 1 ? p.label : (p.plural || `${p.label}s`) });
+  });
+  return { data, counts };
+}
+
 // The Purpose column, added after the last named header the first time a
 // purpose is written.
 async function accountsPurposeCol(sheets, acc) {
@@ -655,10 +704,12 @@ const colLetter = (i) => {
   return s;
 };
 
-// body: { original: null | current name, name, class, purpose, start }.
+// body: { original: null | current name, name, class, purpose, start, dryRun }.
 // New: adds the Accounts row, then the starting point's rows to the log
-// (everything is checked before anything is written). Edit: the class and,
-// when sent, the purpose.
+// (everything is checked before anything is written). Edit: the class, the
+// purpose when sent, and the name when `name` differs from `original` --
+// renamed everywhere it's stored, in the same request as the rest.
+// dryRun (edit only): nothing is written; returns what a rename would change.
 async function saveAccount(sheets, body) {
   const b = body || {};
   const cls = cleanClass(b.class);
@@ -672,8 +723,20 @@ async function saveAccount(sheets, body) {
     if (rowNumber < 0) throw new ManageError(`There's no account called "${tidy(b.original)}".`, 404);
     const row = acc.values[rowNumber - 1] || [];
     if (!isInvestmentType(row[acc.typeCol])) throw new ManageError(`"${tidy(row[acc.nameCol])}" isn't an investment account.`, 409);
+    const from = tidy(row[acc.nameCol]);
+    const to = b.name == null ? from : cleanName(b.name);
+    const renaming = to !== from;
+    let plan = { data: [], counts: [] };
+    if (renaming) {
+      const clash = acc.rowOf(to);
+      if (clash > 0 && clash !== rowNumber) throw new ManageError(`There's already an account called "${tidy(acc.values[clash - 1][acc.nameCol])}".`, 409);
+      if (emailImportSof(from)) throw new ManageError(`"${from}" is the account email imports write to, so it can't be renamed here.`, 409);
+      plan = await renamePlan(sheets, from, to);
+    }
+    if (b.dryRun) return { name: from, to, renaming, changes: plan.counts };
     const type = typeFor(cls);
     const data = [{ range: range(rowNumber, acc.typeCol), values: [[type]] }];
+    if (renaming) data.push({ range: range(rowNumber, acc.nameCol), values: [[to]] }, ...plan.data);
     // Writing a blank purpose where there's no column yet adds nothing.
     if (hasPurpose && (purpose || acc.purposeCol >= 0)) {
       data.push({ range: range(rowNumber, await accountsPurposeCol(sheets, acc)), values: [[purpose]] });
@@ -683,7 +746,7 @@ async function saveAccount(sheets, body) {
       requestBody: { valueInputOption: 'RAW', data },
     });
     const purposeNow = hasPurpose ? purpose : (acc.purposeCol >= 0 ? tidy(row[acc.purposeCol]) : '');
-    return { name: tidy(row[acc.nameCol]), type, purpose: purposeNow, created: false, activities: 0 };
+    return { name: to, renamedFrom: renaming ? from : null, changes: plan.counts, type, purpose: purposeNow, created: false, activities: 0 };
   }
 
   const name = cleanName(b.name);
@@ -753,6 +816,7 @@ module.exports = {
   INVESTMENTS_TAB,
   ACCOUNTS_TAB,
   PURPOSE_HEADER,
+  RENAME_PLACES,
   accountsFromValues,
   typeFor,
   startActivities,

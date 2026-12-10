@@ -29,8 +29,9 @@
               investment-save / investment-delete).
   Setup is all here: + Add account (list, or ?new=1 from the Accounts page)
   adds the Accounts row, with an optional starting point; Edit on an
-  account changes its class or deletes it (POST investment-account-save /
-  investment-account-delete).
+  account renames it, changes its purpose or class, or deletes it (POST
+  investment-account-save / investment-account-delete). A rename first asks
+  the server what it would change (dryRun) and shows that in a confirm.
   "Since last review" defaults to the day of your previous visit (per device,
   localStorage); ?since=YYYY-MM-DD or the date field picks another day.
   The account list sorts by size, name or purpose (per device, localStorage
@@ -493,7 +494,7 @@
     const modeBtn = (m, label) => `<button type="button" role="radio" data-mode="${m}" aria-checked="${mode === m}">${label}</button>`;
     sheet.open(`
       <h2 id="pk-sheet-title">${isNew ? 'Add investment account' : 'Edit account'}</h2>
-      <label class="pk-field"><span>Name</span><input class="pk-input" id="iv-a-name" maxlength="60" value="${esc(acct ? acct.name : '')}" ${isNew ? '' : 'disabled'} autocomplete="off" />${isNew ? '' : '<small>Names can\'t be changed here.</small>'}</label>
+      <label class="pk-field"><span>Name</span><input class="pk-input" id="iv-a-name" maxlength="60" value="${esc(acct ? acct.name : '')}" autocomplete="off" /></label>
       <label class="pk-field"><span>Purpose</span><input class="pk-input" id="iv-a-purpose" list="iv-purposes" maxlength="40" value="${esc(acct ? acct.purpose || '' : '')}" placeholder="optional · e.g. Emergency fund" autocomplete="off" /><datalist id="iv-purposes">${(data.purposes || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist></label>
       <label class="pk-field"><span>Class</span><input class="pk-input" id="iv-a-class" list="iv-classes" maxlength="40" value="${esc(acct ? classOf(acct.type) : '')}" placeholder="optional" autocomplete="off" /><datalist id="iv-classes">${classes.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist><small>Groups the allocation bar.</small></label>
       ${isNew ? `
@@ -536,9 +537,16 @@
       const cls = sheet.val('#iv-a-class');
       const purpose = sheet.val('#iv-a-purpose');
       if (!isNew) {
-        await postJson(`${API}?action=investment-account-save`, { original: acct.name, class: cls, purpose });
+        const name = sheet.val('#iv-a-name').trim().replace(/\s+/g, ' ');
+        const body = { original: acct.name, name, class: cls, purpose };
+        if (name !== acct.name) {
+          const plan = await postJson(`${API}?action=investment-account-save`, { ...body, dryRun: true });
+          if (!(await confirmRename(el, acct.name, plan))) return;
+        }
+        const res = await postJson(`${API}?action=investment-account-save`, body);
         sheet.close();
-        toast('Saved');
+        toast(res.renamedFrom ? `Renamed to ${res.name}` : 'Saved');
+        current = res.name;
         await load();
         return;
       }
@@ -558,6 +566,22 @@
       current = res.name;
       await load();
     }));
+    // Resolves true when the rename is confirmed, false when the name is
+    // edited again or the sheet is closed.
+    function confirmRename(el, from, plan) {
+      const list = (plan.changes || []).map((c) => `${c.count} ${c.label}`);
+      const what = list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0];
+      const slot = el.querySelector('#iv-confirm-slot');
+      slot.innerHTML = `<div class="pk-confirm">Rename ${esc(from)} to ${esc(plan.to)}?${what ? ` Also updates ${esc(what)}.` : ''}
+        <div class="pk-actions"><span class="grow"></span><button class="pk-btn primary" id="iv-a-ren-yes">Rename</button></div></div>`;
+      const yes = slot.querySelector('#iv-a-ren-yes');
+      const nameEl = el.querySelector('#iv-a-name');
+      yes.focus();
+      return new Promise((resolve) => {
+        yes.addEventListener('click', () => { slot.innerHTML = ''; resolve(true); });
+        nameEl.addEventListener('input', () => { slot.innerHTML = ''; resolve(false); }, { once: true });
+      });
+    }
     const del = el.querySelector('#iv-a-del');
     if (del) del.addEventListener('click', () => {
       const slot = el.querySelector('#iv-confirm-slot');
