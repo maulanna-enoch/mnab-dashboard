@@ -27,8 +27,7 @@
     /* Split colours: told apart by lightness as well as hue. */
     --c-bills: var(--blue);
     --c-cards: var(--teal);
-    --c-env: var(--pink);
-    --c-allow: var(--yellow);
+    --c-bank: var(--yellow);
     --c-fee: var(--purple);
   }
   * { box-sizing: border-box; }
@@ -85,7 +84,6 @@
   .inc-row .v.plus { color: var(--good); }
   .inc-row.total { border-top: 1px solid var(--line-soft, var(--line)); margin-top: 4px; padding-top: 6px; font-weight: 600; }
   .link-btn { font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--add-text); background: none; border: 0; padding: 10px 0 0; min-height: 44px; cursor: pointer; text-align: left; }
-  .why { font-size: 0.78rem; line-height: 1.4; margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--why-bg); color: var(--yellow-text); }
 
   /* ── Extra income preview ── */
   .seg-toggle { display: flex; gap: 4px; background: var(--track); border-radius: 999px; padding: 4px; margin: 10px 0; }
@@ -170,7 +168,6 @@
           <div class="hole num" id="hero-hole"></div>
           <div class="bar-wrap" id="split"></div>
           <div class="inc" id="inc"></div>
-          <div id="why"></div>
           <button type="button" class="link-btn" id="add-extra">+ Add extra income</button>
         </section>
         <section class="card" id="preview" hidden></section>
@@ -207,7 +204,7 @@
     // also the bar's legend.
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', env: 'var(--c-env)', allow: 'var(--c-allow)', fee: 'var(--c-fee)' };
+    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', bank: 'var(--c-bank)', fee: 'var(--c-fee)' };
     const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const WIDE = window.matchMedia('(min-width: 1024px)');
@@ -278,15 +275,13 @@
         : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>`;
       renderSplit(d);
       renderIncome(d);
-      document.getElementById('why').innerHTML = weeksWhy(d.allowances);
     }
 
     function segments(d) {
       return [
         { key: 'bills', label: 'Bills', v: d.bills.total, p: d.bills.pct },
         { key: 'cards', label: 'Card statements', v: d.statements.total, p: d.statements.pct },
-        { key: 'env', label: 'Envelopes', v: d.envelopes.total, p: d.envelopes.pct },
-        { key: 'allow', label: 'Weekly allowances', v: d.allowances.total, p: d.allowances.pct },
+        { key: 'bank', label: 'Day-to-day from bank', v: d.bank.total, p: d.bank.pct },
         { key: 'fee', label: 'Hole fee', v: d.steals.total, p: d.steals.pct },
       ];
     }
@@ -323,13 +318,6 @@
         <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
         ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([i.payee, dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
         ${ex.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
-    }
-
-    function weeksWhy(a) {
-      if (!a.unusual || !a.weeks.length) return '';
-      const first = a.weeks[0];
-      const last = a.weeks[a.weeks.length - 1];
-      return `<div class="why">${a.count} allowance weeks this period (${esc(a.weekStartDay)}s ${esc(dayMonth(first.start))} – ${esc(dayMonth(last.start))}), not the usual ${a.usual}.</div>`;
     }
 
     // ── Extra income preview (client-side only, nothing is saved) ──────────
@@ -377,32 +365,17 @@
     function cardsRow(d) {
       const c = d.statements;
       const sub = [plural(c.count, 'statement'), c.paidCount ? `${c.paidCount} paid` : ''].filter(Boolean).join(' · ');
-      const lines = (c.lines || []).map((l) => `<li><div><div class="name">${esc(l.card)}</div><div class="meta">${esc(monthLabel(l.month))}${l.dayToDay ? ` · ${esc(formatIDR(l.full))} − ${esc(formatIDR(l.dayToDay))} day-to-day` : ''}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(l.counted)}</div>${l.status === 'paid' ? '<span class="pill paid">Paid</span>' : ''}</div></li>`).join('');
-      const note = c.dayToDay ? `<div class="g-empty">${esc(formatIDR(c.full))} − ${esc(formatIDR(c.dayToDay))} day-to-day</div>` : '';
-      const body = note + (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
+      const lines = (c.lines || []).map((l) => `<li><div><div class="name">${esc(l.card)}</div><div class="meta">${esc(monthLabel(l.month))}${l.dayToDay ? ` · day-to-day ${esc(formatIDR(l.dayToDay))}` : ''}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(l.amount)}</div>${l.status === 'paid' ? '<span class="pill paid">Paid</span>' : ''}</div></li>`).join('');
+      const body = (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
       return row('cards', 'Card statements', sub, c.total, c.pct, body);
     }
-    function envRow(d) {
-      const e = d.envelopes;
-      if (!e.count && !e.total) return '';
-      const items = e.items.map((i) => `<li><div><div class="name">${esc(i.name)}</div><div class="meta">${esc([i.kind, i.overridden ? 'one-off amount' : '', typeof i.balance === 'number' ? `balance ${formatIDR(i.balance)}` : ''].filter(Boolean).join(' · '))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.funded)}</div></div></li>`).join('');
-      return row('env', 'Envelopes', `${plural(e.count, 'envelope')} · ${e.cycleLabel} payday`, e.total, e.pct, `<ul class="rows">${items}</ul>${link('/manage/', 'Manage envelopes')}`);
-    }
-    function allowRow(d) {
-      const a = d.allowances;
-      const label = { now: 'Now', next: 'Next', later: 'Later', past: 'Done' };
-      const sub = !a.base && !a.spread
-        ? 'Day-to-day total not set'
-        : [a.weekly !== null ? `${a.count} × ${shortIDR(a.weekly)}` : plural(a.count, 'week'), a.spread ? `+ ${shortIDR(a.spread)} spread` : ''].filter(Boolean).join(' ');
-      const weeks = a.weeks.map((w) => {
-        const extra = a.count > a.usual && w.n > a.usual;
-        return `<li class="${w.status === 'past' ? 'past' : ''}"><div><div class="name">Week ${w.n}</div><div class="meta">${esc(dayMonth(w.start))} – ${esc(dayMonth(w.end))}${w.crossesPayroll ? ' · crosses payroll' : ''}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(w.amount)}</div><span class="pill ${extra ? 'extra' : w.status}">${extra ? 'Extra' : label[w.status]}</span></div></li>`;
-      }).join('');
-      const spread = a.spread ? `<li><div><div class="name">Spread income</div><div class="meta">${plural(a.spreadCount, 'item')}</div></div><div class="right"><div class="amt num">${formatIDR(a.spread)}</div></div></li>` : '';
-      return row('allow', 'Weekly allowances', sub, a.total, a.pct, `<ul class="rows">${weeks}${spread}</ul>`);
+    function bankRow(d) {
+      const b = d.bank;
+      const items = b.items.map((i) => `<li><div><div class="name">${esc(i.payee || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
+      const body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">None so far.</div>';
+      return row('bank', 'Day-to-day from bank', `${plural(b.count, 'transaction')} so far`, b.total, b.pct, body);
     }
     function feeRow(d) {
       const s = d.steals;
@@ -417,7 +390,7 @@
 
     function renderGoes(d) {
       const rows = document.getElementById('goes-rows');
-      rows.innerHTML = billsRow(d) + cardsRow(d) + envRow(d) + allowRow(d) + feeRow(d);
+      rows.innerHTML = billsRow(d) + cardsRow(d) + bankRow(d) + feeRow(d);
       rows.querySelectorAll('details').forEach((el) => el.addEventListener('toggle', () => {
         const k = el.dataset.key;
         openRows.delete(k); openRows.delete(`-${k}`);
@@ -426,7 +399,7 @@
       const neg = d.whatsLeft < 0;
       document.getElementById('goes-foot').innerHTML = `
         <div class="kv"><span class="k">Committed</span><span class="v num">${formatIDR(d.committed)}</span></div>
-        <div class="kv"><span class="k">of which day-to-day</span><span class="v num k">${formatIDR(d.dayToDay.total)}</span></div>
+        <div class="kv"><span class="k">of which day-to-day</span><span class="v num k">${formatIDR((d.statements.dayToDay || 0) + d.bank.total)}</span></div>
         <div class="kv final"><span>${leftTitle(d.whatsLeft)}</span><span class="v num ${neg ? 'bad' : 'good'}">${formatIDR(Math.abs(d.whatsLeft))}</span></div>`;
     }
 
