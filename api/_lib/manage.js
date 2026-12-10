@@ -711,6 +711,7 @@ module.exports = {
   getTabs,
   readTab,
   ensureRows,
+  ensureColumns,
   columnLetter,
   createCategory,
   updateCategory,

@@ -6,7 +6,10 @@
 // An investment account is a row of the Accounts tab whose Type contains
 // "invest" (e.g. "Investment", or "Investment: Reksa dana" -- the part after
 // the colon or dash is the class the allocation bar groups by; no class =
-// the account's own name). The page adds them (saveAccount below), so the
+// the account's own name). An optional Purpose column on Accounts (found by
+// header, added by the page the first time a purpose is set) says what the
+// money is for ("Emergency fund", a child's name...); the page groups and
+// sorts accounts by it. The page adds them (saveAccount below), so the
 // sheet never needs editing by hand. Nothing else changes for those accounts: money
 // moved in or out is still a normal Transfer in `transactions` (Kind
 // Transfer, so the budget never counts it), and they stay available as a
@@ -48,7 +51,7 @@
 // Values are worked out as of any date from the rows up to it, so history
 // (month ends) and "since last review" need no stored snapshots.
 
-const { getTabs, readTab, ensureRows, ManageError } = require('./manage');
+const { getTabs, readTab, ensureRows, ensureColumns, ManageError } = require('./manage');
 const steals = require('./steals');
 
 // Type given to a Steal / Payback logged from here: a withdrawal from an
@@ -240,7 +243,27 @@ function monthEnds(today, n) {
   return out;
 }
 
-// accounts: Accounts-tab rows ({ name, type }); activities: parseActivities
+// The Accounts tab (header row first, as fetchTabWithHeader returns it) ->
+// [{ name, type, purpose }]. Name / Type by header (A / B when a header is
+// missing, as fetchAccountRows() reads them); Purpose only by header.
+function accountsFromValues(values) {
+  const v = values || [];
+  const header = (v[0] || []).map(key);
+  let nameCol = header.indexOf('name');
+  let typeCol = header.indexOf('type');
+  if (nameCol < 0) nameCol = 0;
+  if (typeCol < 0) typeCol = 1;
+  const purposeCol = header.indexOf(key(PURPOSE_HEADER));
+  return v.slice(1)
+    .filter((row) => tidy((row || [])[nameCol]))
+    .map((row) => ({
+      name: row[nameCol],
+      type: row[typeCol] || '',
+      purpose: purposeCol >= 0 ? tidy(row[purposeCol]) : '',
+    }));
+}
+
+// accounts: Accounts-tab rows ({ name, type, purpose }); activities: parseActivities
 // rows; options: { today 'YYYY-MM-DD', since 'YYYY-MM-DD' }.
 function computeInvestments(accounts, activities, options = {}) {
   const today = options.today;
@@ -276,6 +299,7 @@ function computeInvestments(accounts, activities, options = {}) {
       name: a.name,
       type: a.type,
       class: classOf(a.type) || a.name,
+      purpose: tidy(a.purpose),
       mode: s.holdings ? 'holdings' : 'balance',
       value: value == null ? null : Math.round(value),
       asOf: s.asOf,
@@ -342,6 +366,7 @@ function computeInvestments(accounts, activities, options = {}) {
     move,
     history,
     allocation,
+    purposes: Array.from(new Set(list.map((a) => a.purpose).filter(Boolean))).sort((x, y) => x.localeCompare(y)),
     unknownAccounts: Array.from(unknownAccounts),
   };
 }
@@ -520,10 +545,11 @@ async function deleteActivity(sheets, body) {
 // An investment account is an Accounts row: Name, and Type `Investment` or
 // `Investment: <class>`. The page adds one (with an optional starting point,
 // written to the log in the same call), changes its class, or deletes it
-// while nothing refers to it. Renaming isn't offered: the name is also the
-// SOF on transactions and the Source on Steals rows.
+// while nothing refers to it. Renaming rewrites the name everywhere it's
+// stored (RENAME_PLACES below) in one values.batchUpdate.
 
 const ACCOUNTS_TAB = 'Accounts';
+const PURPOSE_HEADER = 'Purpose';
 const NAME_MAX = 60;
 
 function typeFor(cls) {
@@ -539,12 +565,14 @@ function cleanName(v) {
   return name;
 }
 
-function cleanClass(v) {
+function cleanLabel(v, label) {
   const c = tidy(v);
-  if (c.length > 40) throw new ManageError('Keep the class under 40 characters.');
-  if (/^[=+\-@']/.test(c)) throw new ManageError("Class can't start with = + - @ or '.");
+  if (c.length > 40) throw new ManageError(`Keep the ${label.toLowerCase()} under 40 characters.`);
+  if (/^[=+\-@']/.test(c)) throw new ManageError(`${label} can't start with = + - @ or '.`);
   return c;
 }
+const cleanClass = (v) => cleanLabel(v, 'Class');
+const cleanPurpose = (v) => cleanLabel(v, 'Purpose');
 
 // Starting point -> activities (not yet validated by cleanActivity).
 //   { mode: 'balance', date, contributed, value }  a Buy of what was put in
@@ -593,11 +621,80 @@ async function loadAccounts(sheets) {
   let typeCol = header.indexOf('type');
   if (nameCol < 0) nameCol = 0;
   if (typeCol < 0) typeCol = 1;
+  const purposeCol = header.indexOf(key(PURPOSE_HEADER));
   const rowOf = (name) => {
     for (let i = 1; i < values.length; i += 1) if (key((values[i] || [])[nameCol]) === key(name)) return i + 1;
     return -1;
   };
-  return { props, values, nameCol, typeCol, rowOf };
+  return { props, values, nameCol, typeCol, purposeCol, rowOf };
+}
+
+// Every place an account's name is stored, by header (row 1). Matching is
+// trimmed and case-insensitive; fallback = the column used when the header
+// is missing (as the readers do), or -1 to skip the tab.
+const RENAME_PLACES = [
+  { tab: 'transactions', header: 'SOF', fallback: 2, label: 'transaction' },
+  { tab: INVESTMENTS_TAB, header: 'Account', fallback: -1, label: 'activity', plural: 'activities' },
+  { tab: 'Steals', header: 'Source', fallback: -1, label: 'steal' },
+  { tab: 'Shortcuts', header: 'Account', fallback: -1, label: 'shortcut' },
+  { tab: 'Reconciliations', header: 'Account', fallback: -1, label: 'reconciliation' },
+  { tab: 'installmentsbills', header: 'SOF', fallback: 1, label: 'bill' },
+  { tab: 'PayeeRules', header: 'SOF', fallback: -1, label: 'payee rule' },
+];
+
+// Names EmailImport.gs writes as the SOF (mirrored in payee-rules.js):
+// renaming one would split its future imports from its history.
+function emailImportSof(name) {
+  // Required here, not at the top: payee-rules.js isn't needed otherwise.
+  const { sourceForSof } = require('./payee-rules');
+  return !!sourceForSof(name);
+}
+
+// The cells to change, and how many per place. Reads every tab in one call.
+async function renamePlan(sheets, from, to) {
+  const tabs = await getTabs(sheets);
+  const places = RENAME_PLACES.filter((p) => tabs.has(p.tab));
+  const res = await sheets.spreadsheets.values.batchGet({
+    spreadsheetId: process.env.SHEET_ID,
+    ranges: places.map((p) => `${quote(p.tab)}!A1:AZ`),
+    valueRenderOption: 'UNFORMATTED_VALUE',
+  });
+  const ranges = (res.data && res.data.valueRanges) || [];
+  const data = [];
+  const counts = [];
+  places.forEach((p, i) => {
+    const values = (ranges[i] && ranges[i].values) || [];
+    let col = (values[0] || []).map(key).indexOf(key(p.header));
+    if (col < 0) col = p.fallback;
+    if (col < 0) return;
+    let n = 0;
+    for (let r = 1; r < values.length; r += 1) {
+      if (key((values[r] || [])[col]) !== key(from)) continue;
+      data.push({ range: `${quote(p.tab)}!${colLetter(col)}${r + 1}`, values: [[to]] });
+      n += 1;
+    }
+    if (n) counts.push({ tab: p.tab, count: n, label: n === 1 ? p.label : (p.plural || `${p.label}s`) });
+  });
+  return { data, counts };
+}
+
+// The Purpose column, added after the last named header the first time a
+// purpose is written.
+async function accountsPurposeCol(sheets, acc) {
+  if (acc.purposeCol >= 0) return acc.purposeCol;
+  const head = acc.values[0] || [];
+  const col = Math.max(head.reduce((last, h, i) => (tidy(h) ? i : last), -1) + 1, acc.nameCol + 1, acc.typeCol + 1);
+  await ensureColumns(sheets, acc.props, col);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: process.env.SHEET_ID,
+    range: `${quote(ACCOUNTS_TAB)}!${colLetter(col)}1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[PURPOSE_HEADER]] },
+  });
+  if (!acc.values[0]) acc.values[0] = [];
+  acc.values[0][col] = PURPOSE_HEADER;
+  acc.purposeCol = col;
+  return col;
 }
 
 const colLetter = (i) => {
@@ -607,12 +704,17 @@ const colLetter = (i) => {
   return s;
 };
 
-// body: { original: null | current name, name, class, start }.
+// body: { original: null | current name, name, class, purpose, start, dryRun }.
 // New: adds the Accounts row, then the starting point's rows to the log
-// (everything is checked before anything is written). Edit: the class only.
+// (everything is checked before anything is written). Edit: the class, the
+// purpose when sent, and the name when `name` differs from `original` --
+// renamed everywhere it's stored, in the same request as the rest.
+// dryRun (edit only): nothing is written; returns what a rename would change.
 async function saveAccount(sheets, body) {
   const b = body || {};
   const cls = cleanClass(b.class);
+  const hasPurpose = Object.prototype.hasOwnProperty.call(b, 'purpose');
+  const purpose = cleanPurpose(b.purpose);
   const acc = await loadAccounts(sheets);
   const range = (row, col) => `${quote(ACCOUNTS_TAB)}!${colLetter(col)}${row}`;
 
@@ -621,14 +723,30 @@ async function saveAccount(sheets, body) {
     if (rowNumber < 0) throw new ManageError(`There's no account called "${tidy(b.original)}".`, 404);
     const row = acc.values[rowNumber - 1] || [];
     if (!isInvestmentType(row[acc.typeCol])) throw new ManageError(`"${tidy(row[acc.nameCol])}" isn't an investment account.`, 409);
+    const from = tidy(row[acc.nameCol]);
+    const to = b.name == null ? from : cleanName(b.name);
+    const renaming = to !== from;
+    let plan = { data: [], counts: [] };
+    if (renaming) {
+      const clash = acc.rowOf(to);
+      if (clash > 0 && clash !== rowNumber) throw new ManageError(`There's already an account called "${tidy(acc.values[clash - 1][acc.nameCol])}".`, 409);
+      if (emailImportSof(from)) throw new ManageError(`"${from}" is the account email imports write to, so it can't be renamed here.`, 409);
+      plan = await renamePlan(sheets, from, to);
+    }
+    if (b.dryRun) return { name: from, to, renaming, changes: plan.counts };
     const type = typeFor(cls);
-    await sheets.spreadsheets.values.update({
+    const data = [{ range: range(rowNumber, acc.typeCol), values: [[type]] }];
+    if (renaming) data.push({ range: range(rowNumber, acc.nameCol), values: [[to]] }, ...plan.data);
+    // Writing a blank purpose where there's no column yet adds nothing.
+    if (hasPurpose && (purpose || acc.purposeCol >= 0)) {
+      data.push({ range: range(rowNumber, await accountsPurposeCol(sheets, acc)), values: [[purpose]] });
+    }
+    await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: process.env.SHEET_ID,
-      range: range(rowNumber, acc.typeCol),
-      valueInputOption: 'RAW',
-      requestBody: { values: [[type]] },
+      requestBody: { valueInputOption: 'RAW', data },
     });
-    return { name: tidy(row[acc.nameCol]), type, created: false, activities: 0 };
+    const purposeNow = hasPurpose ? purpose : (acc.purposeCol >= 0 ? tidy(row[acc.purposeCol]) : '');
+    return { name: to, renamedFrom: renaming ? from : null, changes: plan.counts, type, purpose: purposeNow, created: false, activities: 0 };
   }
 
   const name = cleanName(b.name);
@@ -645,15 +763,14 @@ async function saveAccount(sheets, body) {
   for (let i = 1; i < acc.values.length; i += 1) if (tidy((acc.values[i] || [])[acc.nameCol])) rowNumber = i + 1;
   rowNumber += 1;
   await ensureRows(sheets, acc.props, rowNumber);
+  const data = [
+    { range: range(rowNumber, acc.nameCol), values: [[name]] },
+    { range: range(rowNumber, acc.typeCol), values: [[type]] },
+  ];
+  if (purpose) data.push({ range: range(rowNumber, await accountsPurposeCol(sheets, acc)), values: [[purpose]] });
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId: process.env.SHEET_ID,
-    requestBody: {
-      valueInputOption: 'RAW',
-      data: [
-        { range: range(rowNumber, acc.nameCol), values: [[name]] },
-        { range: range(rowNumber, acc.typeCol), values: [[type]] },
-      ],
-    },
+    requestBody: { valueInputOption: 'RAW', data },
   });
 
   if (rows.length) {
@@ -669,7 +786,7 @@ async function saveAccount(sheets, body) {
       requestBody: { values: rows.map((a) => rowCells(a, false)) },
     });
   }
-  return { name, type, created: true, rowNumber, activities: rows.length };
+  return { name, type, purpose, created: true, rowNumber, activities: rows.length };
 }
 
 // body: { name }. usedBy: how many transactions rows have this account as
@@ -698,6 +815,9 @@ async function deleteAccount(sheets, body, usedBy) {
 module.exports = {
   INVESTMENTS_TAB,
   ACCOUNTS_TAB,
+  PURPOSE_HEADER,
+  RENAME_PLACES,
+  accountsFromValues,
   typeFor,
   startActivities,
   saveAccount,
