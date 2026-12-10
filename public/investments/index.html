@@ -33,6 +33,9 @@
   investment-account-delete).
   "Since last review" defaults to the day of your previous visit (per device,
   localStorage); ?since=YYYY-MM-DD or the date field picks another day.
+  The account list sorts by size, name or purpose (per device, localStorage
+  mnab-inv-sort); by purpose it's grouped with a subtotal per purpose.
+  Amounts are short (12,3jt) below 1024px and exact rupiah from 1024px.
 -->
 <style>
   .iv-hero .lbl { font-size: 0.78rem; color: var(--muted); }
@@ -50,7 +53,7 @@
   .iv-chart svg { display: block; width: 100%; height: 150px; }
   .iv-axis { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--dim); margin-top: 4px; }
   .iv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.76rem; color: var(--muted); margin-top: 10px; }
-  .iv-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .iv-legend > span { display: inline-flex; align-items: center; gap: 6px; }
   .iv-swatch { width: 14px; height: 0; border-top: 2px solid var(--accent); }
   .iv-swatch.dash { border-top: 2px dashed var(--muted); }
   .iv-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
@@ -70,6 +73,18 @@
   .iv-name { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .iv-sub { font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin: 4px 0 10px; }
   .mnab-amounts-hidden .iv-amt { filter: blur(7px); }
+  span.iv-f { display: none; }
+  @media (min-width: 1024px) { span.iv-s { display: none; } span.iv-f { display: inline; } }
+  @media (max-width: 479px) { .iv-wide { display: none; } }
+  .iv-sort { display: inline-flex; gap: 2px; background: var(--card); border-radius: 999px; padding: 3px; text-transform: none; letter-spacing: 0; }
+  .iv-sort button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.76rem; padding: 4px 10px; min-height: 28px; border-radius: 999px; cursor: pointer; }
+  .iv-sort button[aria-checked="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+  .iv-accts-h { flex-wrap: wrap; gap: 8px; }
+  .iv-accts-h .grow { flex: 1; }
+  .iv-group { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 0 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .iv-group:first-child { padding-top: 10px; }
+  .iv-group .p { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .iv-group.none { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -88,6 +103,8 @@
   const COLORS = ['var(--accent)', 'var(--blue)', 'var(--purple)', 'var(--yellow)', 'var(--teal)', 'var(--pink)', 'var(--sky)', 'var(--warn)'];
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const VISIT_KEY = 'mnab-inv-visit'; // { day, reviewFrom }
+  const SORT_KEY = 'mnab-inv-sort'; // 'size' | 'name' | 'purpose'
+  const SORTS = [['size', 'Size'], ['name', 'A–Z'], ['purpose', 'Purpose']];
   const keyOf = (s) => String(s || '').trim().toLowerCase();
   const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
   const amt = (html) => `<span class="iv-amt">${html}</span>`;
@@ -101,6 +118,9 @@
     return (n < 0 ? '−' : signed && n > 0 ? '+' : '') + s;
   }
   const signedRp = (n) => (n > 0 ? '+' : '') + rp(n);
+  // Short on phones, exact rupiah from 1024px (CSS picks one). Escaped.
+  const money = (n, signed) => (n == null ? '–'
+    : `<span class="iv-s">${esc(short(n, signed))}</span><span class="iv-f">${esc(signed ? signedRp(n) : rp(n))}</span>`);
   const num = (n, max) => (n == null ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: max == null ? 4 : max }));
   const pct = (x) => (x == null ? '–' : `${(Math.round(x * 1000) / 10).toLocaleString('id-ID')}%`);
   const goodBad = (n) => (n > 0 ? 'pk-good' : n < 0 ? 'pk-bad' : '');
@@ -130,6 +150,8 @@
   const params = new URLSearchParams(location.search);
   let since = /^\d{4}-\d{2}-\d{2}$/.test(params.get('since') || '') ? params.get('since') : reviewDefault();
   let current = params.get('account') || null;
+  let sortBy = (() => { try { return localStorage.getItem(SORT_KEY); } catch (e) { return null; } })();
+  if (!SORTS.some(([k]) => k === sortBy)) sortBy = 'size';
   let data = null;
 
   async function load() {
@@ -161,11 +183,19 @@
     setUrl();
     const back = app.querySelector('[data-back]');
     if (acct && back) back.addEventListener('click', (e) => { e.preventDefault(); current = null; render(); window.scrollTo(0, 0); });
-    app.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => { current = b.dataset.acct; render(); window.scrollTo(0, 0); }));
+    wireRows(app);
     app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => activityForm(null, acct, b.dataset.add || null)));
     app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => activityForm(acct.activities.find((r) => String(r.rowNumber) === b.dataset.row), acct)));
     app.querySelectorAll('[data-new-acct]').forEach((b) => b.addEventListener('click', () => accountForm(null)));
     app.querySelectorAll('[data-edit-acct]').forEach((b) => b.addEventListener('click', () => accountForm(acct)));
+    app.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => {
+      sortBy = b.dataset.sort;
+      try { localStorage.setItem(SORT_KEY, sortBy); } catch (e) { /* private mode */ }
+      const list = app.querySelector('#iv-accts');
+      if (list) list.innerHTML = accountsListHtml();
+      app.querySelectorAll('[data-sort]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.sort === sortBy)));
+      wireRows(list);
+    }));
     const sinceEl = app.querySelector('#iv-since');
     if (sinceEl) sinceEl.addEventListener('change', () => {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(sinceEl.value)) return;
@@ -173,6 +203,11 @@
       params.set('since', since);
       load();
     });
+  }
+
+  function wireRows(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => { current = b.dataset.acct; render(); window.scrollTo(0, 0); }));
   }
 
   // ---- list ----------------------------------------------------------------
@@ -189,16 +224,43 @@
         <div class="big">${amt(esc(rp(t.value)))}</div>
         ${notes.length ? `<div class="sub warn">${esc(notes.join(' · '))}</div>` : ''}
         <div class="iv-stats">
-          <div>Contributed<strong>${amt(esc(short(t.contributed)))}</strong></div>
-          <div>Gain<strong class="${goodBad(t.gain)}">${amt(esc(short(t.gain, true)))}</strong></div>
+          <div>Contributed<strong>${amt(money(t.contributed))}</strong></div>
+          <div>Gain<strong class="${goodBad(t.gain)}">${amt(money(t.gain, true))}</strong></div>
           <div>XIRR<strong>${t.xirr == null ? '–' : `${esc(pct(t.xirr))} / yr`}</strong></div>
         </div>
       </div>`;
     const warn = (data.unknownAccounts || []).length
       ? `<p class="pk-warn">Rows in the Investments tab name accounts that aren't investment accounts: ${esc(data.unknownAccounts.join(', '))}.</p>` : '';
     return `${topHtml('Investments', '/accounts', true)}${hero}${moveHtml()}${chartHtml()}${allocHtml()}
-      <div class="pk-h2"><span>Accounts</span><button class="pk-pill" data-new-acct>+ Add account</button></div>
-      <section class="pk-panel list" aria-label="Investment accounts">${data.accounts.map(rowHtml).join('')}</section>${warn}`;
+      <div class="pk-h2 iv-accts-h"><span>Accounts</span><span class="grow"></span>
+        <span class="iv-sort" role="radiogroup" aria-label="Sort accounts">${SORTS.map(([k, l]) => `<button type="button" role="radio" data-sort="${k}" aria-checked="${sortBy === k}">${l}</button>`).join('')}</span>
+        <button class="pk-pill" data-new-acct>+ Add<span class="iv-wide"> account</span></button></div>
+      <section class="pk-panel list" id="iv-accts" aria-label="Investment accounts">${accountsListHtml()}</section>${warn}`;
+  }
+
+  // Largest first; no value yet goes last.
+  const bySize = (x, y) => (y.value == null ? -Infinity : y.value) - (x.value == null ? -Infinity : x.value) || byName(x, y);
+  const byName = (x, y) => x.name.localeCompare(y.name, 'id', { sensitivity: 'base', numeric: true });
+
+  function accountsListHtml() {
+    const list = data.accounts.slice();
+    if (sortBy === 'name') return list.sort(byName).map((a) => rowHtml(a, true)).join('');
+    if (sortBy !== 'purpose') return list.sort(bySize).map((a) => rowHtml(a, true)).join('');
+    // Grouped by purpose, A–Z, with no purpose last; largest first inside.
+    const groups = new Map();
+    list.sort(bySize).forEach((a) => {
+      const k = keyOf(a.purpose);
+      if (!groups.has(k)) groups.set(k, { name: a.purpose, rows: [] });
+      groups.get(k).rows.push(a);
+    });
+    const total = data.totals.value;
+    return Array.from(groups.values())
+      .sort((x, y) => (!x.name) - (!y.name) || x.name.localeCompare(y.name, 'id', { sensitivity: 'base', numeric: true }))
+      .map((g) => {
+        const sum = g.rows.reduce((t, a) => t + (a.value || 0), 0);
+        const share = total > 0 ? `<span class="p">${Math.round((sum / total) * 100)}%</span>` : '';
+        return `<div class="iv-group${g.name ? '' : ' none'}"><span>${esc(g.name || 'No purpose')}</span><span>${amt(money(sum))}${share}</span></div>${g.rows.map((a) => rowHtml(a, false)).join('')}`;
+      }).join('');
   }
 
   function moveHtml() {
@@ -208,7 +270,7 @@
     const lines = data.accounts.filter((a) => a.move && (a.move.market || a.move.income))
       .sort((x, y) => Math.abs(y.move.market || 0) - Math.abs(x.move.market || 0))
       .map((a) => {
-        const v = a.move.market ? `<span class="${goodBad(a.move.market)}">${amt(esc(short(a.move.market, true)))}</span>` : `<span style="color:var(--muted)">${amt(esc(short(a.move.income, true)))} income</span>`;
+        const v = a.move.market ? `<span class="${goodBad(a.move.market)}">${amt(money(a.move.market, true))}</span>` : `<span style="color:var(--muted)">${amt(money(a.move.income, true))} income</span>`;
         return `<div class="iv-kv"><span>${esc(a.name)}</span>${v}</div>`;
       }).join('');
     return `${head}<div class="pk-panel">
@@ -248,7 +310,7 @@
           <path d="${val}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"></path>
         </svg>
         <div class="iv-axis">${ticks.map((i) => `<span>${label(h[i])}</span>`).join('')}</div>
-        <div class="iv-legend"><span><i class="iv-swatch"></i>Value</span><span><i class="iv-swatch dash"></i>Contributed</span>${gap == null ? '' : `<span style="margin-left:auto">Gap ${amt(esc(short(gap, true)))}</span>`}</div>
+        <div class="iv-legend"><span><i class="iv-swatch"></i>Value</span><span><i class="iv-swatch dash"></i>Contributed</span>${gap == null ? '' : `<span style="margin-left:auto">Gap ${amt(money(gap, true))}</span>`}</div>
       </div>`;
   }
 
@@ -270,11 +332,11 @@
     return a.asOf ? `Value as of ${dmy(a.asOf)}` : 'No value yet';
   }
 
-  function rowHtml(a) {
+  function rowHtml(a, showPurpose) {
     const stale = a.stale ? ` <span style="color:var(--warn)">· ${a.staleDays} days old</span>` : '';
     return `<button class="pk-row" data-acct="${esc(a.name)}">
-        <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta"><span>${esc(priceLine(a))}${stale}</span></div></div>
-        <div class="pk-amt">${amt(esc(a.value == null ? '–' : short(a.value)))}${a.gain ? `<small class="${goodBad(a.gain)}">${amt(esc(short(a.gain, true)))}</small>` : ''}</div>${icon.chev}
+        <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta">${showPurpose && a.purpose ? tag(a.purpose) : ''}<span>${esc(priceLine(a))}${stale}</span></div></div>
+        <div class="pk-amt">${amt(money(a.value))}${a.gain ? `<small class="${goodBad(a.gain)}">${amt(money(a.gain, true))}</small>` : ''}</div>${icon.chev}
       </button>`;
   }
 
@@ -292,7 +354,7 @@
     const stale = a.stale ? `<span style="color:var(--warn)"> · ${a.staleDays} days old</span>` : '';
     const stats = holdings
       ? `<div>Avg cost<strong>${a.avgCost == null ? '–' : esc(num(a.avgCost, 2))}</strong></div>`
-      : `<div>Contributed<strong>${amt(esc(short(a.contributed)))}</strong></div>`;
+      : `<div>Contributed<strong>${amt(money(a.contributed))}</strong></div>`;
     const acts = a.activities.map((r) => {
       const meta = [`<span>${esc(dmy(r.date))}</span>`, r.steal ? tag(r.type === 'Sell' ? 'Steal' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
       let right = '';
@@ -309,12 +371,12 @@
     return `${topHtml('Investments', '/investments')}
       <div class="pk-panel iv-hero">
         <div class="iv-name"><span style="font-size:1.1rem;font-weight:600">${esc(a.name)}</span><button class="pk-pill" data-edit-acct>Edit</button></div>
-        <div class="sub" style="margin-top:2px">${esc(a.type)} · ${holdings ? 'units × price' : 'balance'}</div>
+        <div class="sub" style="margin-top:2px">${esc([a.type, a.purpose, holdings ? 'units × price' : 'balance'].filter(Boolean).join(' · '))}</div>
         <div class="big" style="margin-top:12px">${a.value == null ? '–' : amt(esc(rp(a.value)))}</div>
         <div class="sub">${esc(priceLine(a))}${stale}</div>
         <div class="iv-stats">
           ${stats}
-          <div>Gain<strong class="${goodBad(a.gain)}">${a.gain == null ? '–' : amt(esc(short(a.gain, true)))}</strong></div>
+          <div>Gain<strong class="${goodBad(a.gain)}">${a.gain == null ? '–' : amt(money(a.gain, true))}</strong></div>
           <div>XIRR<strong>${a.xirr == null ? '–' : `${esc(pct(a.xirr))} / yr`}</strong></div>
         </div>
         <div class="iv-actions">
@@ -432,6 +494,7 @@
     sheet.open(`
       <h2 id="pk-sheet-title">${isNew ? 'Add investment account' : 'Edit account'}</h2>
       <label class="pk-field"><span>Name</span><input class="pk-input" id="iv-a-name" maxlength="60" value="${esc(acct ? acct.name : '')}" ${isNew ? '' : 'disabled'} autocomplete="off" />${isNew ? '' : '<small>Names can\'t be changed here.</small>'}</label>
+      <label class="pk-field"><span>Purpose</span><input class="pk-input" id="iv-a-purpose" list="iv-purposes" maxlength="40" value="${esc(acct ? acct.purpose || '' : '')}" placeholder="optional · e.g. Emergency fund" autocomplete="off" /><datalist id="iv-purposes">${(data.purposes || []).map((p) => `<option value="${esc(p)}"></option>`).join('')}</datalist></label>
       <label class="pk-field"><span>Class</span><input class="pk-input" id="iv-a-class" list="iv-classes" maxlength="40" value="${esc(acct ? classOf(acct.type) : '')}" placeholder="optional" autocomplete="off" /><datalist id="iv-classes">${classes.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist><small>Groups the allocation bar.</small></label>
       ${isNew ? `
       <div class="pk-field"><span>Tracked by</span><div class="pk-seg" role="radiogroup" aria-label="Tracked by">${modeBtn('balance', 'Balance')}${modeBtn('units', 'Units × price')}</div><small id="iv-a-mode-help"></small></div>
@@ -471,8 +534,9 @@
     const save = el.querySelector('#iv-a-save');
     save.addEventListener('click', () => sheet.busy(save, async () => {
       const cls = sheet.val('#iv-a-class');
+      const purpose = sheet.val('#iv-a-purpose');
       if (!isNew) {
-        await postJson(`${API}?action=investment-account-save`, { original: acct.name, class: cls });
+        await postJson(`${API}?action=investment-account-save`, { original: acct.name, class: cls, purpose });
         sheet.close();
         toast('Saved');
         await load();
@@ -488,7 +552,7 @@
         start.contributed = rpVal('#iv-a-contrib');
         start.value = rpVal('#iv-a-value');
       }
-      const res = await postJson(`${API}?action=investment-account-save`, { original: null, name: sheet.val('#iv-a-name'), class: cls, start });
+      const res = await postJson(`${API}?action=investment-account-save`, { original: null, name: sheet.val('#iv-a-name'), class: cls, purpose, start });
       sheet.close();
       toast(`Added ${res.name}`);
       current = res.name;

@@ -11,7 +11,7 @@ const { ManageError } = require('./_lib/manage');
 //      &since=YYYY-MM-DD       -> also the market move since that day
 // POST ?action=investment-save   { rowNumber | null, original, activity, steal }
 // POST ?action=investment-delete { rowNumber, original }
-// POST ?action=investment-account-save   { original | null, name, class, start }
+// POST ?action=investment-account-save   { original | null, name, class, purpose, start }
 // POST ?action=investment-account-delete { name }
 //   original = { date, account, type, amount } as the page showed them; a
 //   row that no longer matches is refused with 409.
@@ -43,7 +43,8 @@ const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
 async function actionInvestments(req, res) {
   const today = isoFromDay(jakartaToday());
   const since = isIso(req.query.since) ? req.query.since : null;
-  const accounts = await fetchAccountRows();
+  // The whole Accounts tab by header, for the Purpose column.
+  const accounts = investments.accountsFromValues(await fetchTabWithHeader(getSheetsClient(), `'${investments.ACCOUNTS_TAB}'!A1:AZ`));
   const data = await readInvestments(accounts, { today, since });
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({ ...data, types: investments.TYPES, staleDays: investments.STALE_DAYS, updatedAt: new Date().toISOString() });

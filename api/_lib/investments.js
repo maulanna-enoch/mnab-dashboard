@@ -6,7 +6,10 @@
 // An investment account is a row of the Accounts tab whose Type contains
 // "invest" (e.g. "Investment", or "Investment: Reksa dana" -- the part after
 // the colon or dash is the class the allocation bar groups by; no class =
-// the account's own name). The page adds them (saveAccount below), so the
+// the account's own name). An optional Purpose column on Accounts (found by
+// header, added by the page the first time a purpose is set) says what the
+// money is for ("Emergency fund", a child's name...); the page groups and
+// sorts accounts by it. The page adds them (saveAccount below), so the
 // sheet never needs editing by hand. Nothing else changes for those accounts: money
 // moved in or out is still a normal Transfer in `transactions` (Kind
 // Transfer, so the budget never counts it), and they stay available as a
@@ -48,7 +51,7 @@
 // Values are worked out as of any date from the rows up to it, so history
 // (month ends) and "since last review" need no stored snapshots.
 
-const { getTabs, readTab, ensureRows, ManageError } = require('./manage');
+const { getTabs, readTab, ensureRows, ensureColumns, ManageError } = require('./manage');
 const steals = require('./steals');
 
 // Type given to a Steal / Payback logged from here: a withdrawal from an
@@ -240,7 +243,27 @@ function monthEnds(today, n) {
   return out;
 }
 
-// accounts: Accounts-tab rows ({ name, type }); activities: parseActivities
+// The Accounts tab (header row first, as fetchTabWithHeader returns it) ->
+// [{ name, type, purpose }]. Name / Type by header (A / B when a header is
+// missing, as fetchAccountRows() reads them); Purpose only by header.
+function accountsFromValues(values) {
+  const v = values || [];
+  const header = (v[0] || []).map(key);
+  let nameCol = header.indexOf('name');
+  let typeCol = header.indexOf('type');
+  if (nameCol < 0) nameCol = 0;
+  if (typeCol < 0) typeCol = 1;
+  const purposeCol = header.indexOf(key(PURPOSE_HEADER));
+  return v.slice(1)
+    .filter((row) => tidy((row || [])[nameCol]))
+    .map((row) => ({
+      name: row[nameCol],
+      type: row[typeCol] || '',
+      purpose: purposeCol >= 0 ? tidy(row[purposeCol]) : '',
+    }));
+}
+
+// accounts: Accounts-tab rows ({ name, type, purpose }); activities: parseActivities
 // rows; options: { today 'YYYY-MM-DD', since 'YYYY-MM-DD' }.
 function computeInvestments(accounts, activities, options = {}) {
   const today = options.today;
@@ -276,6 +299,7 @@ function computeInvestments(accounts, activities, options = {}) {
       name: a.name,
       type: a.type,
       class: classOf(a.type) || a.name,
+      purpose: tidy(a.purpose),
       mode: s.holdings ? 'holdings' : 'balance',
       value: value == null ? null : Math.round(value),
       asOf: s.asOf,
@@ -342,6 +366,7 @@ function computeInvestments(accounts, activities, options = {}) {
     move,
     history,
     allocation,
+    purposes: Array.from(new Set(list.map((a) => a.purpose).filter(Boolean))).sort((x, y) => x.localeCompare(y)),
     unknownAccounts: Array.from(unknownAccounts),
   };
 }
@@ -524,6 +549,7 @@ async function deleteActivity(sheets, body) {
 // SOF on transactions and the Source on Steals rows.
 
 const ACCOUNTS_TAB = 'Accounts';
+const PURPOSE_HEADER = 'Purpose';
 const NAME_MAX = 60;
 
 function typeFor(cls) {
@@ -539,12 +565,14 @@ function cleanName(v) {
   return name;
 }
 
-function cleanClass(v) {
+function cleanLabel(v, label) {
   const c = tidy(v);
-  if (c.length > 40) throw new ManageError('Keep the class under 40 characters.');
-  if (/^[=+\-@']/.test(c)) throw new ManageError("Class can't start with = + - @ or '.");
+  if (c.length > 40) throw new ManageError(`Keep the ${label.toLowerCase()} under 40 characters.`);
+  if (/^[=+\-@']/.test(c)) throw new ManageError(`${label} can't start with = + - @ or '.`);
   return c;
 }
+const cleanClass = (v) => cleanLabel(v, 'Class');
+const cleanPurpose = (v) => cleanLabel(v, 'Purpose');
 
 // Starting point -> activities (not yet validated by cleanActivity).
 //   { mode: 'balance', date, contributed, value }  a Buy of what was put in
@@ -593,11 +621,31 @@ async function loadAccounts(sheets) {
   let typeCol = header.indexOf('type');
   if (nameCol < 0) nameCol = 0;
   if (typeCol < 0) typeCol = 1;
+  const purposeCol = header.indexOf(key(PURPOSE_HEADER));
   const rowOf = (name) => {
     for (let i = 1; i < values.length; i += 1) if (key((values[i] || [])[nameCol]) === key(name)) return i + 1;
     return -1;
   };
-  return { props, values, nameCol, typeCol, rowOf };
+  return { props, values, nameCol, typeCol, purposeCol, rowOf };
+}
+
+// The Purpose column, added after the last named header the first time a
+// purpose is written.
+async function accountsPurposeCol(sheets, acc) {
+  if (acc.purposeCol >= 0) return acc.purposeCol;
+  const head = acc.values[0] || [];
+  const col = Math.max(head.reduce((last, h, i) => (tidy(h) ? i : last), -1) + 1, acc.nameCol + 1, acc.typeCol + 1);
+  await ensureColumns(sheets, acc.props, col);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: process.env.SHEET_ID,
+    range: `${quote(ACCOUNTS_TAB)}!${colLetter(col)}1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[PURPOSE_HEADER]] },
+  });
+  if (!acc.values[0]) acc.values[0] = [];
+  acc.values[0][col] = PURPOSE_HEADER;
+  acc.purposeCol = col;
+  return col;
 }
 
 const colLetter = (i) => {
@@ -607,12 +655,15 @@ const colLetter = (i) => {
   return s;
 };
 
-// body: { original: null | current name, name, class, start }.
+// body: { original: null | current name, name, class, purpose, start }.
 // New: adds the Accounts row, then the starting point's rows to the log
-// (everything is checked before anything is written). Edit: the class only.
+// (everything is checked before anything is written). Edit: the class and,
+// when sent, the purpose.
 async function saveAccount(sheets, body) {
   const b = body || {};
   const cls = cleanClass(b.class);
+  const hasPurpose = Object.prototype.hasOwnProperty.call(b, 'purpose');
+  const purpose = cleanPurpose(b.purpose);
   const acc = await loadAccounts(sheets);
   const range = (row, col) => `${quote(ACCOUNTS_TAB)}!${colLetter(col)}${row}`;
 
@@ -622,13 +673,17 @@ async function saveAccount(sheets, body) {
     const row = acc.values[rowNumber - 1] || [];
     if (!isInvestmentType(row[acc.typeCol])) throw new ManageError(`"${tidy(row[acc.nameCol])}" isn't an investment account.`, 409);
     const type = typeFor(cls);
-    await sheets.spreadsheets.values.update({
+    const data = [{ range: range(rowNumber, acc.typeCol), values: [[type]] }];
+    // Writing a blank purpose where there's no column yet adds nothing.
+    if (hasPurpose && (purpose || acc.purposeCol >= 0)) {
+      data.push({ range: range(rowNumber, await accountsPurposeCol(sheets, acc)), values: [[purpose]] });
+    }
+    await sheets.spreadsheets.values.batchUpdate({
       spreadsheetId: process.env.SHEET_ID,
-      range: range(rowNumber, acc.typeCol),
-      valueInputOption: 'RAW',
-      requestBody: { values: [[type]] },
+      requestBody: { valueInputOption: 'RAW', data },
     });
-    return { name: tidy(row[acc.nameCol]), type, created: false, activities: 0 };
+    const purposeNow = hasPurpose ? purpose : (acc.purposeCol >= 0 ? tidy(row[acc.purposeCol]) : '');
+    return { name: tidy(row[acc.nameCol]), type, purpose: purposeNow, created: false, activities: 0 };
   }
 
   const name = cleanName(b.name);
@@ -645,15 +700,14 @@ async function saveAccount(sheets, body) {
   for (let i = 1; i < acc.values.length; i += 1) if (tidy((acc.values[i] || [])[acc.nameCol])) rowNumber = i + 1;
   rowNumber += 1;
   await ensureRows(sheets, acc.props, rowNumber);
+  const data = [
+    { range: range(rowNumber, acc.nameCol), values: [[name]] },
+    { range: range(rowNumber, acc.typeCol), values: [[type]] },
+  ];
+  if (purpose) data.push({ range: range(rowNumber, await accountsPurposeCol(sheets, acc)), values: [[purpose]] });
   await sheets.spreadsheets.values.batchUpdate({
     spreadsheetId: process.env.SHEET_ID,
-    requestBody: {
-      valueInputOption: 'RAW',
-      data: [
-        { range: range(rowNumber, acc.nameCol), values: [[name]] },
-        { range: range(rowNumber, acc.typeCol), values: [[type]] },
-      ],
-    },
+    requestBody: { valueInputOption: 'RAW', data },
   });
 
   if (rows.length) {
@@ -669,7 +723,7 @@ async function saveAccount(sheets, body) {
       requestBody: { values: rows.map((a) => rowCells(a, false)) },
     });
   }
-  return { name, type, created: true, rowNumber, activities: rows.length };
+  return { name, type, purpose, created: true, rowNumber, activities: rows.length };
 }
 
 // body: { name }. usedBy: how many transactions rows have this account as
@@ -698,6 +752,8 @@ async function deleteAccount(sheets, body, usedBy) {
 module.exports = {
   INVESTMENTS_TAB,
   ACCOUNTS_TAB,
+  PURPOSE_HEADER,
+  accountsFromValues,
   typeFor,
   startActivities,
   saveAccount,
