@@ -1,14 +1,16 @@
-// Payday screen (Debt Exit plan, WS8): how this pay period's salary splits.
+// Payday screen (Debt Exit plan, WS8): what this salary has to pay.
 //
+// Cash view: day-to-day spending goes on cards, so a payday pays the
+// PREVIOUS month's card statements (day-to-day swipes included) and bills;
+// this month's swipes land on the next statement and are next payday's job.
 // For the pay period running from the latest payday up to the next one:
 //
 //   in   salary (+ any extra income: THR, bonus, other Income rows)
 //   out  bills due before next payroll     (one summary row)
-//        card statements due this cycle,   (one summary row)
-//          less their day-to-day swipes
+//        card statements due this cycle,   (one summary row, full amount)
+//        day-to-day paid from bank         (Variable rows NOT on a card,
+//          or e-wallet, so far this period  dated in the period; itemised)
 //        the fee on the hole               (Steals sources itemised)
-//        envelopes funded this payday      (itemised)
-//        weekly allowances                 (itemised by week)
 //   left = in - out: what this period adds to (or takes from) the hole.
 //        The hole (Steals log) goes from `before` to before - left.
 //        Positive = goes to the hole; negative = the hole grows by it.
@@ -41,14 +43,18 @@
 // payday_day_of_month is set to another day a warning says the two
 // disagree.
 //
-// Day-to-day card swipes: a statement due this cycle is mostly the previous
-// weeks' Variable spending, which the allowances and envelopes of the
-// period it was swiped in already count. Counting the whole statement AND
-// this period's allowances charged day-to-day twice (one month's worth),
-// so each statement here counts only its non-day-to-day charges (bills,
-// installments, fees, cash advances, anything Fixed): amount - the Kind
-// Variable rows on it (split lines read one by one; offsets net off).
-// The full amount and the day-to-day part are returned too.
+// Each statement line also reports `dayToDay`: its Kind Variable rows
+// (split lines read one by one; offsets net off), i.e. what last month's
+// day-to-day actually cost. Information only: it's part of the amount.
+//
+// ---- Day-to-day from bank ----------------------------------------------------
+//
+// Kind Variable rows (budget rows, so split lines count one by one; offsets
+// net off) that are not transfers, not on a credit card, not proposed
+// import duplicates, and dated inside the period: QRIS, e-wallet top-ups,
+// cash. Actual spending so far, not a forecast: weekly allowances and
+// envelope funding aren't counted here, because what's spent from them on
+// a card is paid by next payday's statement.
 //
 // ---- Steals (the hole) -------------------------------------------------------
 //
@@ -63,38 +69,11 @@
 // latest one; `rollsThisPeriod` when it's before next payday. The log's own
 // Fee column (what a steal cost when it was taken) isn't used.
 //
-// ---- Envelopes and weekly allowances (day-to-day) ----------------------------
-//
-// Day-to-day money is the weekly allowances plus the envelopes
-// (api/_lib/envelopes.js), read through the same budget context as Home,
-// so the numbers match it:
-//   envelopes   what every active envelope is funded with on this payday:
-//               the funding of the pay cycle (25th-24th) the Bills cycle
-//               above is in.
-//   allowances  one per allowance week that STARTS inside the period
-//               (week_start_day, default Wednesday): usually 4, 5 when the
-//               period holds five week-start days. A week that started
-//               before payday belongs to the previous period. Each week's
-//               amount is that week's allowance: worked out from
-//               daytoday_monthly_rp minus its cycle's envelope funding when
-//               that's set, else weekly_allowance_rp.
-//   spread      extra income with Spread Weeks set is added to weekly
-//               budgets (api/_lib/week.js), so it's spent from the
-//               allowance, not free: its full amount counts as committed.
-//               Spread income from an earlier period was covered then.
-//
-// inputs.envelopesAt(asOf) returns applyEnvelopes()'s result as of a date
-// (fetchBudgetContext().envelopesAsOf). It's called with the Bills cycle's
-// reference date, so a salary that lands a day or two early already gets
-// the coming cycle's envelopes and allowances. Without it (tests),
-// weekly_allowance_rp is used and there are no envelopes.
-//
 // Dates: whole day numbers built from date parts (api/_lib/week.js); never
 // toISOString() on a local Date. Pure: no Sheets API. The endpoint is
 // GET /api/cashflow-summary?action=payday (handlePayday below).
 
 const {
-  weekStartFor,
   jakartaToday,
   dayFromIso,
   isoFromDay,
@@ -102,14 +81,12 @@ const {
   isProposedImportDuplicate,
   parseSpreadWeeks,
 } = require('./week');
-const { cycleOfDay, monthLabel: cycleLabel } = require('./envelopes');
 const { isReserveType, actualHole } = require('./debt');
 const { buildBillsPage, PAYROLL_DAY } = require('./bills-page');
 const { isCreditCardType } = require('./statements');
 
 const DEFAULT_PAYDAY = 25;
 const PAYDAY_WINDOW_DAYS = 7;
-const USUAL_WEEKS = 4;
 const SALARY_CATEGORY = 'salary';
 const MIN_SALARY_SHARE = 0.5;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -235,25 +212,6 @@ function stealsPaybacks(rows, { today, startDate, feeRate }) {
   return items;
 }
 
-// Allowance weeks that start in [start, next).
-function allowanceWeeks(start, next, today, weekStartIndex) {
-  let ws = weekStartFor(start, weekStartIndex);
-  if (ws < start) ws += 7;
-  const weeks = [];
-  let n = 0;
-  for (; ws < next; ws += 7) {
-    n += 1;
-    const end = ws + 6;
-    let status;
-    if (end < today) status = 'past';
-    else if (ws <= today) status = 'now';
-    else if (ws - 7 <= today) status = 'next';
-    else status = 'later';
-    weeks.push({ n, start: isoFromDay(ws), end: isoFromDay(end), status, crossesPayroll: end >= next });
-  }
-  return weeks;
-}
-
 // inputs: {
 //   settings    parseSettings().values
 //   txRows      fetchBudgetContext().rows (split rows as one row per line)
@@ -263,7 +221,6 @@ function allowanceWeeks(start, next, today, weekStartIndex) {
 //   accounts    fetchAccountsForReconcile().accounts
 //   stealsRows  fetchStealsRows(), or null when there's no tab
 //   today       'YYYY-MM-DD' (Jakarta)
-//   envelopesAt optional (asOf 'YYYY-MM-DD') -> applyEnvelopes() result
 // }
 function computePayday(inputs) {
   const s = inputs.settings || {};
@@ -273,7 +230,6 @@ function computePayday(inputs) {
   const paydayDay = Number.isInteger(s.payday_day_of_month) && s.payday_day_of_month >= 1 && s.payday_day_of_month <= 31
     ? s.payday_day_of_month : DEFAULT_PAYDAY;
   const expectedSalary = typeof s.monthly_salary_rp === 'number' ? s.monthly_salary_rp : null;
-  const weekStartIndex = Number.isInteger(s.week_start_index) && s.week_start_index >= 0 ? s.week_start_index : 3;
   const feeRate = typeof s.hole_fee_pct === 'number' ? s.hole_fee_pct : 0.01;
   const accounts = inputs.accounts || [];
   const cardNames = new Set(accounts.filter((a) => isCreditCardType(a.type)).map((a) => norm(a.name)));
@@ -336,11 +292,23 @@ function computePayday(inputs) {
   const stmtLines = stmtItems.map((i) => {
     const full = Number(i.amount) || 0;
     const dayToDay = Math.max(0, Math.min(full, dayToDayOnStatement(budgetRows, i.sof, i.statementMonth)));
-    return { card: i.sof, month: i.statementMonth, status: i.status, full: round(full), dayToDay: round(dayToDay), counted: round(full - dayToDay) };
+    return { card: i.sof, month: i.statementMonth, status: i.status, amount: round(full), dayToDay: round(dayToDay) };
   });
-  const stmtFull = stmtLines.reduce((a, l) => a + l.full, 0);
+  const stmtTotal = stmtLines.reduce((a, l) => a + l.amount, 0);
   const stmtDayToDay = stmtLines.reduce((a, l) => a + l.dayToDay, 0);
-  const stmtTotal = stmtFull - stmtDayToDay;
+
+  // ---- day-to-day paid from bank / e-wallet, so far this period ----
+  const bankItems = [];
+  budgetRows.forEach((r) => {
+    if (r.kind !== 'Variable' || r.isTransfer || cardNames.has(norm(r.sof))) return;
+    if (isProposedImportDuplicate(r)) return;
+    const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
+    if (day === null || day < p.start || day >= p.next) return;
+    const a = Math.abs(Number(r.amount) || 0);
+    bankItems.push({ day, date: isoFromDay(day), payee: r.payee, sof: r.sof, category: r.category || null, amount: round(r.type === 'Income' ? -a : a), rowNumber: r.rowNumber });
+  });
+  bankItems.sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber);
+  const bankTotal = bankItems.reduce((a, i) => a + i.amount, 0);
   if (paydayDay !== PAYROLL_DAY) {
     warnings.push(`Bills and card statements follow the Bills page's cycle (${page.cycle.start} to ${page.cycle.payroll}), which runs from the ${PAYROLL_DAY}th, not payday_day_of_month.`);
   }
@@ -362,39 +330,15 @@ function computePayday(inputs) {
   const fees = paybacks.reduce((a, i) => a + i.fee, 0);
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
-  // ---- envelopes + allowances (day-to-day) ----
-  const env = typeof inputs.envelopesAt === 'function' ? inputs.envelopesAt(isoFromDay(billsRef)) : null;
-  const allowanceFor = env && env.weekOptions && typeof env.weekOptions.allowanceFor === 'function'
-    ? env.weekOptions.allowanceFor : null;
-  const envSettings = (env && env.settings) || s;
-  const allowance = typeof envSettings.weekly_allowance_rp === 'number' ? envSettings.weekly_allowance_rp : null;
-  const cycle = cycleOfDay(billsRef);
-  const envFunding = env && typeof env.fundingFor === 'function' ? Math.round(env.fundingFor(cycle)) : 0;
-  const envItems = env && env.summary
-    ? (env.summary.envelopes || [])
-      .filter((e) => e.active && e.started && (Number(e.funded) || 0) > 0)
-      .map((e) => ({ name: e.name, kind: e.kind, funded: Math.round(e.funded), overridden: !!e.overridden, balance: round(e.balance) }))
-    : [];
-
-  const weeks = allowanceWeeks(p.start, p.next, today, weekStartIndex);
-  if (allowanceFor === null && allowance === null) warnings.push('Neither daytoday_monthly_rp nor weekly_allowance_rp is set -- allowances count as 0.');
-  weeks.forEach((w) => { w.amount = allowanceFor ? allowanceFor(dayFromIso(w.start)) : (allowance || 0); });
-  const baseAllow = weeks.reduce((a, w) => a + w.amount, 0);
-  const sameWeekly = weeks.length && weeks.every((w) => w.amount === weeks[0].amount) ? weeks[0].amount : null;
-  const spreadItems = extraItems.filter((i) => i.spreadWeeks);
-  const spreadTotal = spreadItems.reduce((a, l) => a + l.amount, 0);
-  const allowTotal = baseAllow + spreadTotal;
-
   // ---- what's left ----
   const totalIn = (salaryAmount || 0) + extraTotal;
-  const committed = billsTotal + stmtTotal + fees + envFunding + allowTotal;
+  const committed = billsTotal + stmtTotal + bankTotal + fees;
   const left = totalIn - committed;
   const reborrow = left < 0 ? -left : 0;
   const holeBefore = hole ? round(hole.amount) : null;
   const holeAfter = hole ? round(Math.max(0, hole.amount - left)) : null;
   // Same, if the extra income were kept aside instead of used (preview).
-  // (Without it, its spread part isn't committed either.)
-  const leftWithoutExtra = left - extraTotal + spreadTotal;
+  const leftWithoutExtra = left - extraTotal;
   const holeAfterWithoutExtra = hole ? round(Math.max(0, hole.amount - leftWithoutExtra)) : null;
 
   const base = salaryAmount || null;
@@ -425,7 +369,6 @@ function computePayday(inputs) {
       count: stmtItems.length,
       total: round(stmtTotal),
       pct: pctOf(stmtTotal, base),
-      full: round(stmtFull),
       dayToDay: round(stmtDayToDay),
       lines: stmtLines,
       paid: round(stmtItems.reduce((a, i) => a + (Number(i.paidAmount) || 0), 0)),
@@ -444,29 +387,12 @@ function computePayday(inputs) {
       rolling: round(rolling.reduce((a, i) => a + i.owed, 0)),
       items: paybacks,
     },
-    envelopes: {
-      cycle,
-      cycleLabel: cycleLabel(cycle),
-      count: envItems.length,
-      total: envFunding,
-      pct: pctOf(envFunding, base),
-      items: envItems,
+    bank: {
+      count: bankItems.length,
+      total: round(bankTotal),
+      pct: pctOf(bankTotal, base),
+      items: bankItems.map(({ day, ...rest }) => rest),
     },
-    allowances: {
-      weekly: sameWeekly,
-      derived: !!allowanceFor,
-      weekStartDay: s.week_start_day || 'Wednesday',
-      count: weeks.length,
-      usual: USUAL_WEEKS,
-      unusual: weeks.length !== USUAL_WEEKS,
-      base: round(baseAllow),
-      spread: round(spreadTotal),
-      spreadCount: spreadItems.length,
-      total: round(allowTotal),
-      pct: pctOf(allowTotal, base),
-      weeks,
-    },
-    dayToDay: { total: round(envFunding + allowTotal), pct: pctOf(envFunding + allowTotal, base) },
     committed: round(committed),
     whatsLeft: round(left),
     reborrow: round(reborrow),
@@ -485,9 +411,8 @@ async function handlePayday(req, res) {
     res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
     return;
   }
-  // Settings, transactions and the bill registry come through
-  // fetchBudgetContext(), like every other weekly-budget reader, so the
-  // allowances and envelopes match Home.
+  // Settings, transactions (split lines expanded) and the bill registry
+  // come through fetchBudgetContext(), like every other budget reader.
   const { fetchBudgetContext, fetchStealsRows, getSheetsClient } = require('./sheets');
   const { fetchAccountsForReconcile } = require('./reconcile');
   const sheets = getSheetsClient();
@@ -508,7 +433,6 @@ async function handlePayday(req, res) {
       accounts,
       stealsRows,
       today,
-      envelopesAt: ctx.envelopesAsOf,
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -521,13 +445,11 @@ async function handlePayday(req, res) {
 module.exports = {
   DEFAULT_PAYDAY,
   PAYDAY_WINDOW_DAYS,
-  USUAL_WEEKS,
   nominalPayday,
   incomeLines,
   findSalary,
   payPeriod,
   stealsPaybacks,
-  allowanceWeeks,
   dayToDayOnStatement,
   computePayday,
   handlePayday,
