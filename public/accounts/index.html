@@ -1215,7 +1215,11 @@
     // /transactions as usual.
     const isInvest = (a) => /invest/i.test(a.type || '');
     const invest = accounts.filter(isInvest);
-    document.getElementById('acct-invest-wrap').style.display = invest.length ? '' : 'none';
+    // Shown with none yet too, so investments can be set up from here.
+    const investLink = document.querySelector('#acct-invest-wrap .acct-invest-head a');
+    investLink.href = invest.length ? '/investments' : '/investments?new=1';
+    investLink.textContent = invest.length ? 'Open ›' : '+ Add';
+    document.getElementById('acct-invest-wrap').style.display = '';
     invest.forEach((a) => {
       const row = document.createElement('div');
       row.className = 'acct-row';

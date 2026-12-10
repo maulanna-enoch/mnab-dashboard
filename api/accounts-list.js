@@ -11,6 +11,8 @@ const { ManageError } = require('./_lib/manage');
 //      &since=YYYY-MM-DD       -> also the market move since that day
 // POST ?action=investment-save   { rowNumber | null, original, activity, steal }
 // POST ?action=investment-delete { rowNumber, original }
+// POST ?action=investment-account-save   { original | null, name, class, start }
+// POST ?action=investment-account-delete { name }
 //   original = { date, account, type, amount } as the page showed them; a
 //   row that no longer matches is refused with 409.
 // Investments live here (not in their own /api file) because of the Vercel
@@ -60,8 +62,15 @@ async function actionInvestmentWrite(req, res, action) {
       const accounts = await fetchAccountRows();
       const names = accounts.filter((a) => investments.isInvestmentType(a.type)).map((a) => a.name);
       result = await investments.saveActivity(sheets, req.body || {}, names);
-    } else {
+    } else if (action === 'investment-delete') {
       result = await investments.deleteActivity(sheets, req.body || {});
+    } else if (action === 'investment-account-save') {
+      result = await investments.saveAccount(sheets, req.body || {});
+    } else {
+      const name = String((req.body && req.body.name) || '').trim().toLowerCase();
+      const rows = await fetchTransactionRows();
+      const usedBy = rows.filter((r) => String(r.sof || '').trim().toLowerCase() === name).length;
+      result = await investments.deleteAccount(sheets, req.body || {}, usedBy);
     }
     res.setHeader('Cache-Control', 'no-store');
     res.status(200).json(result);
@@ -78,7 +87,7 @@ module.exports = async (req, res) => {
   try {
     const action = req.query && req.query.action;
     if (action === 'investments') return await actionInvestments(req, res);
-    if (action === 'investment-save' || action === 'investment-delete') return await actionInvestmentWrite(req, res, action);
+    if (/^investment-(account-)?(save|delete)$/.test(action || '')) return await actionInvestmentWrite(req, res, action);
 
     // ?balances=1 -- the desktop sidebar's account list (shared/bottom-nav.js):
     // name, type and running balance only, summed here so the sidebar never

@@ -50,6 +50,17 @@ never reaches Left this week, envelopes or the hole. Rules in
   class the allocation bar groups by). They're listed in their own group in
   the sidebar and on the Accounts page, with what they're worth. Money moved
   in or out is still a Transfer in `transactions`, as usual.
+- **Setup, all from the page**: *+ Add account* (or *+ Add* on the Accounts
+  page, which opens `/investments?new=1`) writes the Accounts row (Name, and
+  Type `Investment[: class]`) and an optional starting point to the log:
+  *Balance* = what you put in so far (a Buy) and what it's worth now (a
+  Value; alone, it counts as put in too); *Units × price* = units held, what
+  you paid (units x price when blank) and today's price. *Edit* on an
+  account changes its class, or deletes it while it has no transactions and
+  no logged activities (`POST ?action=investment-account-save` /
+  `investment-account-delete`). Names can't be changed from the page: the
+  name is also the SOF on transactions and the Source on Steals rows. An
+  account with no buy or sell yet offers units on its first Buy.
 - **The log**: an `Investments` tab, created on the first save: Date,
   Account, Type (Buy / Sell / Income / Price / Value), Units, Price, Amount,
   Notes, Steal. An account with units is valued at units x the latest price;

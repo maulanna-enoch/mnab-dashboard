@@ -235,7 +235,7 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => loadBalances(true), 400);
   }
-  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b|action=investment-(save|delete)/;
+  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b|action=investment-(account-)?(save|delete)/;
   if (global.fetch && !global.fetch.__bnvWrapped) {
     const orig = global.fetch.bind(global);
     const wrapped = function (input, init) {

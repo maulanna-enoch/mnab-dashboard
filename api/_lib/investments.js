@@ -6,7 +6,8 @@
 // An investment account is a row of the Accounts tab whose Type contains
 // "invest" (e.g. "Investment", or "Investment: Reksa dana" -- the part after
 // the colon or dash is the class the allocation bar groups by; no class =
-// the account's own name). Nothing else changes for those accounts: money
+// the account's own name). The page adds them (saveAccount below), so the
+// sheet never needs editing by hand. Nothing else changes for those accounts: money
 // moved in or out is still a normal Transfer in `transactions` (Kind
 // Transfer, so the budget never counts it), and they stay available as a
 // SOF in the transaction form.
@@ -514,8 +515,193 @@ async function deleteActivity(sheets, body) {
   return { deleted: rowNumber, activity: current };
 }
 
+// ---- investment accounts (set up from the page) -----------------------------
+//
+// An investment account is an Accounts row: Name, and Type `Investment` or
+// `Investment: <class>`. The page adds one (with an optional starting point,
+// written to the log in the same call), changes its class, or deletes it
+// while nothing refers to it. Renaming isn't offered: the name is also the
+// SOF on transactions and the Source on Steals rows.
+
+const ACCOUNTS_TAB = 'Accounts';
+const NAME_MAX = 60;
+
+function typeFor(cls) {
+  const c = tidy(cls);
+  return c ? `Investment: ${c}` : 'Investment';
+}
+
+function cleanName(v) {
+  const name = tidy(v);
+  if (!name) throw new ManageError('Name is needed.');
+  if (name.length > NAME_MAX) throw new ManageError(`Keep the name under ${NAME_MAX} characters.`);
+  if (/^[=+\-@']/.test(name)) throw new ManageError("Name can't start with = + - @ or '.");
+  return name;
+}
+
+function cleanClass(v) {
+  const c = tidy(v);
+  if (c.length > 40) throw new ManageError('Keep the class under 40 characters.');
+  if (/^[=+\-@']/.test(c)) throw new ManageError("Class can't start with = + - @ or '.");
+  return c;
+}
+
+// Starting point -> activities (not yet validated by cleanActivity).
+//   { mode: 'balance', date, contributed, value }  a Buy of what was put in
+//     so far, and a Value of what it's worth now. One without the other: a
+//     value alone counts as contributed too (gain starts at 0).
+//   { mode: 'units', date, units, cost, price }   a Buy of the units at what
+//     was paid (cost; units x price when blank), and a Price when given.
+// Nothing filled in = no rows.
+function startActivities(name, start) {
+  const s = start || {};
+  const date = s.date;
+  const note = 'Starting point';
+  if (s.mode === 'units') {
+    const units = numOrNull(s.units);
+    const price = numOrNull(s.price);
+    let cost = numOrNull(s.cost);
+    if (units == null && cost == null && price == null) return [];
+    if (units == null) throw new ManageError('Add the units you hold, or leave the starting point blank.');
+    if (cost == null) {
+      if (price == null) throw new ManageError("Add what you paid, or today's price.");
+      cost = units * price;
+    }
+    const rows = [{ account: name, type: 'Buy', date, units, amount: cost, notes: note }];
+    if (price != null) rows.push({ account: name, type: 'Price', date, price, notes: '' });
+    return rows;
+  }
+  const value = numOrNull(s.value);
+  let contributed = numOrNull(s.contributed);
+  if (value == null && contributed == null) return [];
+  if (contributed == null) contributed = value;
+  const rows = [];
+  if (contributed > 0) rows.push({ account: name, type: 'Buy', date, amount: contributed, notes: note });
+  if (value != null) rows.push({ account: name, type: 'Value', date, amount: value, notes: '' });
+  return rows;
+}
+
+// The Accounts tab with its Name / Type columns (by header; A / B when a
+// header is missing, as fetchAccountRows() reads them).
+async function loadAccounts(sheets) {
+  const tabs = await getTabs(sheets);
+  const props = tabs.get(ACCOUNTS_TAB);
+  if (!props) throw new ManageError(`There's no ${ACCOUNTS_TAB} tab.`, 404);
+  const values = (await readTab(sheets, tabs, ACCOUNTS_TAB, 'AZ')) || [];
+  const header = ((values[0]) || []).map(key);
+  let nameCol = header.indexOf('name');
+  let typeCol = header.indexOf('type');
+  if (nameCol < 0) nameCol = 0;
+  if (typeCol < 0) typeCol = 1;
+  const rowOf = (name) => {
+    for (let i = 1; i < values.length; i += 1) if (key((values[i] || [])[nameCol]) === key(name)) return i + 1;
+    return -1;
+  };
+  return { props, values, nameCol, typeCol, rowOf };
+}
+
+const colLetter = (i) => {
+  let n = i + 1;
+  let s = '';
+  while (n > 0) { const r = (n - 1) % 26; s = String.fromCharCode(65 + r) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+};
+
+// body: { original: null | current name, name, class, start }.
+// New: adds the Accounts row, then the starting point's rows to the log
+// (everything is checked before anything is written). Edit: the class only.
+async function saveAccount(sheets, body) {
+  const b = body || {};
+  const cls = cleanClass(b.class);
+  const acc = await loadAccounts(sheets);
+  const range = (row, col) => `${quote(ACCOUNTS_TAB)}!${colLetter(col)}${row}`;
+
+  if (b.original) {
+    const rowNumber = acc.rowOf(b.original);
+    if (rowNumber < 0) throw new ManageError(`There's no account called "${tidy(b.original)}".`, 404);
+    const row = acc.values[rowNumber - 1] || [];
+    if (!isInvestmentType(row[acc.typeCol])) throw new ManageError(`"${tidy(row[acc.nameCol])}" isn't an investment account.`, 409);
+    const type = typeFor(cls);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: process.env.SHEET_ID,
+      range: range(rowNumber, acc.typeCol),
+      valueInputOption: 'RAW',
+      requestBody: { values: [[type]] },
+    });
+    return { name: tidy(row[acc.nameCol]), type, created: false, activities: 0 };
+  }
+
+  const name = cleanName(b.name);
+  const existing = acc.rowOf(name);
+  if (existing > 0) {
+    const other = tidy((acc.values[existing - 1] || [])[acc.typeCol]);
+    throw new ManageError(`There's already an account called "${tidy(acc.values[existing - 1][acc.nameCol])}"${other ? ` (${other})` : ''}.`, 409);
+  }
+  const start = b.start || {};
+  const rows = startActivities(name, start).map((a) => cleanActivity({ ...a, date: start.date }, [name]));
+
+  const type = typeFor(cls);
+  let rowNumber = 1;
+  for (let i = 1; i < acc.values.length; i += 1) if (tidy((acc.values[i] || [])[acc.nameCol])) rowNumber = i + 1;
+  rowNumber += 1;
+  await ensureRows(sheets, acc.props, rowNumber);
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: {
+      valueInputOption: 'RAW',
+      data: [
+        { range: range(rowNumber, acc.nameCol), values: [[name]] },
+        { range: range(rowNumber, acc.typeCol), values: [[type]] },
+      ],
+    },
+  });
+
+  if (rows.length) {
+    const log = await loadLog(sheets);
+    let last = 1;
+    for (let i = 1; i < log.values.length; i += 1) if ((log.values[i] || []).some((c) => tidy(c))) last = i + 1;
+    const first = last + 1;
+    await ensureRows(sheets, log.props, first + rows.length - 1);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: process.env.SHEET_ID,
+      range: `${quote(INVESTMENTS_TAB)}!A${first}:H${first + rows.length - 1}`,
+      valueInputOption: 'USER_ENTERED',
+      requestBody: { values: rows.map((a) => rowCells(a, false)) },
+    });
+  }
+  return { name, type, created: true, rowNumber, activities: rows.length };
+}
+
+// body: { name }. usedBy: how many transactions rows have this account as
+// their SOF (the caller counts them). Refused while the account has
+// transactions or log rows, so nothing is left pointing at a missing account.
+async function deleteAccount(sheets, body, usedBy) {
+  const b = body || {};
+  const acc = await loadAccounts(sheets);
+  const rowNumber = acc.rowOf(b.name);
+  if (rowNumber < 0) throw new ManageError(`There's no account called "${tidy(b.name)}".`, 404);
+  const row = acc.values[rowNumber - 1] || [];
+  const name = tidy(row[acc.nameCol]);
+  if (!isInvestmentType(row[acc.typeCol])) throw new ManageError(`"${name}" isn't an investment account.`, 409);
+  if (usedBy > 0) throw new ManageError(`"${name}" has ${usedBy} transaction${usedBy === 1 ? '' : 's'}, so it can't be deleted.`, 409);
+  const tabs = await getTabs(sheets);
+  const log = (await readTab(sheets, tabs, INVESTMENTS_TAB, 'Z')) || [];
+  const logged = parseActivities(log).rows.filter((r) => key(r.account) === key(name)).length;
+  if (logged) throw new ManageError(`"${name}" has ${logged} logged activit${logged === 1 ? 'y' : 'ies'}. Delete them first.`, 409);
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: { requests: [{ deleteDimension: { range: { sheetId: acc.props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }] },
+  });
+  return { deleted: name };
+}
+
 module.exports = {
   INVESTMENTS_TAB,
+  ACCOUNTS_TAB,
+  typeFor,
+  startActivities,
+  saveAccount,
+  deleteAccount,
   HEADERS,
   TYPES,
   STALE_DAYS,
