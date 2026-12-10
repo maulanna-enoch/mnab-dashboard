@@ -21,8 +21,10 @@
  * rather than Home (those pages pass active: 'home' for the bottom bar).
  *
  * Accounts in the sidebar: under the Accounts tab, every account with its
- * running balance, grouped Cash & bank / Credit cards (each with a total,
- * collapsible). Balances come from /api/accounts-list?balances=1, cached in
+ * running balance, grouped Cash & bank / Credit cards / Investments (each
+ * with a total, collapsible). Investment accounts (Type contains "invest")
+ * show what they're worth, from the Investments tab, and open
+ * /investments?account=<name>. Balances come from /api/accounts-list?balances=1, cached in
  * sessionStorage: a page paints from the cache at once and refetches when
  * it's older than BAL_FRESH_MS. Any successful POST to a transactions-* or
  * reconcile API clears the cache and refetches, so a save on any page shows
@@ -69,6 +71,7 @@
     { href: '/payday', label: 'Payday' },
     { href: '/manage', label: 'Envelopes & categories' },
     { href: '/steals', label: 'Steals from the Future' },
+    { href: '/investments', label: 'Investments' },
     { href: '/payees', label: 'Payees & rules' },
     { href: '/shortcuts', label: 'Shortcuts' },
   ];
@@ -117,6 +120,10 @@
   function isCredit(type) {
     return String(type || '').toLowerCase().includes('credit');
   }
+  // Same test as api/_lib/investments.js's isInvestmentType().
+  function isInvest(type) {
+    return /invest/i.test(String(type || ''));
+  }
 
   function fullIDR(v) {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(v);
@@ -144,10 +151,19 @@
 
   function groupHTML(id, label, list, collapsed) {
     if (!list.length) return '';
-    const total = list.reduce((s, a) => s + a.balance, 0);
+    const invest = id === 'invest';
+    // An investment's amount is its value, shown as money you have
+    // (negative, in this file's sign convention); none yet reads 0.
+    const amountOf = (a) => (invest ? -(a.value || 0) : a.balance);
+    const total = list.reduce((s, a) => s + amountOf(a), 0);
     const credit = id === 'credit';
     const rows = list.map((a) => {
       const on = a.name === side.activeAccount;
+      if (invest) {
+        return `<a class="bnv-acct" href="/investments?account=${encodeURIComponent(a.name)}" data-invest="${escapeHTML(a.name)}">
+          <span class="bnv-acct-name">${escapeHTML(a.name)}</span>${amountHTML(amountOf(a), false)}
+        </a>`;
+      }
       return `<a class="bnv-acct${on ? ' bnv-active' : ''}" href="/accounts?account=${encodeURIComponent(a.name)}" data-account="${escapeHTML(a.name)}"${on ? ' aria-current="page"' : ''}>
           <span class="bnv-acct-name">${escapeHTML(a.name)}</span>${amountHTML(a.balance, credit)}
         </a>`;
@@ -176,8 +192,9 @@
     }
     const collapsed = readJSON('localStorage', COLLAPSE_KEY) || {};
     body.innerHTML =
-      groupHTML('cash', 'Cash &amp; bank', list.filter((a) => !isCredit(a.type)), !!collapsed.cash) +
-      groupHTML('credit', 'Credit cards', list.filter((a) => isCredit(a.type)), !!collapsed.credit);
+      groupHTML('cash', 'Cash &amp; bank', list.filter((a) => !isCredit(a.type) && !isInvest(a.type)), !!collapsed.cash) +
+      groupHTML('credit', 'Credit cards', list.filter((a) => isCredit(a.type)), !!collapsed.credit) +
+      groupHTML('invest', 'Investments', list.filter((a) => isInvest(a.type)), !!collapsed.invest);
   }
 
   function renderEye() {
@@ -218,7 +235,7 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => loadBalances(true), 400);
   }
-  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b/;
+  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b|action=investment-(account-)?(save|delete)/;
   if (global.fetch && !global.fetch.__bnvWrapped) {
     const orig = global.fetch.bind(global);
     const wrapped = function (input, init) {
@@ -263,7 +280,7 @@
         head.setAttribute('aria-expanded', String(!collapsed[id]));
         return;
       }
-      const link = e.target.closest('.bnv-acct');
+      const link = e.target.closest('.bnv-acct[data-account]');
       if (link && side.handler && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
         e.preventDefault();
         side.handler(link.getAttribute('data-account'));
@@ -295,7 +312,7 @@
   function setActiveAccount(name) {
     side.activeAccount = name || null;
     if (!side.root) return;
-    side.root.querySelectorAll('.bnv-acct').forEach((el) => {
+    side.root.querySelectorAll('.bnv-acct[data-account]').forEach((el) => {
       const on = el.getAttribute('data-account') === side.activeAccount;
       el.classList.toggle('bnv-active', on);
       if (on) el.setAttribute('aria-current', 'page');

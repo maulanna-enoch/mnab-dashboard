@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Investments · MNAB</title>
+<link rel="icon" type="image/png" href="/favicon.png" />
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+<meta name="theme-color" content="#0f1115" />
+<script src="/shared/theme.js"></script>
+<link rel="stylesheet" href="/shared/theme.css" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="MNAB" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black" />
+<script src="/shared/pwa.js"></script>
+<link rel="stylesheet" href="/shared/responsive.css" />
+<link rel="stylesheet" href="/shared/bottom-nav.css" />
+<link rel="stylesheet" href="/shared/page-kit.css" />
+<!--
+  Investments, off the budget (rules in api/_lib/investments.js). Opened from
+  the sidebar's More list and the Accounts page's Investments section.
+    list      total value, contributed / gain / XIRR, market moves since the
+              last review, contributed vs value by month, allocation, and the
+              investment accounts.
+    ?account= one account: value, units x price, avg cost, its activities,
+              add / edit / delete (POST /api/accounts-list?action=
+              investment-save / investment-delete).
+  Setup is all here: + Add account (list, or ?new=1 from the Accounts page)
+  adds the Accounts row, with an optional starting point; Edit on an
+  account changes its class or deletes it (POST investment-account-save /
+  investment-account-delete).
+  "Since last review" defaults to the day of your previous visit (per device,
+  localStorage); ?since=YYYY-MM-DD or the date field picks another day.
+-->
+<style>
+  .iv-hero .lbl { font-size: 0.78rem; color: var(--muted); }
+  .iv-hero .big { font-size: 1.75rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .iv-hero .sub { font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+  .iv-hero .sub.warn { color: var(--warn); }
+  .iv-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 0.72rem; color: var(--muted); }
+  .iv-stats strong { display: block; font-size: 0.98rem; color: var(--text); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .iv-kv { display: flex; justify-content: space-between; gap: 12px; font-size: 0.85rem; color: var(--muted); padding: 3px 0; font-variant-numeric: tabular-nums; }
+  .iv-kv.main { font-size: 0.95rem; color: var(--text-2); padding-bottom: 6px; }
+  .iv-kv.main strong { font-size: 1.1rem; }
+  .iv-rule { height: 1px; background: var(--line); margin: 10px 0; }
+  .iv-since { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; }
+  .iv-since input { background: var(--card); border: 1px solid var(--border); border-radius: 999px; color: var(--text-3); font: inherit; font-size: 0.78rem; padding: 4px 10px; min-height: 30px; }
+  .iv-chart svg { display: block; width: 100%; height: 150px; }
+  .iv-axis { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--dim); margin-top: 4px; }
+  .iv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.76rem; color: var(--muted); margin-top: 10px; }
+  .iv-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .iv-swatch { width: 14px; height: 0; border-top: 2px solid var(--accent); }
+  .iv-swatch.dash { border-top: 2px dashed var(--muted); }
+  .iv-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; }
+  .iv-alloc { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 14px; font-size: 0.82rem; }
+  .iv-alloc div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .iv-alloc .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .iv-alloc .p { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .iv-dot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
+  .iv-actions { display: flex; gap: 10px; margin-top: 14px; }
+  .iv-actions .pk-btn { flex: 1; }
+  .iv-seg5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .iv-seg5 button { padding: 0 2px; font-size: 0.82rem; }
+  .iv-check { display: flex; align-items: flex-start; gap: 10px; background: var(--confirm-bg); border: 1px solid var(--confirm-border); border-radius: 12px; padding: 12px; margin-bottom: 14px; cursor: pointer; }
+  .iv-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--warn); }
+  .iv-check strong { display: block; font-size: 0.9rem; }
+  .iv-check small { display: block; font-size: 0.76rem; color: var(--text-3); margin-top: 2px; }
+  .iv-name { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .iv-sub { font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin: 4px 0 10px; }
+  .mnab-amounts-hidden .iv-amt { filter: blur(7px); }
+</style>
+</head>
+<body>
+<div class="pk-wrap" id="iv-app"><div class="pk-loading">Loading…</div></div>
+<div id="bnv-root"></div>
+<script src="/shared/modal-a11y.js"></script>
+<script src="/shared/page-kit.js"></script>
+<script src="/shared/bottom-nav.js"></script>
+<script src="/shared/keyboard-nav.js"></script>
+<script>
+(function () {
+  'use strict';
+  const { esc, rp, digits, fmtAmount, dmy, getJson, postJson, toast, sheet, icon } = PageKit;
+  const app = document.getElementById('iv-app');
+  const API = '/api/accounts-list';
+  const COLORS = ['var(--accent)', 'var(--blue)', 'var(--purple)', 'var(--yellow)', 'var(--teal)', 'var(--pink)', 'var(--sky)', 'var(--warn)'];
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const VISIT_KEY = 'mnab-inv-visit'; // { day, reviewFrom }
+  const keyOf = (s) => String(s || '').trim().toLowerCase();
+  const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
+  const amt = (html) => `<span class="iv-amt">${html}</span>`;
+
+  // 12,3jt / 850rb / 1,2M, signed when asked.
+  function short(n, signed) {
+    if (n == null) return '–';
+    const a = Math.abs(n);
+    const f = (x) => x.toLocaleString('id-ID', { maximumFractionDigits: x < 10 ? 2 : 1 });
+    const s = a >= 1e9 ? `${f(a / 1e9)}M` : a >= 1e6 ? `${f(a / 1e6)}jt` : a >= 1e3 ? `${Math.round(a / 1e3)}rb` : String(Math.round(a));
+    return (n < 0 ? '−' : signed && n > 0 ? '+' : '') + s;
+  }
+  const signedRp = (n) => (n > 0 ? '+' : '') + rp(n);
+  const num = (n, max) => (n == null ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: max == null ? 4 : max }));
+  const pct = (x) => (x == null ? '–' : `${(Math.round(x * 1000) / 10).toLocaleString('id-ID')}%`);
+  const goodBad = (n) => (n > 0 ? 'pk-good' : n < 0 ? 'pk-bad' : '');
+  // "1.234,56" -> 1234.56 (dots group thousands, a comma is the decimal point).
+  const parseNum = (s) => {
+    const t = String(s || '').trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+  // "Since last review": the day of the previous visit, kept for the whole
+  // of today so reloading doesn't reset it.
+  function reviewDefault() {
+    const today = todayIso();
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(VISIT_KEY) || 'null'); } catch (e) { v = null; }
+    if (!v || v.day !== today) {
+      v = { day: today, reviewFrom: v && v.day ? v.day : daysAgo(30) };
+      try { localStorage.setItem(VISIT_KEY, JSON.stringify(v)); } catch (e) { /* private mode */ }
+    }
+    return v.reviewFrom;
+  }
+
+  const params = new URLSearchParams(location.search);
+  let since = /^\d{4}-\d{2}-\d{2}$/.test(params.get('since') || '') ? params.get('since') : reviewDefault();
+  let current = params.get('account') || null;
+  let data = null;
+
+  async function load() {
+    try {
+      data = await getJson(`${API}?action=investments&since=${encodeURIComponent(since)}`);
+      render();
+      if (params.get('new') === '1') { params.delete('new'); accountForm(null); }
+    } catch (err) {
+      app.innerHTML = `${topHtml('Investments', '/accounts')}<div class="pk-error">Couldn't load: ${esc(err.message)}</div>`;
+    }
+  }
+
+  function setUrl() {
+    const q = new URLSearchParams();
+    if (current) q.set('account', current);
+    if (params.get('since')) q.set('since', since);
+    const s = q.toString();
+    history.replaceState(null, '', s ? `?${s}` : location.pathname);
+  }
+
+  function topHtml(title, back, addBtn) {
+    return `<div class="pk-top"><a class="pk-icon" href="${back}" data-back aria-label="Back">${icon.back}</a><h1>${esc(title)}</h1>${addBtn ? '<button class="pk-pill" data-add>+ Add activity</button>' : ''}</div>`;
+  }
+
+  function render() {
+    const acct = current && data.accounts.find((a) => keyOf(a.name) === keyOf(current));
+    if (current && !acct) current = null;
+    app.innerHTML = acct ? accountHtml(acct) : listHtml();
+    setUrl();
+    const back = app.querySelector('[data-back]');
+    if (acct && back) back.addEventListener('click', (e) => { e.preventDefault(); current = null; render(); window.scrollTo(0, 0); });
+    app.querySelectorAll('[data-acct]').forEach((b) => b.addEventListener('click', () => { current = b.dataset.acct; render(); window.scrollTo(0, 0); }));
+    app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => activityForm(null, acct, b.dataset.add || null)));
+    app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => activityForm(acct.activities.find((r) => String(r.rowNumber) === b.dataset.row), acct)));
+    app.querySelectorAll('[data-new-acct]').forEach((b) => b.addEventListener('click', () => accountForm(null)));
+    app.querySelectorAll('[data-edit-acct]').forEach((b) => b.addEventListener('click', () => accountForm(acct)));
+    const sinceEl = app.querySelector('#iv-since');
+    if (sinceEl) sinceEl.addEventListener('change', () => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sinceEl.value)) return;
+      since = sinceEl.value;
+      params.set('since', since);
+      load();
+    });
+  }
+
+  // ---- list ----------------------------------------------------------------
+  function listHtml() {
+    if (!data.accounts.length) {
+      return `${topHtml('Investments', '/accounts')}<div class="pk-panel"><p class="pk-note" style="margin:0 0 12px">No investment accounts yet.</p><button class="pk-btn primary" data-new-acct>Add investment account</button></div>`;
+    }
+    const t = data.totals;
+    const notes = [];
+    if (t.stale.length) notes.push(`${t.stale.length} out of date: ${t.stale.join(', ')}`);
+    if (t.unvalued.length) notes.push(`no value yet: ${t.unvalued.join(', ')}`);
+    const hero = `<div class="pk-panel iv-hero">
+        <div class="lbl">Total value</div>
+        <div class="big">${amt(esc(rp(t.value)))}</div>
+        ${notes.length ? `<div class="sub warn">${esc(notes.join(' · '))}</div>` : ''}
+        <div class="iv-stats">
+          <div>Contributed<strong>${amt(esc(short(t.contributed)))}</strong></div>
+          <div>Gain<strong class="${goodBad(t.gain)}">${amt(esc(short(t.gain, true)))}</strong></div>
+          <div>XIRR<strong>${t.xirr == null ? '–' : `${esc(pct(t.xirr))} / yr`}</strong></div>
+        </div>
+      </div>`;
+    const warn = (data.unknownAccounts || []).length
+      ? `<p class="pk-warn">Rows in the Investments tab name accounts that aren't investment accounts: ${esc(data.unknownAccounts.join(', '))}.</p>` : '';
+    return `${topHtml('Investments', '/accounts', true)}${hero}${moveHtml()}${chartHtml()}${allocHtml()}
+      <div class="pk-h2"><span>Accounts</span><button class="pk-pill" data-new-acct>+ Add account</button></div>
+      <section class="pk-panel list" aria-label="Investment accounts">${data.accounts.map(rowHtml).join('')}</section>${warn}`;
+  }
+
+  function moveHtml() {
+    const m = data.move;
+    const head = `<div class="pk-h2"><span>Since last review</span><label class="iv-since"><input type="date" id="iv-since" value="${esc(since)}" max="${esc(data.today)}" aria-label="Since" /></label></div>`;
+    if (!m) return `${head}<div class="pk-panel"><p class="pk-note" style="margin:0">Pick an earlier day to compare.</p></div>`;
+    const lines = data.accounts.filter((a) => a.move && (a.move.market || a.move.income))
+      .sort((x, y) => Math.abs(y.move.market || 0) - Math.abs(x.move.market || 0))
+      .map((a) => {
+        const v = a.move.market ? `<span class="${goodBad(a.move.market)}">${amt(esc(short(a.move.market, true)))}</span>` : `<span style="color:var(--muted)">${amt(esc(short(a.move.income, true)))} income</span>`;
+        return `<div class="iv-kv"><span>${esc(a.name)}</span>${v}</div>`;
+      }).join('');
+    return `${head}<div class="pk-panel">
+        <div class="iv-kv main"><span>Market move</span><strong class="${goodBad(m.market)}">${m.market == null ? '–' : amt(esc(signedRp(m.market)))}</strong></div>
+        ${m.added ? `<div class="iv-kv"><span>Money added</span><span>${amt(esc(signedRp(m.added)))}</span></div>` : ''}
+        ${m.withdrawn ? `<div class="iv-kv"><span>Withdrawn</span><span>${amt(esc(rp(-m.withdrawn)))}</span></div>` : ''}
+        ${m.income ? `<div class="iv-kv"><span>Income</span><span>${amt(esc(signedRp(m.income)))}</span></div>` : ''}
+        ${lines ? `<div class="iv-rule"></div>${lines}` : '<p class="pk-note" style="margin:8px 0 0">No price or value updates since then.</p>'}
+      </div>`;
+  }
+
+  function chartHtml() {
+    const h = (data.history || []).filter((p) => p.value != null || p.contributed);
+    if (h.length < 2) return '';
+    const W = 320; const H = 140; const pad = 6;
+    const all = h.reduce((a, p) => a.concat([p.contributed, p.value == null ? p.contributed : p.value]), []);
+    const lo = Math.min(...all); const hi = Math.max(...all);
+    const span = hi - lo || 1;
+    const x = (i) => (i / (h.length - 1)) * W;
+    const y = (v) => pad + (1 - (v - lo) / span) * (H - 2 * pad);
+    const path = (f) => h.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(f(p)).toFixed(1)}`).join(' ');
+    const val = path((p) => (p.value == null ? p.contributed : p.value));
+    const con = path((p) => p.contributed);
+    // Shaded gap: along the value line, then back along contributed.
+    const back = h.map((p, i) => `L${x(i).toFixed(1)} ${y(p.contributed).toFixed(1)}`).reverse().join(' ');
+    const area = `${val} ${back} Z`;
+    const label = (p) => MON[Number(p.date.slice(5, 7)) - 1];
+    const ticks = [0, Math.round((h.length - 1) / 3), Math.round((2 * (h.length - 1)) / 3), h.length - 1];
+    const last = h[h.length - 1];
+    const gap = last.value == null ? null : last.value - last.contributed;
+    return `<div class="pk-h2"><span>Contributed vs value</span></div>
+      <div class="pk-panel iv-chart">
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Value and money contributed at each month end">
+          <line x1="0" y1="${H - 1}" x2="${W}" y2="${H - 1}" stroke="var(--line)"></line>
+          <path d="${area}" fill="var(--accent)" fill-opacity="0.12" stroke="none"></path>
+          <path d="${con}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"></path>
+          <path d="${val}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+        </svg>
+        <div class="iv-axis">${ticks.map((i) => `<span>${label(h[i])}</span>`).join('')}</div>
+        <div class="iv-legend"><span><i class="iv-swatch"></i>Value</span><span><i class="iv-swatch dash"></i>Contributed</span>${gap == null ? '' : `<span style="margin-left:auto">Gap ${amt(esc(short(gap, true)))}</span>`}</div>
+      </div>`;
+  }
+
+  function allocHtml() {
+    const a = data.allocation || [];
+    if (a.length < 2) return '';
+    return `<div class="pk-h2"><span>Allocation</span></div>
+      <div class="pk-panel">
+        <div class="iv-bar">${a.map((c, i) => `<div style="flex:${Math.max(c.share, 0.005)};background:${COLORS[i % COLORS.length]}"></div>`).join('')}</div>
+        <div class="iv-alloc">${a.map((c, i) => `<div><i class="iv-dot" style="background:${COLORS[i % COLORS.length]}"></i><span class="n">${esc(c.name)}</span><span class="p">${Math.round(c.share * 100)}%</span></div>`).join('')}</div>
+      </div>`;
+  }
+
+  function priceLine(a) {
+    if (a.mode === 'holdings') {
+      const p = a.price == null ? 'no price yet' : `${num(a.units)} × ${num(a.price, 2)}`;
+      return `${p}${a.asOf ? ` · ${dmy(a.asOf)}` : ''}`;
+    }
+    return a.asOf ? `Value as of ${dmy(a.asOf)}` : 'No value yet';
+  }
+
+  function rowHtml(a) {
+    const stale = a.stale ? ` <span style="color:var(--warn)">· ${a.staleDays} days old</span>` : '';
+    return `<button class="pk-row" data-acct="${esc(a.name)}">
+        <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta"><span>${esc(priceLine(a))}${stale}</span></div></div>
+        <div class="pk-amt">${amt(esc(a.value == null ? '–' : short(a.value)))}${a.gain ? `<small class="${goodBad(a.gain)}">${amt(esc(short(a.gain, true)))}</small>` : ''}</div>${icon.chev}
+      </button>`;
+  }
+
+  // ---- one account ---------------------------------------------------------
+  const ACT_LABEL = {
+    Buy: (r) => (r.units ? `Buy ${num(r.units)} unit` : 'Money in'),
+    Sell: (r) => (r.units ? `Sell ${num(r.units)} unit` : 'Money out'),
+    Income: () => 'Income',
+    Price: () => 'Price update',
+    Value: () => 'Value update',
+  };
+
+  function accountHtml(a) {
+    const holdings = a.mode === 'holdings';
+    const stale = a.stale ? `<span style="color:var(--warn)"> · ${a.staleDays} days old</span>` : '';
+    const stats = holdings
+      ? `<div>Avg cost<strong>${a.avgCost == null ? '–' : esc(num(a.avgCost, 2))}</strong></div>`
+      : `<div>Contributed<strong>${amt(esc(short(a.contributed)))}</strong></div>`;
+    const acts = a.activities.map((r) => {
+      const meta = [`<span>${esc(dmy(r.date))}</span>`, r.steal ? tag(r.type === 'Sell' ? 'Steal' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
+      let right = '';
+      if (r.type === 'Price') right = `<span style="color:var(--muted)">${esc(num(r.price, 2))}</span>`;
+      else if (r.type === 'Value') right = amt(esc(rp(r.amount)));
+      else if (r.type === 'Sell') right = amt(esc(rp(-(r.amount || 0))));
+      else right = `<span class="pk-good">${amt(esc(signedRp(r.amount || 0)))}</span>`;
+      const sub = (r.type === 'Buy' || r.type === 'Sell') && r.units ? `<small>@ ${esc(num(r.price != null ? r.price : r.amount / r.units, 2))}</small>` : '';
+      return `<button class="pk-row" data-row="${r.rowNumber}">
+          <div class="pk-main"><div class="pk-name">${esc(ACT_LABEL[r.type](r))}</div><div class="pk-meta">${meta}</div></div>
+          <div class="pk-amt">${right}${sub}</div>${icon.chev}
+        </button>`;
+    }).join('');
+    return `${topHtml('Investments', '/investments')}
+      <div class="pk-panel iv-hero">
+        <div class="iv-name"><span style="font-size:1.1rem;font-weight:600">${esc(a.name)}</span><button class="pk-pill" data-edit-acct>Edit</button></div>
+        <div class="sub" style="margin-top:2px">${esc(a.type)} · ${holdings ? 'units × price' : 'balance'}</div>
+        <div class="big" style="margin-top:12px">${a.value == null ? '–' : amt(esc(rp(a.value)))}</div>
+        <div class="sub">${esc(priceLine(a))}${stale}</div>
+        <div class="iv-stats">
+          ${stats}
+          <div>Gain<strong class="${goodBad(a.gain)}">${a.gain == null ? '–' : amt(esc(short(a.gain, true)))}</strong></div>
+          <div>XIRR<strong>${a.xirr == null ? '–' : `${esc(pct(a.xirr))} / yr`}</strong></div>
+        </div>
+        <div class="iv-actions">
+          <button class="pk-btn primary" data-add>Add activity</button>
+          <button class="pk-btn ghost" data-add="${holdings ? 'Price' : 'Value'}">Update ${holdings ? 'price' : 'value'}</button>
+        </div>
+      </div>
+      <div class="pk-h2"><span>Activity</span></div>
+      <section class="pk-panel list" aria-label="Activity">${acts || '<div class="pk-empty">Nothing logged yet. Add a buy, or the current value.</div>'}</section>`;
+  }
+
+  // ---- add / edit ----------------------------------------------------------
+  function activityForm(r, acct, presetType) {
+    const isNew = !r;
+    const names = data.accounts.map((a) => a.name);
+    let account = r ? r.account : (acct ? acct.name : names[0]);
+    // Units are offered on a holdings account, and on one with no buy or
+    // sell yet (its first buy decides how it's tracked).
+    const modeOf = (name) => {
+      const a = data.accounts.find((x) => keyOf(x.name) === keyOf(name)) || { activities: [] };
+      if (a.mode === 'holdings') return 'holdings';
+      return a.activities.some((r) => r.type === 'Buy' || r.type === 'Sell') ? 'balance' : 'new';
+    };
+    let type = r ? r.type : (presetType || 'Buy');
+    const typeBtn = (t) => `<button type="button" role="radio" data-type="${t}" aria-checked="${type === t}">${t}</button>`;
+    const dec = (v) => (v == null ? '' : num(v, 8));
+    sheet.open(`
+      <h2 id="pk-sheet-title">${isNew ? 'Add activity' : 'Edit activity'}</h2>
+      <label class="pk-field"><span>Account</span><select class="pk-input" id="iv-f-account">${names.map((n) => `<option ${keyOf(n) === keyOf(account) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <div class="pk-field"><span>Type</span><div class="pk-seg iv-seg5" role="radiogroup" aria-label="Type">${data.types.map(typeBtn).join('')}</div><small id="iv-type-help"></small></div>
+      <label class="pk-field"><span>Date</span><input class="pk-input" id="iv-f-date" type="date" value="${esc(r ? r.date : data.today)}" /></label>
+      <label class="pk-field" data-f="amount"><span id="iv-amount-label">Amount (Rp)</span><input class="pk-input" id="iv-f-amount" inputmode="numeric" data-amount value="${esc(r && r.amount != null ? fmtAmount(r.amount) : '')}" placeholder="0" /></label>
+      <div class="pk-two" data-f="units">
+        <label class="pk-field"><span>Units</span><input class="pk-input" id="iv-f-units" inputmode="decimal" value="${esc(dec(r && r.units))}" placeholder="0,00" /></label>
+        <label class="pk-field" data-f="price-pair"><span>Price per unit</span><input class="pk-input" id="iv-f-price2" inputmode="decimal" value="${esc(dec(r && r.type !== 'Price' ? r.price : null))}" placeholder="optional" /></label>
+      </div>
+      <label class="pk-field" data-f="price"><span>Price per unit</span><input class="pk-input" id="iv-f-price" inputmode="decimal" value="${esc(dec(r && r.type === 'Price' ? r.price : null))}" placeholder="0,00" /><small>NAB/UP, Jago's buyback rate, the exchange's sell price, gold's buyback price.</small></label>
+      <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal" /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
+      <label class="pk-field"><span>Notes</span><input class="pk-input" id="iv-f-notes" value="${esc(r ? r.notes : '')}" /></label>
+      <div class="pk-form-error" role="alert"></div>
+      <div id="iv-confirm-slot"></div>
+      <div class="pk-actions">
+        ${isNew ? '' : '<button class="pk-btn danger" id="iv-del">Delete</button>'}
+        <span class="grow"></span>
+        <button class="pk-btn ghost" data-close>Cancel</button>
+        <button class="pk-btn primary" id="iv-save">Save</button>
+      </div>`, type === 'Price' ? '#iv-f-price' : '#iv-f-amount');
+    const el = sheet.el;
+    const show = (f, on) => el.querySelectorAll(`[data-f="${f}"]`).forEach((x) => { x.style.display = on ? '' : 'none'; });
+    const HELP = {
+      Buy: 'Money put in. Move the cash with a Transfer in Add transaction, as usual.',
+      Sell: 'Money taken out. Move the cash with a Transfer in Add transaction, as usual.',
+      Income: 'A coupon, interest or dividend paid out to you.',
+      Price: 'Today\'s price per unit. Value = units × the latest price.',
+      Value: 'What the whole account is worth on this date (deposito, SBN).',
+    };
+    const update = () => {
+      el.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.type === type)));
+      el.querySelector('#iv-type-help').textContent = HELP[type];
+      const flow = type === 'Buy' || type === 'Sell';
+      show('amount', type !== 'Price');
+      el.querySelector('#iv-amount-label').textContent = type === 'Value' ? 'Value (Rp)' : type === 'Sell' ? 'Amount received (Rp)' : type === 'Buy' ? 'Amount paid (Rp)' : 'Amount (Rp)';
+      show('units', flow && (modeOf(account) !== 'balance' || (r && r.units)));
+      show('price', type === 'Price');
+      show('steal', isNew && flow);
+      el.querySelector('#iv-steal-title').textContent = type === 'Sell' ? 'This pays for spending' : 'This puts back a steal';
+      el.querySelector('#iv-steal-help').textContent = type === 'Sell' ? 'Also logs a Steal in Steals from the Future.' : 'Also logs a Payback in Steals from the Future.';
+    };
+    update();
+    el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); }));
+    el.querySelector('#iv-f-account').addEventListener('change', (e) => { account = e.target.value; update(); });
+    const original = isNew ? null : { date: r.date, account: r.account, type: r.type, amount: r.amount };
+    const save = el.querySelector('#iv-save');
+    save.addEventListener('click', () => sheet.busy(save, async () => {
+      const v = sheet.val;
+      const flow = type === 'Buy' || type === 'Sell';
+      const unitsShown = flow && el.querySelector('[data-f="units"]').style.display !== 'none';
+      const units = unitsShown ? parseNum(v('#iv-f-units')) : null;
+      const price = type === 'Price' ? parseNum(v('#iv-f-price')) : (unitsShown ? parseNum(v('#iv-f-price2')) : null);
+      if (Number.isNaN(units) || Number.isNaN(price)) throw new Error('Use digits, with a comma for decimals (10,92).');
+      const amount = type === 'Price' ? null : (digits(v('#iv-f-amount')) === '' ? null : Number(digits(v('#iv-f-amount'))));
+      const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
+      const steal = isNew && flow && el.querySelector('#iv-f-steal').checked;
+      const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal });
+      sheet.close();
+      toast(res.steal ? `Saved, and logged a ${type === 'Sell' ? 'Steal' : 'Payback'}` : 'Saved');
+      current = account;
+      await load();
+    }));
+    const del = el.querySelector('#iv-del');
+    if (del) del.addEventListener('click', () => {
+      const slot = el.querySelector('#iv-confirm-slot');
+      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal ? ' Its Steals log row stays; delete it on the Steals page if needed.' : ''}
+        <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="iv-del-yes">Delete row</button></div></div>`;
+      const yes = slot.querySelector('#iv-del-yes');
+      yes.focus();
+      yes.addEventListener('click', () => sheet.busy(yes, async () => {
+        await postJson(`${API}?action=investment-delete`, { rowNumber: r.rowNumber, original });
+        sheet.close();
+        toast('Deleted');
+        await load();
+      }));
+    });
+  }
+
+  // ---- investment accounts -------------------------------------------------
+  const classOf = (type) => { const m = /invest\w*\s*[:\-–—]\s*(.+)$/i.exec(String(type || '')); return m ? m[1].trim() : ''; };
+
+  function accountForm(acct) {
+    const isNew = !acct;
+    const classes = Array.from(new Set(data.accounts.map((a) => classOf(a.type)).filter(Boolean)
+      .concat(['Deposito', 'SBN', 'Reksa dana', 'Gold', 'USD', 'Stocks', 'Crypto']))).sort((x, y) => x.localeCompare(y));
+    let mode = 'balance';
+    const modeBtn = (m, label) => `<button type="button" role="radio" data-mode="${m}" aria-checked="${mode === m}">${label}</button>`;
+    sheet.open(`
+      <h2 id="pk-sheet-title">${isNew ? 'Add investment account' : 'Edit account'}</h2>
+      <label class="pk-field"><span>Name</span><input class="pk-input" id="iv-a-name" maxlength="60" value="${esc(acct ? acct.name : '')}" ${isNew ? '' : 'disabled'} autocomplete="off" />${isNew ? '' : '<small>Names can\'t be changed here.</small>'}</label>
+      <label class="pk-field"><span>Class</span><input class="pk-input" id="iv-a-class" list="iv-classes" maxlength="40" value="${esc(acct ? classOf(acct.type) : '')}" placeholder="optional" autocomplete="off" /><datalist id="iv-classes">${classes.map((c) => `<option value="${esc(c)}"></option>`).join('')}</datalist><small>Groups the allocation bar.</small></label>
+      ${isNew ? `
+      <div class="pk-field"><span>Tracked by</span><div class="pk-seg" role="radiogroup" aria-label="Tracked by">${modeBtn('balance', 'Balance')}${modeBtn('units', 'Units × price')}</div><small id="iv-a-mode-help"></small></div>
+      <div class="iv-sub">Starting point <span style="font-weight:400;color:var(--muted)">· optional</span></div>
+      <label class="pk-field"><span>As of</span><input class="pk-input" id="iv-a-date" type="date" value="${esc(data.today)}" max="${esc(data.today)}" /></label>
+      <div class="pk-two" data-m="balance">
+        <label class="pk-field"><span>Put in so far (Rp)</span><input class="pk-input" id="iv-a-contrib" inputmode="numeric" data-amount placeholder="0" /></label>
+        <label class="pk-field"><span>Worth now (Rp)</span><input class="pk-input" id="iv-a-value" inputmode="numeric" data-amount placeholder="0" /></label>
+      </div>
+      <div class="pk-two" data-m="units">
+        <label class="pk-field"><span>Units held</span><input class="pk-input" id="iv-a-units" inputmode="decimal" placeholder="0,00" /></label>
+        <label class="pk-field"><span>Price per unit now</span><input class="pk-input" id="iv-a-price" inputmode="decimal" placeholder="0,00" /></label>
+      </div>
+      <label class="pk-field" data-m="units"><span>Paid for them (Rp)</span><input class="pk-input" id="iv-a-cost" inputmode="numeric" data-amount placeholder="units × price" /></label>` : ''}
+      <div class="pk-form-error" role="alert"></div>
+      <div id="iv-confirm-slot"></div>
+      <div class="pk-actions">
+        ${isNew ? '' : '<button class="pk-btn danger" id="iv-a-del">Delete</button>'}
+        <span class="grow"></span>
+        <button class="pk-btn ghost" data-close>Cancel</button>
+        <button class="pk-btn primary" id="iv-a-save">${isNew ? 'Add' : 'Save'}</button>
+      </div>`, isNew ? '#iv-a-name' : '#iv-a-class');
+    const el = sheet.el;
+    const HELP = {
+      balance: 'Deposito, SBN, a fund you check by its balance.',
+      units: 'Fund units, grams of gold, USD: value = units × the latest price.',
+    };
+    const update = () => {
+      if (!isNew) return;
+      el.querySelectorAll('[data-mode]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.mode === mode)));
+      el.querySelectorAll('[data-m]').forEach((x) => { x.style.display = x.dataset.m === mode ? '' : 'none'; });
+      el.querySelector('#iv-a-mode-help').textContent = HELP[mode];
+    };
+    update();
+    el.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { mode = b.dataset.mode; update(); }));
+    const rpVal = (sel) => (digits(sheet.val(sel)) === '' ? null : Number(digits(sheet.val(sel))));
+    const save = el.querySelector('#iv-a-save');
+    save.addEventListener('click', () => sheet.busy(save, async () => {
+      const cls = sheet.val('#iv-a-class');
+      if (!isNew) {
+        await postJson(`${API}?action=investment-account-save`, { original: acct.name, class: cls });
+        sheet.close();
+        toast('Saved');
+        await load();
+        return;
+      }
+      const start = { mode, date: sheet.val('#iv-a-date') };
+      if (mode === 'units') {
+        start.units = parseNum(sheet.val('#iv-a-units'));
+        start.price = parseNum(sheet.val('#iv-a-price'));
+        if (Number.isNaN(start.units) || Number.isNaN(start.price)) throw new Error('Use digits, with a comma for decimals (10,92).');
+        start.cost = rpVal('#iv-a-cost');
+      } else {
+        start.contributed = rpVal('#iv-a-contrib');
+        start.value = rpVal('#iv-a-value');
+      }
+      const res = await postJson(`${API}?action=investment-account-save`, { original: null, name: sheet.val('#iv-a-name'), class: cls, start });
+      sheet.close();
+      toast(`Added ${res.name}`);
+      current = res.name;
+      await load();
+    }));
+    const del = el.querySelector('#iv-a-del');
+    if (del) del.addEventListener('click', () => {
+      const slot = el.querySelector('#iv-confirm-slot');
+      slot.innerHTML = `<div class="pk-confirm">Delete ${esc(acct.name)} from Accounts?
+        <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="iv-a-del-yes">Delete account</button></div></div>`;
+      const yes = slot.querySelector('#iv-a-del-yes');
+      yes.focus();
+      yes.addEventListener('click', () => sheet.busy(yes, async () => {
+        await postJson(`${API}?action=investment-account-delete`, { name: acct.name });
+        sheet.close();
+        toast('Deleted');
+        current = null;
+        await load();
+      }));
+    });
+  }
+
+  BottomNav.mount(document.getElementById('bnv-root'), { active: 'accounts' });
+  KeyboardNav.mount();
+  load();
+})();
+</script>
+</body>
+</html>

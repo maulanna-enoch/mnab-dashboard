@@ -38,6 +38,46 @@ Opened from Home's "Owed to the future" card. Two tabs (`?tab=registry`):
   formula). `STEAL_TYPES` there mirrors `STEALS_CONFIG.types` in
   `apps-script/Steals.gs`: change both together.
 
+### Investments (`/investments`)
+
+Opened from the sidebar's More list, or the Investments section of the
+Accounts page (phones). Investment accounts are off the budget: their value
+never reaches Left this week, envelopes or the hole. Rules in
+`api/_lib/investments.js`.
+
+- **Which accounts**: Accounts rows whose Type contains "invest", e.g.
+  `Investment`, or `Investment: Reksa dana` (the part after the colon is the
+  class the allocation bar groups by). They're listed in their own group in
+  the sidebar and on the Accounts page, with what they're worth. Money moved
+  in or out is still a Transfer in `transactions`, as usual.
+- **Setup, all from the page**: *+ Add account* (or *+ Add* on the Accounts
+  page, which opens `/investments?new=1`) writes the Accounts row (Name, and
+  Type `Investment[: class]`) and an optional starting point to the log:
+  *Balance* = what you put in so far (a Buy) and what it's worth now (a
+  Value; alone, it counts as put in too); *Units × price* = units held, what
+  you paid (units x price when blank) and today's price. *Edit* on an
+  account changes its class, or deletes it while it has no transactions and
+  no logged activities (`POST ?action=investment-account-save` /
+  `investment-account-delete`). Names can't be changed from the page: the
+  name is also the SOF on transactions and the Source on Steals rows. An
+  account with no buy or sell yet offers units on its first Buy.
+- **The log**: an `Investments` tab, created on the first save: Date,
+  Account, Type (Buy / Sell / Income / Price / Value), Units, Price, Amount,
+  Notes, Steal. An account with units is valued at units x the latest price;
+  one without (deposito, SBN) at its latest Value row plus later Buys minus
+  Sells.
+- **List**: total value, contributed, gain, XIRR; market moves since your
+  last review (the day of your previous visit, per device; pick another day
+  with the date field), split from money added / withdrawn / income;
+  contributed vs value at each month end; allocation; the accounts.
+- **Account** (`?account=`): value, units x price, average cost, gain, XIRR,
+  and its activities with add / edit / delete
+  (`POST /api/accounts-list?action=investment-save` / `investment-delete`).
+  A Sell marked "pays for spending" also logs a Steal (type
+  Penarikan RD/Tbgn) in the Steals log; a Buy marked "puts back a steal"
+  logs a Payback.
+- Prices older than 7 days (35 for a balance-only account) are flagged.
+
 ### Settings (`/settings`)
 
 Every key of the Settings tab below, grouped, with its value (or default) and

@@ -1,6 +1,22 @@
-const { fetchAccountRows, fetchTransactionRows } = require('./_lib/sheets');
+const { fetchAccountRows, fetchTransactionRows, fetchTabWithHeader, getWriteSheetsClient } = require('./_lib/sheets');
 const { getSheetsClient, getLastReconciledTimestamps } = require('./_lib/reconcile');
 const { jakartaToday, isoFromDay } = require('./_lib/week');
+const investments = require('./_lib/investments');
+const { ManageError } = require('./_lib/manage');
+
+// GET  (no query)              -> every Accounts row + lastReconciledAt
+// GET  ?balances=1             -> name, type, running balance (sidebar);
+//                                 investment accounts also carry `value`
+// GET  ?action=investments     -> the /investments page (api/_lib/investments.js)
+//      &since=YYYY-MM-DD       -> also the market move since that day
+// POST ?action=investment-save   { rowNumber | null, original, activity, steal }
+// POST ?action=investment-delete { rowNumber, original }
+// POST ?action=investment-account-save   { original | null, name, class, start }
+// POST ?action=investment-account-delete { name }
+//   original = { date, account, type, amount } as the page showed them; a
+//   row that no longer matches is refused with 409.
+// Investments live here (not in their own /api file) because of the Vercel
+// Hobby 12-function cap.
 
 // Running balance per account: every row of the account dated today
 // (Jakarta) or earlier, Income counting as money in. Same sum as the
@@ -16,18 +32,88 @@ function runningBalances(rows, todayIso) {
   return out;
 }
 
+async function readInvestments(accounts, options) {
+  const values = await fetchTabWithHeader(getSheetsClient(), `'${investments.INVESTMENTS_TAB}'!A1:Z`);
+  const { rows, skipped } = investments.parseActivities(values);
+  return { ...investments.computeInvestments(accounts, rows, options), tabFound: values !== null, skippedRows: skipped };
+}
+
+const isIso = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+
+async function actionInvestments(req, res) {
+  const today = isoFromDay(jakartaToday());
+  const since = isIso(req.query.since) ? req.query.since : null;
+  const accounts = await fetchAccountRows();
+  const data = await readInvestments(accounts, { today, since });
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ...data, types: investments.TYPES, staleDays: investments.STALE_DAYS, updatedAt: new Date().toISOString() });
+}
+
+async function actionInvestmentWrite(req, res, action) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: `Use POST for ?action=${action}` });
+    return;
+  }
+  try {
+    const sheets = getWriteSheetsClient();
+    let result;
+    if (action === 'investment-save') {
+      const accounts = await fetchAccountRows();
+      const names = accounts.filter((a) => investments.isInvestmentType(a.type)).map((a) => a.name);
+      result = await investments.saveActivity(sheets, req.body || {}, names);
+    } else if (action === 'investment-delete') {
+      result = await investments.deleteActivity(sheets, req.body || {});
+    } else if (action === 'investment-account-save') {
+      result = await investments.saveAccount(sheets, req.body || {});
+    } else {
+      const name = String((req.body && req.body.name) || '').trim().toLowerCase();
+      const rows = await fetchTransactionRows();
+      const usedBy = rows.filter((r) => String(r.sof || '').trim().toLowerCase() === name).length;
+      result = await investments.deleteAccount(sheets, req.body || {}, usedBy);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof ManageError) {
+      res.status(err.status).json({ error: err.message, setupNeeded: err.setupNeeded });
+      return;
+    }
+    throw err;
+  }
+}
+
 module.exports = async (req, res) => {
   try {
+    const action = req.query && req.query.action;
+    if (action === 'investments') return await actionInvestments(req, res);
+    if (/^investment-(account-)?(save|delete)$/.test(action || '')) return await actionInvestmentWrite(req, res, action);
+
     // ?balances=1 -- the desktop sidebar's account list (shared/bottom-nav.js):
     // name, type and running balance only, summed here so the sidebar never
-    // downloads the whole transaction list. Lives in this file (not its own
-    // /api file) because of the Vercel Hobby 12-function cap.
+    // downloads the whole transaction list. Investment accounts also get
+    // `value` (what they're worth, from the Investments tab).
     if (req.query && req.query.balances) {
       const [accounts, rows] = await Promise.all([fetchAccountRows(), fetchTransactionRows()]);
-      const sums = runningBalances(rows, isoFromDay(jakartaToday()));
+      const today = isoFromDay(jakartaToday());
+      const sums = runningBalances(rows, today);
+      let values = {};
+      if (accounts.some((a) => investments.isInvestmentType(a.type))) {
+        try {
+          const inv = await readInvestments(accounts, { today });
+          inv.accounts.forEach((a) => { values[a.name] = a.value; });
+        } catch (err) {
+          console.error('Investment values skipped (non-fatal):', err);
+          values = {};
+        }
+      }
       res.setHeader('Cache-Control', 'no-store');
       res.status(200).json({
-        accounts: accounts.map((a) => ({ name: a.name, type: a.type, balance: sums[String(a.name).trim()] || 0 })),
+        accounts: accounts.map((a) => {
+          const out = { name: a.name, type: a.type, balance: sums[String(a.name).trim()] || 0 };
+          if (investments.isInvestmentType(a.type)) out.value = values[a.name] === undefined ? null : values[a.name];
+          return out;
+        }),
         updatedAt: new Date().toISOString(),
       });
       return;
