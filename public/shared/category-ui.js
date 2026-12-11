@@ -131,7 +131,7 @@
     if (sp.error) return `<span class="ctg-chip ctg-split-bad" title="${escapeHtml(sp.error)}">Split ≠</span>`;
     const names = [];
     sp.lines.forEach((l) => { if (l.category && names.indexOf(l.category) < 0) names.push(l.category); });
-    const title = sp.lines.map((l) => `${l.category} ${Number(l.amount || 0).toLocaleString('id-ID')}`).join(' · ');
+    const title = sp.lines.map((l) => `${l.category} ${Money.plain(l.amount)}`).join(' · ');
     const keep = max || 2;
     const shown = names.slice(0, keep).map((n) => nameChip(n, { title })).join(' ');
     const more = names.length > keep ? ` <span class="ctg-chip ctg-split-more" title="${escapeHtml(title)}">+${names.length - keep}</span>` : '';

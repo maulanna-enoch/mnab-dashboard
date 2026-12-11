@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
 <script src="/shared/theme.js"></script>
+<script src="/shared/money.js"></script>
 <link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -110,13 +111,9 @@
   const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
   const amt = (html) => `<span class="iv-amt">${html}</span>`;
 
-  // 12,3jt / 850rb / 1,2M, signed when asked.
+  // Rp12,3jt / Rp850rb / Rp1,2M, signed when asked.
   function short(n, signed) {
-    if (n == null) return '–';
-    const a = Math.abs(n);
-    const f = (x) => x.toLocaleString('id-ID', { maximumFractionDigits: x < 10 ? 2 : 1 });
-    const s = a >= 1e9 ? `${f(a / 1e9)}M` : a >= 1e6 ? `${f(a / 1e6)}jt` : a >= 1e3 ? `${Math.round(a / 1e3)}rb` : String(Math.round(a));
-    return (n < 0 ? '−' : signed && n > 0 ? '+' : '') + s;
+    return n == null ? '–' : Money.short(n, { signed });
   }
   const signedRp = (n) => (n > 0 ? '+' : '') + rp(n);
   // Short on phones, exact rupiah from 1024px (CSS picks one). Escaped.

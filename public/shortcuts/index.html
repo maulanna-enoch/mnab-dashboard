@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
 <script src="/shared/theme.js"></script>
+<script src="/shared/money.js"></script>
 <link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -121,7 +122,7 @@
   let categories = [];  // [{ name, group, active }]
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  const rp = (n) => Money.full(n);
   // "." is a thousands separator, never a decimal point (rupiah are whole).
   const digits = (s) => String(s || '').replace(/\D/g, '');
   const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };

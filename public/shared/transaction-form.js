@@ -443,7 +443,7 @@
   }
 
   function formatRp(n) {
-    return 'Rp' + formatAmountDisplay(String(Math.round(Math.abs(n))));
+    return Money.full(Math.abs(n));
   }
 
   // dd/mm/yyyy -- the project's display convention for dates.
@@ -918,7 +918,7 @@
       setHtml(state.spreadHintEl, 'Enter an amount and date to see the weekly split.');
       return;
     }
-    const rp = (n) => 'Rp ' + formatAmountDisplay(String(n));
+    const rp = (n) => Money.full(n);
     const tail = plan.lastPart !== plan.per && state.spreadN > 1 ? ` (last week ${rp(plan.lastPart)})` : '';
     const range = `${shortDate(plan.first)} – ${shortDate(plan.last)}`;
     setHtml(state.spreadHintEl, income
@@ -2435,7 +2435,7 @@
   }
 
   async function sendAdd(payload, remember) {
-    const label = `${payload.payee} Rp ${formatAmountDisplay(payload.amount)}`;
+    const label = `${payload.payee} ${Money.full(payload.amount)}`;
     showToast(`Saving ${label}…`, 0);
     let data = {};
     try {

@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
 <script src="/shared/theme.js"></script>
+<script src="/shared/money.js"></script>
 <link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -213,14 +214,11 @@
     const openRows = new Set(); // which list rows are open, kept across reloads
 
     function formatIDR(value) {
-      return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value || 0);
+      return Money.full(value);
     }
-    // Short form for tight spots (bar axis): Rp 12,4 jt.
+    // Short form for tight spots (bar axis): Rp12,4jt.
     function shortIDR(v) {
-      const a = Math.abs(v || 0);
-      if (a >= 1e6) return `Rp ${(a / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 })} jt`;
-      if (a >= 1e3) return `Rp ${Math.round(a / 1e3).toLocaleString('id-ID')} rb`;
-      return formatIDR(a);
+      return Money.short(Math.abs(v || 0));
     }
     function esc(str) {
       return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

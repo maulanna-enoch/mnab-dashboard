@@ -43,7 +43,7 @@
     return true;
   }
 
-  function fmt(n) { return 'Rp ' + Math.round(n).toLocaleString('id-ID'); }
+  function fmt(n) { return Money.full(n); }
 
   function mount(el, opts) {
     const o = opts || {};
