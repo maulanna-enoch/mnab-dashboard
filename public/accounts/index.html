@@ -3171,7 +3171,7 @@
   // convention the amount inputs use, so a "5.000.000" typed in doesn't
   // come back as "5,000,000" one line below it.
   function rcNum(value) {
-    return Money.plain(value);
+    return Money.plain(value, { reveal: true });
   }
 
   let rcStatementTouched = false;

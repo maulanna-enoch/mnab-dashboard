@@ -29,8 +29,9 @@
  * it's older than BAL_FRESH_MS. Any successful POST to a transactions-* or
  * reconcile API clears the cache and refetches, so a save on any page shows
  * in the sidebar without each page having to say so. The list is fetched
- * only while the sidebar is showing (>= 1024px). The eye button hides every
- * amount (html.mnab-amounts-hidden, saved per device).
+ * only while the sidebar is showing (>= 1024px). The eye button (sidebar,
+ * and the end of the bottom bar on phones) toggles Hide Amounts for every
+ * page: the setting lives in shared/money.js (Money.toggle()).
  *
  * The Accounts page hands over account clicks with
  * BottomNav.setAccountHandler(fn) (opens the detail in place, no reload)
@@ -82,7 +83,6 @@
 
   const BAL_CACHE_KEY = 'mnab-side-balances';
   const BAL_FRESH_MS = 60 * 1000;
-  const HIDE_KEY = 'mnab-hide-amounts';
   const COLLAPSE_KEY = 'mnab-side-acct-collapsed';
   const WIDE = '(min-width: 1024px)';
   const EYE = '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>';
@@ -110,12 +110,8 @@
   };
 
   function amountsHidden() {
-    return readJSON('localStorage', HIDE_KEY) === true;
+    return global.Money.isHidden();
   }
-  function applyHidden(hidden) {
-    document.documentElement.classList.toggle('mnab-amounts-hidden', hidden);
-  }
-  applyHidden(amountsHidden());
 
   // Same test as the Accounts page's grouping.
   function isCredit(type) {
@@ -142,7 +138,7 @@
     const cr = credit && balance < -0.5 ? ' CR' : '';
     const text = shortIDR(balance) + cr;
     const full = fullIDR(Math.abs(balance)) + cr;
-    return `<span class="bnv-amt${owed ? ' bnv-owed' : ''}" data-full="${escapeHTML(full)}"><span class="bnv-amt-val">${escapeHTML(text)}</span><span class="bnv-amt-mask" aria-label="Hidden">Rp ••••</span></span>`;
+    return `<span class="bnv-amt${owed ? ' bnv-owed' : ''}" data-full="${escapeHTML(full)}"><span class="bnv-amt-val">${escapeHTML(text)}</span></span>`;
   }
 
   function groupHTML(id, label, list, collapsed) {
@@ -200,14 +196,15 @@
       </div>`;
   }
 
+  // Every eye button: the sidebar's and the bottom bar's.
   function renderEye() {
-    if (!side.root) return;
-    const btn = side.root.querySelector('.bnv-eye');
     const hidden = amountsHidden();
-    btn.setAttribute('aria-pressed', String(hidden));
-    btn.setAttribute('aria-label', hidden ? 'Show amounts' : 'Hide amounts');
-    btn.title = hidden ? 'Show amounts' : 'Hide amounts';
-    btn.querySelector('svg').innerHTML = hidden ? EYE_OFF : EYE;
+    document.querySelectorAll('.bnv-eye').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(hidden));
+      btn.setAttribute('aria-label', hidden ? 'Show amounts' : 'Hide amounts');
+      btn.title = hidden ? 'Show amounts' : 'Hide amounts';
+      btn.querySelector('svg').innerHTML = hidden ? EYE_OFF : EYE;
+    });
   }
 
   function loadBalances(force) {
@@ -265,13 +262,6 @@
     if (!side.root) return;
     renderEye();
     side.root.addEventListener('click', (e) => {
-      if (e.target.closest('.bnv-eye')) {
-        const hidden = !amountsHidden();
-        writeJSON('localStorage', HIDE_KEY, hidden);
-        applyHidden(hidden);
-        renderEye();
-        return;
-      }
       const head = e.target.closest('button.bnv-acct-group-head');
       if (head) {
         const group = head.parentElement;
@@ -293,10 +283,6 @@
     side.root.addEventListener('mouseover', (e) => {
       const amt = e.target.closest('.bnv-amt');
       if (amt) amt.title = amountsHidden() ? '' : amt.getAttribute('data-full');
-    });
-    // Another tab changed the eye setting.
-    global.addEventListener('storage', (e) => {
-      if (e.key === HIDE_KEY) { applyHidden(amountsHidden()); renderEye(); }
     });
     renderAccounts();
     if (!global.matchMedia) { loadBalances(false); return; }
@@ -381,6 +367,10 @@
     else global.location.href = '/?add=1';
   }
 
+  function barEyeHTML() {
+    return '<button type="button" class="bnv-eye bnv-bar-eye"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"></svg></button>';
+  }
+
   function tabHTML(tab, active) {
     const isActive = tab.id === active;
     return `
@@ -393,10 +383,14 @@
   function mount(rootEl, options) {
     const opts = options || {};
     const active = opts.active || 'home';
-    rootEl.innerHTML = `<nav class="bnv-bar">${TABS.map((t) => tabHTML(t, active)).join('')}</nav>${sideHTML(active)}`;
+    rootEl.innerHTML = `<nav class="bnv-bar">${TABS.map((t) => tabHTML(t, active)).join('')}${barEyeHTML()}</nav>${sideHTML(active)}`;
     const add = rootEl.querySelector('#bnv-side-add');
     if (add) add.addEventListener('click', onAdd);
     wireAccounts(rootEl);
+    renderEye();
+    rootEl.addEventListener('click', (e) => {
+      if (e.target.closest('.bnv-eye')) global.Money.toggle();
+    });
   }
 
   // more(): the pages with no tab, for phone entry points (Home's More list).
