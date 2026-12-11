@@ -134,3 +134,13 @@
 /* Cards sit on a near-white page in light mode: give them an edge. */
 :root[data-theme="light"] .card,
 :root[data-theme="light"] .pk-panel { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 1px rgba(0, 0, 0, 0.04); }
+
+/* iOS gives date/month inputs an intrinsic width wider than a phone's field,
+   and centred text. Every page loads this file, so every date input gets the
+   fix whatever its class; :where() keeps it at zero specificity so a page can
+   still size its own fields (width, flex, display). Don't remove: the bug came
+   back three times when the fix lived only in per-class rules (#239). */
+:where(input[type="date"], input[type="month"]) {
+  -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; text-align: left;
+}
+:where(input[type="date"], input[type="month"])::-webkit-date-and-time-value { text-align: left; }
