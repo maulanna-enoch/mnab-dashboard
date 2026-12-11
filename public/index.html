@@ -287,6 +287,16 @@
   .he-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .he-head .label { margin-bottom: 0; }
   .he-cycle { font-size: 0.78rem; color: var(--muted); flex: 1; text-align: right; }
+  .he-cycle a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 2px; padding: 6px 0; }
+  .he-cycle a svg { width: 12px; height: 12px; }
+  /* Payday banner (around payday only): opens /payday. */
+  a.card.hm-payday:not([hidden]) { display: flex; }
+  .hm-payday { align-items: center; gap: 12px; text-decoration: none; color: var(--text); border: 1px solid var(--good-border); background: var(--left-bg); padding: 14px 16px; min-height: 56px; }
+  .hm-payday .hp-main { flex: 1; min-width: 0; }
+  a.card.hm-payday:hover { background: var(--left-bg); }
+  .hm-payday .hp-title { font-weight: 700; }
+  .hm-payday .hp-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
+  .hm-payday svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
   .he-manage { font-size: 0.8rem; color: var(--muted); text-decoration: none; padding: 6px 0 6px 8px; display: inline-flex; align-items: center; gap: 2px; }
   .he-manage svg { width: 14px; height: 14px; }
   /* Phones: the pay cycle drops under the title and shows dates only. */
@@ -317,6 +327,12 @@
 </head>
 <body>
   <div class="app-title">MNAB · Maulanna Needs A Budget</div>
+
+  <!-- Payday banner: from 3 days before payday to 3 days after it. -->
+  <a class="card hm-payday" id="hm-payday" href="/payday" hidden>
+    <span class="hp-main"><div class="hp-title" id="hm-payday-title">Payday</div><div class="hp-sub" id="hm-payday-sub"></div></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </a>
 
   <!-- WS5 hero: "Left this week" from GET /api/cashflow-summary?action=week (WS4). -->
   <div class="card" id="hm-week-card">
@@ -475,9 +491,44 @@
         : `${dayMonth(a)} – ${dayMonth(b)}`;
     }
     // Envelopes header: full on wide screens, dates only on phones (CSS picks one).
+    // The pay cycle links to /payday.
     function cycleLabel(c) {
-      return `<span class="he-cyc-long">Pay cycle ${escapeHtml(shortDay(c.payday))} – ${escapeHtml(shortDay(c.end))}</span>`
-        + `<span class="he-cyc-short">${escapeHtml(dayMonth(c.payday))} – ${escapeHtml(dayMonth(c.end))}</span>`;
+      return `<a href="/payday" aria-label="Pay cycle ${escapeHtml(dayMonth(c.payday))} – ${escapeHtml(dayMonth(c.end))}: open Payday">`
+        + `<span class="he-cyc-long">Pay cycle ${escapeHtml(shortDay(c.payday))} – ${escapeHtml(shortDay(c.end))}</span>`
+        + `<span class="he-cyc-short">${escapeHtml(dayMonth(c.payday))} – ${escapeHtml(dayMonth(c.end))}</span>`
+        + `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`;
+    }
+    // Payday banner: shown from PAYDAY_BANNER_DAYS before the next payday to
+    // PAYDAY_BANNER_DAYS after the last one. Paydays come from the pay cycle
+    // (the week response's envelopes.cycle); without one, the 25th. Dates only,
+    // no extra request.
+    const PAYDAY_BANNER_DAYS = 3;
+    function renderPaydayBanner(cycle) {
+      const el = document.getElementById('hm-payday');
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      let last = cycle && parseIsoDay(cycle.payday);
+      let next = cycle && parseIsoDay(cycle.end);
+      if (next) next = new Date(next.getFullYear(), next.getMonth(), next.getDate() + 1);
+      if (!last || !next) {
+        const y = today.getFullYear(), m = today.getMonth();
+        last = today.getDate() >= 25 ? new Date(y, m, 25) : new Date(y, m - 1, 25);
+        next = new Date(last.getFullYear(), last.getMonth() + 1, 25);
+      }
+      const DAY = 86400000;
+      const since = Math.round((today - last) / DAY);
+      const until = Math.round((next - today) / DAY);
+      const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      let title = null;
+      let day = null;
+      if (until >= 1 && until <= PAYDAY_BANNER_DAYS) { title = `Payday in ${until} day${until === 1 ? '' : 's'}`; day = next; }
+      else if (until === 0 || since === 0) { title = 'Payday today'; day = until === 0 ? next : last; }
+      else if (since >= 1 && since <= PAYDAY_BANNER_DAYS) { title = 'Payday'; day = last; }
+      el.hidden = !title;
+      if (!title) return;
+      document.getElementById('hm-payday-title').textContent = title;
+      document.getElementById('hm-payday-sub').textContent = shortDay(iso(day));
+      el.setAttribute('aria-label', `${title}, ${shortDay(iso(day))}: open Payday`);
     }
     function longDay(s) {
       const d = parseIsoDay(s);
@@ -700,6 +751,7 @@
       const card = document.getElementById('he-card');
       const body = document.getElementById('he-body');
       const cycleEl = document.getElementById('he-cycle');
+      renderPaydayBanner(env && env.cycle);
       if (!env || env.setupNeeded) { card.hidden = true; return; }
       card.hidden = false;
       cycleEl.innerHTML = env.cycle ? cycleLabel(env.cycle) : '';
