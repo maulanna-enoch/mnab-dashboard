@@ -597,10 +597,12 @@
     }
 
     // Spread expenses coming off this week's allowance: "−Rp 300.000 spread
-    // expenses", opening to one line per purchase (week n of N on each row).
+    // expenses", opening to one line per purchase (week n of N on each row),
+    // biggest part this week first.
     function renderSpreadExpenses(w) {
       const el = document.getElementById('hm-spreadexp');
-      const parts = (w && w.spreadExpenses) || [];
+      const parts = ((w && w.spreadExpenses) || []).slice()
+        .sort((a, b) => (b.thisWeek || 0) - (a.thisWeek || 0) || (b.amount || 0) - (a.amount || 0));
       if (!w) { el.hidden = true; return; }
       el.hidden = false;
       document.getElementById('hm-spreadexp-summary').innerHTML = w.spreadOut > 0 && parts.length
