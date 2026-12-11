@@ -223,8 +223,11 @@
     .alw-grab { display: none; }
     .alw-head { padding-top: 12px; }
   }
+  /* Room for the panel goes on <html>, as html.txf-docked does: padding
+     .wrap instead shrinks its max-width column, still centred in the whole
+     window, so wide screens got a squeezed page between two gaps. */
   @media (min-width: 1280px) {
-    html.alw-docked .wrap { padding-right: 380px; }
+    html.alw-docked { padding-right: 380px; }
     html.alw-docked .alw-sheet { box-shadow: none; }
   }
   @media (min-width: 900px) {
