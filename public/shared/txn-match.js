@@ -72,7 +72,7 @@
     return `${d}/${m}/${y}`;
   }
   function describe(t) {
-    return `"${t.payee || '(no payee)'}" · ${t.sof || '-'} · ${shortDate(t.date)}`;
+    return `"${Money.payee(t.payee) || '(no payee)'}" · ${t.sof || '-'} · ${shortDate(t.date)}`;
   }
 
   // Confirmation text for the bulk bar.

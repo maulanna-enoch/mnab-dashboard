@@ -308,13 +308,13 @@
     function renderIncome(d) {
       const s = d.salary;
       const meta = s.source === 'transaction'
-        ? [s.payee, s.sof, `credited ${dayMonth(s.date)}`].filter(Boolean).join(' · ')
+        ? [Money.payee(s.payee), s.sof, `credited ${dayMonth(s.date)}`].filter(Boolean).join(' · ')
           + (d.period.startSource === 'transaction' && d.period.start !== d.period.nominalStart ? ` (payday ${dayMonth(d.period.nominalStart)})` : '')
         : 'Expected · not in transactions yet';
       const ex = d.extraIncome;
       document.getElementById('inc').innerHTML = `
         <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
-        ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([i.payee, dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
+        ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([Money.payee(i.payee), dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
         ${ex.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
     }
 
@@ -370,7 +370,7 @@
     }
     function bankRow(d) {
       const b = d.bank;
-      const items = b.items.map((i) => `<li><div><div class="name">${esc(i.payee || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
+      const items = b.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
       const body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">None so far.</div>';
       return row('bank', 'Day-to-day from bank', `${plural(b.count, 'transaction')} so far`, b.total, b.pct, body);

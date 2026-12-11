@@ -2435,7 +2435,7 @@
   }
 
   async function sendAdd(payload, remember) {
-    const label = `${payload.payee} ${Money.full(payload.amount)}`;
+    const label = `${Money.payee(payload.payee)} ${Money.full(payload.amount)}`;
     showToast(`Saving ${label}…`, 0);
     let data = {};
     try {

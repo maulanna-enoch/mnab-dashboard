@@ -5,14 +5,20 @@
  *   Money.short(n, { signed })  "Rp26,1jt" / "Rp850rb" / "Rp1,2M" / "Rp500"
  *   Money.plain(n, { signed })  "1.234.567"     (figures printed beside an
  *                                                 amount input, no "Rp")
+ *   Money.payee(name)           the name as is; "Gr•••" while hidden
+ *   Money.note(text)            the text as is; "••••" while hidden
  *
  * Amounts are rounded to whole rupiah. Negative values get a real minus
  * sign (U+2212, "−Rp 1.234"); { signed: true } also puts "+" on positives.
  * null / undefined / NaN format as 0, so no page prints "Rp NaN".
  *
- * Hide Amounts: while it's on (per device, localStorage mnab-hide-amounts)
- * every call returns a mask instead -- "Rp ••••", "Rp••••", "••••" -- sign
- * included, and <html> carries .mnab-amounts-hidden. { reveal: true } skips
+ * Hide Amounts and Payees: while it's on (per device, localStorage
+ * mnab-hide-amounts) every call returns a mask instead -- "Rp ••••",
+ * "Rp••••", "••••" (sign included), a payee's first two characters plus
+ * "•••", a whole note as "••••" -- and <html> carries .mnab-amounts-hidden.
+ * Empty payees and notes stay empty, so callers keep their "(no payee)".
+ * Pages that manage payees (the Add/Edit form, Payees & rules, inline
+ * table editors) show real names. { reveal: true } skips
  * the mask: for places where you type or check an amount (the Add/Edit
  * form, the reconcile sheet). Money.toggle() / setHidden() save the choice
  * and reload the page so everything re-renders; with a sheet open (.open)
@@ -91,6 +97,16 @@
     return signOf(n, opts) + 'Rp' + shortAbs(Math.abs(n));
   }
 
+  function payee(name, opts) {
+    const s = name == null ? '' : String(name);
+    if (!s.trim() || !masked(opts)) return s;
+    return Array.from(s.trim()).slice(0, 2).join('') + '\u2022\u2022\u2022';
+  }
+  function note(text, opts) {
+    const s = text == null ? '' : String(text);
+    return s.trim() && masked(opts) ? MASK : s;
+  }
+
   // Reload so every page re-renders through the formatters above. An open
   // sheet (the shared .open convention) may hold unsaved input: wait.
   let waitTimer = null;
@@ -120,5 +136,5 @@
     });
   }
 
-  root.Money = { full, short, plain, isHidden, setHidden, toggle };
+  root.Money = { full, short, plain, payee, note, isHidden, setHidden, toggle };
 })(typeof window !== 'undefined' ? window : globalThis);

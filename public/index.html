@@ -573,7 +573,7 @@
         : txns;
       document.querySelectorAll('#hm-week-details [data-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.sort === weekSort)));
       document.getElementById('hm-week-txns').innerHTML = shown.length ? shown.map((t) => `
-        <li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(t.rowNumber)}"><span class="hm-txn-payee">${escapeHtml(t.payee || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${splitNote(t)}${spreadNote(t)}</span>
+        <li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(t.rowNumber)}"><span class="hm-txn-payee">${escapeHtml(Money.payee(t.payee) || '(no payee)')}<span class="hm-txn-date">${escapeHtml(shortDay(t.date))}</span>${splitNote(t)}${spreadNote(t)}</span>
         <span class="hm-txn-amt"${t.amount < 0 ? ' style="color:var(--accent)" title="Refund: income with a spending category"' : ''}>${formatIDR(t.amount)}</span></button></li>`).join('')
         : '<li class="hm-msg">No spending yet.</li>';
     }
@@ -591,7 +591,7 @@
         : 'Spread income';
       document.getElementById('hm-boost-list').innerHTML = boosts.map((b) => {
         const left = b.remaining > 0 ? `${formatIDR(b.remaining)} still to come, to ${shortDay(b.lastWeekEnds)}` : 'last week of it';
-        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(b.rowNumber)}"><span class="hm-boost-src">${escapeHtml(b.payee || '(no payee)')}<span class="hm-boost-detail">week ${b.weekNumber} of ${b.weeks} · ${escapeHtml(formatIDR(b.amount))} · ${escapeHtml(left)}</span></span>
+        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(b.rowNumber)}"><span class="hm-boost-src">${escapeHtml(Money.payee(b.payee) || '(no payee)')}<span class="hm-boost-detail">week ${b.weekNumber} of ${b.weeks} · ${escapeHtml(formatIDR(b.amount))} · ${escapeHtml(left)}</span></span>
         <span class="hm-txn-amt">+${escapeHtml(formatIDR(b.thisWeek))}</span></button></li>`;
       }).join('');
     }
@@ -608,7 +608,7 @@
         : 'Spread expenses';
       document.getElementById('hm-spreadexp-list').innerHTML = parts.map((p) => {
         const left = p.remaining > 0 ? `${formatIDR(p.remaining)} still to come, to ${shortDay(p.lastWeekEnds)}` : 'last week of it';
-        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(p.rowNumber)}"><span class="hm-boost-src">${escapeHtml(p.payee || '(no payee)')}<span class="hm-boost-detail">week ${p.weekNumber} of ${p.weeks} · ${escapeHtml(formatIDR(p.amount))} · ${escapeHtml(left)}</span></span>
+        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(p.rowNumber)}"><span class="hm-boost-src">${escapeHtml(Money.payee(p.payee) || '(no payee)')}<span class="hm-boost-detail">week ${p.weekNumber} of ${p.weeks} · ${escapeHtml(formatIDR(p.amount))} · ${escapeHtml(left)}</span></span>
         <span class="hm-txn-amt">−${escapeHtml(formatIDR(p.thisWeek))}</span></button></li>`;
       }).join('');
     }
@@ -774,7 +774,7 @@
 
       const biggest = (where.payees || [])[0];
       const foot = [];
-      if (biggest) foot.push(`Biggest payee: ${escapeHtml(biggest.name)} ${formatIDR(biggest.amount)}`);
+      if (biggest) foot.push(`Biggest payee: ${escapeHtml(Money.payee(biggest.name))} ${formatIDR(biggest.amount)}`);
       if (uncat && uncat.amount) foot.push(`<span class="hw-uncat">${formatIDR(uncat.amount)} has no category yet</span>`);
 
       body.innerHTML = `

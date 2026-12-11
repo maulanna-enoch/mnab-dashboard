@@ -334,7 +334,7 @@
   function paymentUndoMessage(txn, opts) {
     const d = describePayment(txn);
     const what = d.cardPayment ? 'card payment' : 'transfer';
-    const label = opts && opts.withPayee && txn.payee ? ` ("${txn.payee}")` : '';
+    const label = opts && opts.withPayee && txn.payee ? ` ("${Money.payee(txn.payee)}")` : '';
     if (d.keep.length === 2) {
       return `Undo this ${what}${label}? Both entries stay — they just go back to being normal, separate transactions.`;
     }

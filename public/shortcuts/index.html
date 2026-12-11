@@ -177,7 +177,7 @@
   }
 
   function metaOf(s) {
-    return [s.payee || 'Payee asked', s.account || 'Account asked', s.category || null, s.kind || null, s.spreadWeeks ? `${s.spreadWeeks} wks` : null]
+    return [Money.payee(s.payee) || 'Payee asked', s.account || 'Account asked', s.category || null, s.kind || null, s.spreadWeeks ? `${s.spreadWeeks} wks` : null]
       .filter(Boolean).join(' · ');
   }
 
