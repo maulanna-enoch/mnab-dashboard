@@ -75,6 +75,13 @@ button, input, select, textarea { font: inherit; }
 .pk-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pk-input { width: 100%; min-height: 44px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
 .pk-input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+/* iOS gives date/month inputs an intrinsic width (wider than a phone's
+   field) and centred text; keep them inside their box, left-aligned, as
+   transaction-form.css does for .txf-field. */
+input.pk-input[type="date"], input.pk-input[type="month"] {
+  -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left;
+}
+input.pk-input::-webkit-date-and-time-value { text-align: left; }
 .pk-suffix { display: flex; align-items: center; gap: 8px; }
 .pk-suffix span { color: var(--muted); }
 .pk-actions { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; }

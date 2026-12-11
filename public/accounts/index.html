@@ -343,6 +343,11 @@
     padding: 9px 10px;
     font-size: 14px;
   }
+  /* iOS date inputs: keep inside the sheet, left-aligned (as .pk-input). */
+  input.rc-field[type="date"] {
+    -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; min-height: 38px; text-align: left;
+  }
+  input.rc-field::-webkit-date-and-time-value { text-align: left; }
   /* The Reconcile sheet's statement amount borrows the transaction form's
      big money-input treatment (the txf-amount-* classes in
      shared/transaction-form.css, already loaded on this page for the Add
