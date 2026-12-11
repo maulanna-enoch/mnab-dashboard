@@ -24,7 +24,11 @@
 //          for an account tracked in units. Price blank = Amount / Units.
 //   Sell   money out. Same fields. Steal TRUE = it paid for spending (a
 //          Steal row was written to the Steals log when it was saved).
-//   Income coupon, interest or dividend paid out. Amount.
+//   Income coupon, interest or dividend paid out. Amount; or, on a
+//          holdings account, Units when it's paid in units (USD yield,
+//          fund units): they add to the units held, worth units x Price
+//          (blank = the latest price on or before that date). Amount, when
+//          given, overrides that worth.
 //   Price  the price per unit on that date (NAB/UP, Jago's buyback rate,
 //          the exchange's sell price, gold's buyback price). Price.
 //   Value  the whole account's value on that date, for an account with
@@ -37,16 +41,17 @@
 // ---- Numbers (computeInvestments) ----------------------------------------
 //
 //   contributed  Buy amounts - Sell amounts (money put in, net)
-//   income       Income amounts
-//   gain         value + income - contributed
+//   income       Income amounts (income in units at its worth that day)
+//   gain         value + cash income - contributed (income in units is
+//                already in the value)
 //   avgCost      moving average cost per unit: a Buy adds its amount to the
 //                cost, a Sell takes out cost at the average (the average
 //                itself doesn't change), as fund and exchange apps show it
 //   market move  change in value over a period minus the money added and
 //                plus the money withdrawn in it, so a redemption doesn't
-//                read as a loss
-//   xirr         money-weighted annual return: Buys out, Sells and Income
-//                in, today's value in. Only once the first activity is at
+//                read as a loss; income in units is taken out too
+//   xirr         money-weighted annual return: Buys out, Sells and cash
+//                Income in, today's value in. Only once the first activity is at
 //                least XIRR_MIN_DAYS old (a few weeks annualised is noise).
 // Values are worked out as of any date from the rows up to it, so history
 // (month ends) and "since last review" need no stored snapshots.
@@ -148,13 +153,33 @@ function parseActivities(values) {
 // ---- computing -------------------------------------------------------------
 
 const unitPriceOf = (r) => (r.price != null ? r.price : (r.units && r.amount != null ? r.amount / r.units : null));
+const inKind = (r) => r.type === 'Income' && r.units > 0;
+
+// Income paid in units -> r.worth (Rp): its Amount, else units x its Price,
+// else x the latest price on or before its date (the first one after when
+// there's none before). rows: one account's, oldest first.
+function priceInKindIncome(rows) {
+  const prices = rows
+    .map((r) => ({ date: r.date, p: r.type === 'Price' ? r.price : ((r.type === 'Buy' || r.type === 'Sell') && r.units ? unitPriceOf(r) : (inKind(r) ? r.price : null)) }))
+    .filter((x) => x.p != null);
+  rows.forEach((r) => {
+    if (!inKind(r)) return;
+    if (r.amount != null) { r.worth = r.amount; return; }
+    let p = r.price;
+    if (p == null) {
+      const before = prices.filter((x) => x.date <= r.date);
+      p = before.length ? before[before.length - 1].p : (prices.find((x) => x.date > r.date) || {}).p;
+    }
+    r.worth = p == null ? null : Math.round(r.units * p);
+  });
+}
 
 // One account's state from its rows (sorted by date, then row) up to and
 // including `asOf`.
 function accountState(rows, asOf) {
   const s = {
     holdings: rows.some((r) => (r.type === 'Buy' || r.type === 'Sell') && r.units),
-    units: 0, cost: 0, contributed: 0, added: 0, withdrawn: 0, income: 0,
+    units: 0, cost: 0, contributed: 0, added: 0, withdrawn: 0, income: 0, incomeInKind: 0,
     price: null, priceDate: null, lastValue: null, lastValueDate: null, flowsAfterValue: 0,
   };
   rows.forEach((r) => {
@@ -170,12 +195,16 @@ function accountState(rows, asOf) {
         s.cost -= s.cost * share;
         s.units -= r.units;
       }
+    } else if (inKind(r) && s.holdings) {
+      const worth = r.worth || 0;
+      s.units += r.units; s.cost += worth;
+      s.income += worth; s.incomeInKind += worth;
     } else if (r.type === 'Income') {
       s.income += amount;
     } else if (r.type === 'Value' && r.amount != null) {
       s.lastValue = r.amount; s.lastValueDate = r.date; s.flowsAfterValue = 0;
     }
-    const p = r.type === 'Price' ? r.price : ((r.type === 'Buy' || r.type === 'Sell') && r.units ? unitPriceOf(r) : null);
+    const p = r.type === 'Price' || inKind(r) ? r.price : ((r.type === 'Buy' || r.type === 'Sell') && r.units ? unitPriceOf(r) : null);
     if (p != null && (!s.priceDate || r.date >= s.priceDate)) { s.price = p; s.priceDate = r.date; }
   });
   if (Math.abs(s.units) < 1e-9) { s.units = 0; s.cost = 0; }
@@ -217,7 +246,7 @@ function flowsFor(rows, endValue, today) {
   rows.forEach((r) => {
     if (r.date > today || !r.amount) return;
     if (r.type === 'Buy') flows.push({ day: dayNum(r.date), amount: -r.amount });
-    else if (r.type === 'Sell' || r.type === 'Income') flows.push({ day: dayNum(r.date), amount: r.amount });
+    else if (r.type === 'Sell' || (r.type === 'Income' && !inKind(r))) flows.push({ day: dayNum(r.date), amount: r.amount });
   });
   if (endValue) flows.push({ day: dayNum(today), amount: endValue });
   return flows.sort((a, b) => a.day - b.day);
@@ -281,16 +310,17 @@ function computeInvestments(accounts, activities, options = {}) {
   const list = invest.map((a) => {
     const rows = byAccount.get(key(a.name)).sort((x, y) => x.date.localeCompare(y.date) || x.rowNumber - y.rowNumber);
     chronological.set(a.name, rows);
+    priceInKindIncome(rows);
     const s = accountState(rows, today);
     const value = s.value;
-    const gain = value == null ? null : value + s.income - s.contributed;
+    const gain = value == null ? null : value + s.income - s.incomeInKind - s.contributed;
     let move = null;
     if (since) {
       const b = accountState(rows, since);
       const added = s.added - b.added;
       const withdrawn = s.withdrawn - b.withdrawn;
       const income = s.income - b.income;
-      const market = value != null && b.value != null ? value - b.value - added + withdrawn : null;
+      const market = value != null && b.value != null ? value - b.value - added + withdrawn - (s.incomeInKind - b.incomeInKind) : null;
       move = { market, added, withdrawn, income, valueBefore: b.value };
     }
     const staleDays = s.asOf ? Math.round(dayNum(today) - dayNum(s.asOf)) : null;
@@ -310,6 +340,7 @@ function computeInvestments(accounts, activities, options = {}) {
       avgCost: s.holdings && s.units > 0 ? s.cost / s.units : null,
       contributed: Math.round(s.contributed),
       income: Math.round(s.income),
+      incomeInKind: Math.round(s.incomeInKind),
       gain: gain == null ? null : Math.round(gain),
       xirr: xirrFor(rows, value, today),
       move,
@@ -322,6 +353,7 @@ function computeInvestments(accounts, activities, options = {}) {
   const totalValue = sum(valued, (a) => a.value);
   const totalContributed = sum(list, (a) => a.contributed);
   const totalIncome = sum(list, (a) => a.income);
+  const totalInKind = sum(list, (a) => a.incomeInKind);
   const allRows = list.reduce((all, a) => all.concat(chronological.get(a.name)), []);
 
   let move = null;
@@ -358,7 +390,7 @@ function computeInvestments(accounts, activities, options = {}) {
       value: Math.round(totalValue),
       contributed: Math.round(totalContributed),
       income: Math.round(totalIncome),
-      gain: Math.round(totalValue + totalIncome - totalContributed),
+      gain: Math.round(totalValue + totalIncome - totalInKind - totalContributed),
       xirr: xirrFor(allRows, totalValue, today),
       unvalued: list.filter((a) => a.value == null).map((a) => a.name),
       stale: list.filter((a) => a.stale).map((a) => a.name),
@@ -446,6 +478,10 @@ function cleanActivity(input, accountNames) {
     a.units = positive(i.units, 'Units', false);
     a.price = positive(i.price, 'Price', false);
     if (a.price != null && a.units == null) throw new ManageError('Add the units too, or leave the price blank.');
+  } else if (type === 'Income' && numOrNull(i.units) != null) {
+    a.units = positive(i.units, 'Units', true);
+    a.price = positive(i.price, 'Price', false);
+    a.amount = positive(i.amount, 'Amount', false);
   } else if (type === 'Income' || type === 'Value') {
     a.amount = numOrNull(i.amount);
     if (a.amount == null || a.amount < 0 || (type === 'Income' && a.amount === 0)) throw new ManageError('Amount is needed.');
