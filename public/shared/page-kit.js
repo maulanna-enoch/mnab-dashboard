@@ -19,7 +19,7 @@
   const svg = (d, cls) => `<svg${cls ? ` class="${cls}"` : ''} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const rp = (n) => (n == null || n === '' ? '–' : (n < 0 ? '−' : '') + 'Rp ' + Math.abs(Math.round(n)).toLocaleString('id-ID'));
+  const rp = (n) => (n == null || n === '' ? '–' : Money.full(n));
   const digits = (s) => String(s == null ? '' : s).replace(/\D/g, '');
   const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
   // 'YYYY-MM-DD' -> dd/mm/yyyy from its parts (never via Date parsing).

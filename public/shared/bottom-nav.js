@@ -127,16 +127,11 @@
   }
 
   function fullIDR(v) {
-    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(v);
+    return Money.full(v);
   }
-  // Short rupiah for the 240px column: 850 rb, 12,3 jt, 1,2 M.
+  // Short rupiah for the 240px column: Rp850rb, Rp12,3jt, Rp1,2M.
   function shortIDR(v) {
-    const n = Math.abs(v);
-    const fmt = (x) => new Intl.NumberFormat('id-ID', { maximumFractionDigits: x < 10 ? 1 : 0 }).format(x);
-    if (n >= 1e9) return 'Rp ' + fmt(n / 1e9) + ' M';
-    if (n >= 1e6) return 'Rp ' + fmt(n / 1e6) + ' jt';
-    if (n >= 1e3) return 'Rp ' + Math.round(n / 1e3) + ' rb';
-    return 'Rp ' + Math.round(n);
+    return Money.short(Math.abs(v));
   }
 
   // A running balance (negative = money you have / card in credit) as the

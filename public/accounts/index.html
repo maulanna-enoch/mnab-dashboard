@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
 <meta name="theme-color" content="#0f1115" />
 <script src="/shared/theme.js"></script>
+<script src="/shared/money.js"></script>
 <link rel="stylesheet" href="/shared/theme.css" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -1000,10 +1001,12 @@
   }
 
   function formatIDR(value) {
-    return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(value);
+    return Money.full(value);
   }
+  // Local date parts: toISOString() is UTC, a day behind in Jakarta before 07:00.
   function todayISO() {
-    return new Date().toISOString().slice(0, 10);
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
   // Hotkeys for the confirm dialog currently open, or null when none apply
@@ -3168,7 +3171,7 @@
   // convention the amount inputs use, so a "5.000.000" typed in doesn't
   // come back as "5,000,000" one line below it.
   function rcNum(value) {
-    return Number(value).toLocaleString('id-ID');
+    return Money.plain(value);
   }
 
   let rcStatementTouched = false;
