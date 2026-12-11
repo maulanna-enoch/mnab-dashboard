@@ -201,8 +201,8 @@
     const hidden = amountsHidden();
     document.querySelectorAll('.bnv-eye').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(hidden));
-      btn.setAttribute('aria-label', hidden ? 'Show amounts' : 'Hide amounts');
-      btn.title = hidden ? 'Show amounts' : 'Hide amounts';
+      btn.setAttribute('aria-label', hidden ? 'Show amounts and payees' : 'Hide amounts and payees');
+      btn.title = hidden ? 'Show amounts and payees' : 'Hide amounts and payees';
       btn.querySelector('svg').innerHTML = hidden ? EYE_OFF : EYE;
     });
   }

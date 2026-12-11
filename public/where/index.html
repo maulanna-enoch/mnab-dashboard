@@ -474,7 +474,7 @@
       <div class="row static">
         <span class="rank num">${i + 1}</span>
         <div class="row-main">
-          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
+          <div class="row-head"><span class="row-name">${esc(Money.payee(p.name))}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
           <div class="bar"><span style="width:${barPct(p.amount, maxP)}%;background:${esc(fill(p.category))}"></span></div>
           <div class="row-meta"><span class="lhs">${dot(p.category)}<span>${esc(p.category || UNCAT)} · ${txns(p.count)}</span></span></div>
         </div>
@@ -728,7 +728,7 @@
     const payRows = pays.map((p) => `
       <div class="row static">
         <div class="row-main">
-          <div class="row-head"><span class="row-name">${esc(p.name)}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
+          <div class="row-head"><span class="row-name">${esc(Money.payee(p.name))}</span><span class="row-amt num${p.amount < 0 ? ' neg' : ''}">${esc(rp(p.amount))}</span></div>
           <div class="bar"><span style="width:${barPct(p.amount, maxP)}%;background:${esc(col)}"></span></div>
           <div class="row-meta"><span>${txns(p.count)}${x.amount > 0 && p.amount > 0 ? ' · ' + Math.round((p.amount / x.amount) * 100) + '% of category' : (p.amount < 0 ? ' · refund' : '')}</span></div>
         </div>
@@ -739,16 +739,16 @@
     const list = x.transactions || [];
     const txRows = list.slice(0, SHOW).map((t) => `
       <div class="txrow">
-        <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-split="${t.splitLine ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="${t.splitLine ? 'Edit the split of ' + esc(t.payee || 'transaction') : 'Move ' + esc(t.payee || 'transaction') + ' to another category'}">
+        <button class="row" data-row="${t.rowNumber}" data-offset="${t.offset ? '1' : ''}" data-split="${t.splitLine ? '1' : ''}" data-payee-name="${esc(t.payee || '')}" aria-label="${t.splitLine ? 'Edit the split of ' + esc(Money.payee(t.payee) || 'transaction') : 'Move ' + esc(Money.payee(t.payee) || 'transaction') + ' to another category'}">
           <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
           <div class="row-main">
-            <div class="row-name">${esc(t.payee || '(no payee)')}</div>
+            <div class="row-name">${esc(Money.payee(t.payee) || '(no payee)')}</div>
             <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}${t.splitLine ? `<span class="tag-split">Split ${t.splitLine}/${t.splitCount}</span>` : ''}${t.splitMemo ? `<span>${esc(t.splitMemo)}</span>` : ''}</span></div>
             ${t.spread ? `<div class="row-meta spread-note">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${esc(rp(t.spread.total))}</div>` : ''}
           </div>
           <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
         </button>
-        <button class="edit-btn" data-edit-row="${t.rowNumber}" aria-label="Edit ${esc(t.payee || 'transaction')}" title="Edit transaction">${ICON.edit}</button>
+        <button class="edit-btn" data-edit-row="${t.rowNumber}" aria-label="Edit ${esc(Money.payee(t.payee) || 'transaction')}" title="Edit transaction">${ICON.edit}</button>
       </div>`).join('');
     const txLink = `/transactions/?category=${encodeURIComponent(isUncat ? '__uncat' : x.name)}`;
     const txMore = list.length > SHOW
@@ -816,7 +816,7 @@
       // One line of a split: its category is changed in the split itself.
       if (b.dataset.split) { openEditor(Number(b.dataset.row), b); return; }
       const choice = await CategoryUI.pick({
-        title: `Category for ${b.dataset.payeeName || 'this transaction'}`,
+        title: `Category for ${Money.payee(b.dataset.payeeName) || 'this transaction'}`,
         current: d.detail.name === UNCAT ? '' : d.detail.name,
         type: b.dataset.offset ? 'Income' : 'Expense',
         allowAuto: true,

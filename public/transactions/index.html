@@ -829,7 +829,7 @@
       let choice;
       try {
         choice = await CategoryUI.pick({
-          title: live.length === 1 ? `Category · ${live[0].payee}` : `Category for ${live.length} transactions`,
+          title: live.length === 1 ? `Category · ${Money.payee(live[0].payee)}` : `Category for ${live.length} transactions`,
           current: current || (live.length === 1 ? live[0].category : null),
           type: CategoryUI.typeFor(live),
           allowAuto: true,
@@ -1311,8 +1311,8 @@
         const isUpcoming = t.date > todayStr;
         const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
         const statusHtml = t.cleared === 'Cleared' ? '☑️' : '';
-        const payee = t.payee || '';
-        const notes = t.notes || '';
+        const payee = Money.payee(t.payee || '');
+        const notes = Money.note(t.notes || '');
         // Pending (issue #49): a Confirm button here is the "lightweight
         // one-field update" path the issue asks for -- see
         // confirmPendingTransaction() below, which hits transactions-update
@@ -1873,7 +1873,7 @@
     // the full Add/Edit sheet's own Delete link already use, so there's a
     // single place that talks to /api/transactions-delete.
     function txtKbdHandleDelete(txn) {
-      showTxtKbdConfirm(`Delete "${txn.payee}"?`, () => txtKbdDoDelete(txn));
+      showTxtKbdConfirm(`Delete "${Money.payee(txn.payee)}"?`, () => txtKbdDoDelete(txn));
     }
 
     async function txtKbdDoDelete(txn) {
@@ -2035,7 +2035,7 @@
     // dialog (D confirms / C cancels) the table branch uses, so the delete
     // flow stays keyboard-operable end to end in this view too.
     function lstKbdHandleDelete(txn) {
-      showTxtKbdConfirm(`Delete "${txn.payee}"?`, () => lstKbdDoDelete(txn));
+      showTxtKbdConfirm(`Delete "${Money.payee(txn.payee)}"?`, () => lstKbdDoDelete(txn));
     }
 
     async function lstKbdDoDelete(txn) {
@@ -2742,7 +2742,7 @@
             <label class="blk-row-check-wrap"><input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} /></label>
             <div class="txn-row-main">
               <div>
-                <div class="txn-name">${t.payee}</div>
+                <div class="txn-name">${Money.payee(t.payee)}</div>
                 <div class="txn-meta">${txnPillsHTML(t)} ${metaBits.join(' &middot; ')}</div>
               </div>
               <div class="txn-amount-block">

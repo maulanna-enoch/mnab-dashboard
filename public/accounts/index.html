@@ -1968,7 +1968,7 @@
     const isPayment = isLinkedLeg(txn);
     const message = isPayment
       ? SwipeActions.paymentUndoMessage(txn, { withPayee: true })
-      : `Delete "${txn.payee}"?`;
+      : `Delete "${Money.payee(txn.payee)}"?`;
     showConfirm(
       message,
       async () => {
@@ -2199,8 +2199,8 @@
       const isUpcoming = !!(t.date && t.date > todayStr);
       const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
       const statusHtml = t.isCleared ? '☑️' : '';
-      const payee = t.payee || '';
-      const notes = t.notes || '';
+      const payee = Money.payee(t.payee || '');
+      const notes = Money.note(t.notes || '');
       const pendingHtml = t.pending ? '<button type="button" class="txn-confirm-btn" title="Confirm this pending transaction">Confirm</button>' : '';
       const isTransfer = isLinkedLeg(t);
       // Transfer legs aren't inline-editable (see the .dtx-transfer-row CSS
@@ -2542,7 +2542,7 @@
           <label class="blk-row-check-wrap">${checkHtml}</label>
           <div class="txn-row-main">
             <div>
-              <div class="txn-name">${t.payee}</div>
+              <div class="txn-name">${Money.payee(t.payee)}</div>
               <div class="txn-meta">${kindHtml} ${CategoryUI.chip(t)} ${metaBits.join(' &middot; ') || (kindHtml ? '' : '&nbsp;')}</div>
             </div>
             <div class="txn-amount-block">
@@ -3433,7 +3433,7 @@
         ? `Undoing it removes the entry the conversion added and turns the original entry back into a normal ${d.keep[0] === 'Income' ? 'income' : 'expense'}.`
         : 'Undoing it removes BOTH this entry and its matching entry on the other account.';
     showConfirm(
-      `"${txn.payee}" is one leg of a ${what}. ${outcome}`,
+      `"${Money.payee(txn.payee)}" is one leg of a ${what}. ${outcome}`,
       () => doUndoPayment(txn),
       d.cardPayment
         ? { title: 'Card payment', confirmLabel: 'Undo Payment', cancelLabel: 'Close', danger: true }
@@ -3626,7 +3626,7 @@
     const isPayment = isLinkedLeg(txn);
     const message = isPayment
       ? SwipeActions.paymentUndoMessage(txn, { withPayee: true })
-      : `Delete "${txn.payee}"?`;
+      : `Delete "${Money.payee(txn.payee)}"?`;
     showConfirm(
       message,
       async () => {
