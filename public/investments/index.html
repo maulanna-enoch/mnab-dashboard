@@ -124,9 +124,11 @@
   const units = (n) => (Money.isHidden() ? '\u2022\u2022\u2022\u2022' : num(n));
   const pct = (x) => (x == null ? '–' : `${(Math.round(x * 1000) / 10).toLocaleString('id-ID')}%`);
   const goodBad = (n) => (n > 0 ? 'pk-good' : n < 0 ? 'pk-bad' : '');
-  // "1.234,56" -> 1234.56 (dots group thousands, a comma is the decimal point).
+  // "1.234,56" -> 1234.56: with a comma, dots group thousands. With no
+  // comma, one dot is the decimal point (a phone keypad's "."), several group.
   const parseNum = (s) => {
-    const t = String(s || '').trim().replace(/\s/g, '').replace(/\./g, '').replace(',', '.');
+    let t = String(s || '').trim().replace(/\s/g, '');
+    if (t.includes(',') || (t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '').replace(',', '.');
     if (!t) return null;
     const n = Number(t);
     return Number.isFinite(n) ? n : NaN;
@@ -344,7 +346,7 @@
   const ACT_LABEL = {
     Buy: (r) => (r.units ? `Buy ${units(r.units)} unit` : 'Money in'),
     Sell: (r) => (r.units ? `Sell ${units(r.units)} unit` : 'Money out'),
-    Income: () => 'Income',
+    Income: (r) => (r.units ? `Income ${units(r.units)} unit` : 'Income'),
     Price: () => 'Price update',
     Value: () => 'Value update',
   };
@@ -361,6 +363,7 @@
       if (r.type === 'Price') right = `<span style="color:var(--muted)">${esc(num(r.price, 2))}</span>`;
       else if (r.type === 'Value') right = amt(esc(rp(r.amount)));
       else if (r.type === 'Sell') right = amt(esc(rp(-(r.amount || 0))));
+      else if (r.type === 'Income' && r.units) right = r.worth == null ? '' : `<span class="pk-good">${amt(esc(signedRp(r.worth)))}</span>`;
       else right = `<span class="pk-good">${amt(esc(signedRp(r.amount || 0)))}</span>`;
       const sub = (r.type === 'Buy' || r.type === 'Sell') && r.units ? `<small>@ ${esc(num(r.price != null ? r.price : r.amount / r.units, 2))}</small>` : '';
       return `<button class="pk-row" data-row="${r.rowNumber}">
@@ -401,12 +404,22 @@
       return a.activities.some((r) => r.type === 'Buy' || r.type === 'Sell') ? 'balance' : 'new';
     };
     let type = r ? r.type : (presetType || 'Buy');
+    // Income paid in Rp or in units (holdings accounts): starts as the
+    // account's last income was.
+    const lastIncomeInUnits = (name) => {
+      const a = data.accounts.find((x) => keyOf(x.name) === keyOf(name));
+      const last = a && a.activities.find((x) => x.type === 'Income');
+      return !!(last && last.units);
+    };
+    let paidIn = r ? (r.type === 'Income' && r.units ? 'units' : 'rp') : (lastIncomeInUnits(account) ? 'units' : 'rp');
+    const paidBtn = (m, label) => `<button type="button" role="radio" data-paid="${m}" aria-checked="${paidIn === m}">${label}</button>`;
     const typeBtn = (t) => `<button type="button" role="radio" data-type="${t}" aria-checked="${type === t}">${t}</button>`;
-    const dec = (v) => (v == null ? '' : num(v, 8));
+    const dec = (v) => (v == null ? '' : Number(v).toLocaleString('id-ID', { maximumFractionDigits: 8, useGrouping: false }));
     sheet.open(`
       <h2 id="pk-sheet-title">${isNew ? 'Add activity' : 'Edit activity'}</h2>
       <label class="pk-field"><span>Account</span><select class="pk-input" id="iv-f-account">${names.map((n) => `<option ${keyOf(n) === keyOf(account) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <div class="pk-field"><span>Type</span><div class="pk-seg iv-seg5" role="radiogroup" aria-label="Type">${data.types.map(typeBtn).join('')}</div><small id="iv-type-help"></small></div>
+      <div class="pk-field" data-f="paidin"><span>Paid in</span><div class="pk-seg" role="radiogroup" aria-label="Paid in">${paidBtn('rp', 'Rupiah')}${paidBtn('units', 'Units')}</div></div>
       <label class="pk-field"><span>Date</span><input class="pk-input" id="iv-f-date" type="date" value="${esc(r ? r.date : data.today)}" /></label>
       <label class="pk-field" data-f="amount"><span id="iv-amount-label">Amount (Rp)</span><input class="pk-input" id="iv-f-amount" inputmode="numeric" data-amount value="${esc(r && r.amount != null ? fmtAmount(r.amount) : '')}" placeholder="0" /></label>
       <div class="pk-two" data-f="units">
@@ -437,9 +450,14 @@
       el.querySelectorAll('[data-type]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.type === type)));
       el.querySelector('#iv-type-help').textContent = HELP[type];
       const flow = type === 'Buy' || type === 'Sell';
-      show('amount', type !== 'Price');
+      const holdingsAcct = modeOf(account) === 'holdings' || !!(r && r.type === 'Income' && r.units);
+      show('paidin', type === 'Income' && holdingsAcct);
+      const incomeUnits = type === 'Income' && holdingsAcct && paidIn === 'units';
+      el.querySelectorAll('[data-paid]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.paid === paidIn)));
+      el.querySelector('#iv-f-price2').placeholder = incomeUnits ? 'latest' : 'optional';
+      show('amount', type !== 'Price' && !incomeUnits);
       el.querySelector('#iv-amount-label').textContent = type === 'Value' ? 'Value (Rp)' : type === 'Sell' ? 'Amount received (Rp)' : type === 'Buy' ? 'Amount paid (Rp)' : 'Amount (Rp)';
-      show('units', flow && (modeOf(account) !== 'balance' || (r && r.units)));
+      show('units', incomeUnits || (flow && (modeOf(account) !== 'balance' || (r && r.units))));
       show('price', type === 'Price');
       show('steal', isNew && flow);
       el.querySelector('#iv-steal-title').textContent = type === 'Sell' ? 'This pays for spending' : 'This puts back a steal';
@@ -447,17 +465,20 @@
     };
     update();
     el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); }));
-    el.querySelector('#iv-f-account').addEventListener('change', (e) => { account = e.target.value; update(); });
+    el.querySelectorAll('[data-paid]').forEach((b) => b.addEventListener('click', () => { paidIn = b.dataset.paid; update(); }));
+    el.querySelector('#iv-f-account').addEventListener('change', (e) => { account = e.target.value; if (isNew) paidIn = lastIncomeInUnits(account) ? 'units' : 'rp'; update(); });
     const original = isNew ? null : { date: r.date, account: r.account, type: r.type, amount: r.amount };
     const save = el.querySelector('#iv-save');
     save.addEventListener('click', () => sheet.busy(save, async () => {
       const v = sheet.val;
       const flow = type === 'Buy' || type === 'Sell';
-      const unitsShown = flow && el.querySelector('[data-f="units"]').style.display !== 'none';
+      const unitsShown = (flow || type === 'Income') && el.querySelector('[data-f="units"]').style.display !== 'none';
       const units = unitsShown ? parseNum(v('#iv-f-units')) : null;
       const price = type === 'Price' ? parseNum(v('#iv-f-price')) : (unitsShown ? parseNum(v('#iv-f-price2')) : null);
       if (Number.isNaN(units) || Number.isNaN(price)) throw new Error('Use digits, with a comma for decimals (10,92).');
-      const amount = type === 'Price' ? null : (digits(v('#iv-f-amount')) === '' ? null : Number(digits(v('#iv-f-amount'))));
+      if (type === 'Income' && unitsShown && units == null) throw new Error('Units are needed.');
+      const amountShown = el.querySelector('[data-f="amount"]').style.display !== 'none';
+      const amount = !amountShown ? null : (digits(v('#iv-f-amount')) === '' ? null : Number(digits(v('#iv-f-amount'))));
       const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
       const steal = isNew && flow && el.querySelector('#iv-f-steal').checked;
       const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal });
@@ -597,6 +618,29 @@
       }));
     });
   }
+
+  // Decimal inputs: the phone keypad's "." becomes the comma as it's typed;
+  // only the first comma stays.
+  document.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t || t.tagName !== 'INPUT' || t.inputMode !== 'decimal') return;
+    const v = t.value;
+    const pos = t.selectionStart;
+    let seen = false;
+    let removedBefore = 0;
+    let out = '';
+    for (let i = 0; i < v.length; i += 1) {
+      let c = v[i] === '.' ? ',' : v[i];
+      if (c === ',') {
+        if (seen) { if (i < pos) removedBefore += 1; continue; }
+        seen = true;
+      }
+      out += c;
+    }
+    if (out === v) return;
+    t.value = out;
+    if (pos != null) { const p = pos - removedBefore; t.setSelectionRange(p, p); }
+  });
 
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'accounts' });
   KeyboardNav.mount();
