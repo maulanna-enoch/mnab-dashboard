@@ -10,6 +10,15 @@
  * sign (U+2212, "−Rp 1.234"); { signed: true } also puts "+" on positives.
  * null / undefined / NaN format as 0, so no page prints "Rp NaN".
  *
+ * Hide Amounts: while it's on (per device, localStorage mnab-hide-amounts)
+ * every call returns a mask instead -- "Rp ••••", "Rp••••", "••••" -- sign
+ * included, and <html> carries .mnab-amounts-hidden. { reveal: true } skips
+ * the mask: for places where you type or check an amount (the Add/Edit
+ * form, the reconcile sheet). Money.toggle() / setHidden() save the choice
+ * and reload the page so everything re-renders; with a sheet open (.open)
+ * the reload waits until it closes, so unsaved input isn't lost. Other tabs
+ * follow through the storage event.
+ *
  * Loaded in <head> on every page (right after theme.js), so page scripts
  * and every shared module can call it. Pages keep their old helper names
  * (formatIDR, rp, shortIDR…) as one-line wrappers around these.
@@ -22,6 +31,18 @@
 
   const MINUS = '−';
   const NBSP = ' ';
+  const MASK = '\u2022\u2022\u2022\u2022';
+  const HIDE_KEY = 'mnab-hide-amounts';
+
+  function readHidden() {
+    try { return JSON.parse(root.localStorage.getItem(HIDE_KEY) || 'null') === true; } catch (e) { return false; }
+  }
+  let hidden = typeof document !== 'undefined' && readHidden();
+  function applyClass() {
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('mnab-amounts-hidden', hidden);
+  }
+  applyClass();
+  const masked = (opts) => hidden && !(opts && opts.reveal);
 
   function toNumber(v) {
     const n = Number(v);
@@ -43,11 +64,13 @@
   }
 
   function full(v, opts) {
+    if (masked(opts)) return 'Rp' + NBSP + MASK;
     const n = Math.round(toNumber(v));
     return signOf(n, opts) + 'Rp' + NBSP + group(Math.abs(n));
   }
 
   function plain(v, opts) {
+    if (masked(opts)) return MASK;
     const n = Math.round(toNumber(v));
     return signOf(n, opts) + group(Math.abs(n));
   }
@@ -63,9 +86,39 @@
   }
 
   function short(v, opts) {
+    if (masked(opts)) return 'Rp' + MASK;
     const n = Math.round(toNumber(v));
     return signOf(n, opts) + 'Rp' + shortAbs(Math.abs(n));
   }
 
-  root.Money = { full, short, plain };
+  // Reload so every page re-renders through the formatters above. An open
+  // sheet (the shared .open convention) may hold unsaved input: wait.
+  let waitTimer = null;
+  function reloadWhenIdle() {
+    clearInterval(waitTimer);
+    const idle = () => !document.querySelector('.open');
+    if (idle()) { root.location.reload(); return; }
+    waitTimer = setInterval(() => { if (idle()) { clearInterval(waitTimer); root.location.reload(); } }, 400);
+  }
+  function setHidden(v) {
+    hidden = !!v;
+    try { root.localStorage.setItem(HIDE_KEY, JSON.stringify(hidden)); } catch (e) { /* private mode */ }
+    applyClass();
+    reloadWhenIdle();
+  }
+  function toggle() { setHidden(!hidden); }
+  function isHidden() { return hidden; }
+
+  if (typeof document !== 'undefined') {
+    root.addEventListener('storage', (e) => {
+      if (e.key !== HIDE_KEY) return;
+      const v = readHidden();
+      if (v === hidden) return;
+      hidden = v;
+      applyClass();
+      reloadWhenIdle();
+    });
+  }
+
+  root.Money = { full, short, plain, isHidden, setHidden, toggle };
 })(typeof window !== 'undefined' ? window : globalThis);

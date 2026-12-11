@@ -120,6 +120,8 @@
   const money = (n, signed) => (n == null ? '–'
     : `<span class="iv-s">${esc(short(n, signed))}</span><span class="iv-f">${esc(signed ? signedRp(n) : rp(n))}</span>`);
   const num = (n, max) => (n == null ? '' : Number(n).toLocaleString('id-ID', { maximumFractionDigits: max == null ? 4 : max }));
+  // Units held times a public price give the value away: masked with amounts.
+  const units = (n) => (Money.isHidden() ? '\u2022\u2022\u2022\u2022' : num(n));
   const pct = (x) => (x == null ? '–' : `${(Math.round(x * 1000) / 10).toLocaleString('id-ID')}%`);
   const goodBad = (n) => (n > 0 ? 'pk-good' : n < 0 ? 'pk-bad' : '');
   // "1.234,56" -> 1234.56 (dots group thousands, a comma is the decimal point).
@@ -324,7 +326,7 @@
 
   function priceLine(a) {
     if (a.mode === 'holdings') {
-      const p = a.price == null ? 'no price yet' : `${num(a.units)} × ${num(a.price, 2)}`;
+      const p = a.price == null ? 'no price yet' : `${units(a.units)} × ${num(a.price, 2)}`;
       return `${p}${a.asOf ? ` · ${dmy(a.asOf)}` : ''}`;
     }
     return a.asOf ? `Value as of ${dmy(a.asOf)}` : 'No value yet';
@@ -340,8 +342,8 @@
 
   // ---- one account ---------------------------------------------------------
   const ACT_LABEL = {
-    Buy: (r) => (r.units ? `Buy ${num(r.units)} unit` : 'Money in'),
-    Sell: (r) => (r.units ? `Sell ${num(r.units)} unit` : 'Money out'),
+    Buy: (r) => (r.units ? `Buy ${units(r.units)} unit` : 'Money in'),
+    Sell: (r) => (r.units ? `Sell ${units(r.units)} unit` : 'Money out'),
     Income: () => 'Income',
     Price: () => 'Price update',
     Value: () => 'Value update',

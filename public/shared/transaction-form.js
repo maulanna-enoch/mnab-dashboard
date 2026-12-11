@@ -443,7 +443,7 @@
   }
 
   function formatRp(n) {
-    return Money.full(Math.abs(n));
+    return Money.full(Math.abs(n), { reveal: true });
   }
 
   // dd/mm/yyyy -- the project's display convention for dates.
@@ -918,7 +918,7 @@
       setHtml(state.spreadHintEl, 'Enter an amount and date to see the weekly split.');
       return;
     }
-    const rp = (n) => Money.full(n);
+    const rp = (n) => Money.full(n, { reveal: true });
     const tail = plan.lastPart !== plan.per && state.spreadN > 1 ? ` (last week ${rp(plan.lastPart)})` : '';
     const range = `${shortDate(plan.first)} – ${shortDate(plan.last)}`;
     setHtml(state.spreadHintEl, income
