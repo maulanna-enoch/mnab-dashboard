@@ -486,10 +486,20 @@ function applyEnvelopes(inputs, options = {}) {
   const dayToDayFor = dayToDay === null ? null : (billMonth) => dayToDay + freed.forBillMonth(billMonth);
 
   // Weekly allowance per week, from the cycle its first day falls in.
+  // Cycles after this one aren't run yet: they're expected to fund what
+  // this one does, so a week ahead (the allowance view, a future week in
+  // Where it went) doesn't get the whole day-to-day total.
+  const fundingForWeekly = (cycle) => (fundingByCycle.has(cycle) || cycle < currentCycle ? (fundingByCycle.get(cycle) || 0) : fundingNow);
   let allowanceFor = null;
+  // The parts of a week's allowance: { cycle, dayToDay, envelopes, weekly }.
+  let allowanceInfo = null;
   if (dayToDay !== null) {
-    const weeklyFor = (cycle) => Math.max(0, Math.round((dayToDayForCycle(cycle) - (fundingByCycle.get(cycle) || 0)) / WEEKS_PER_MONTH));
+    const weeklyFor = (cycle) => Math.max(0, Math.round((dayToDayForCycle(cycle) - fundingForWeekly(cycle)) / WEEKS_PER_MONTH));
     allowanceFor = (weekStartDay) => weeklyFor(cycleOfDay(weekStartDay));
+    allowanceInfo = (weekStartDay) => {
+      const cycle = cycleOfDay(weekStartDay);
+      return { cycle, dayToDay: dayToDayForCycle(cycle), envelopes: fundingForWeekly(cycle), weekly: weeklyFor(cycle) };
+    };
     s.weekly_allowance_rp = weeklyFor(currentCycle);
     if (dayToDayForCycle(currentCycle) < fundingNow) warnings.push('Envelopes take more than the day-to-day total this pay cycle -- the weekly allowance is 0.');
     if (typedWeekly !== null && typedWeekly !== s.weekly_allowance_rp) {
@@ -549,7 +559,7 @@ function applyEnvelopes(inputs, options = {}) {
 
   return {
     settings: s,
-    weekOptions: { envelopeOf, allowanceFor },
+    weekOptions: { envelopeOf, allowanceFor, allowanceInfo },
     dayToDayFor,
     // Envelope funding of one pay cycle ('YYYY-MM'), for cycles up to the
     // current one (later cycles aren't worked out: 0).

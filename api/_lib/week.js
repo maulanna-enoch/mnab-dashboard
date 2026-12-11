@@ -50,12 +50,16 @@
 //     starting with the week of its Date, split the same way (floor(amount /
 //     N) a week, the last week taking the remainder). Part 1 stays on the
 //     purchase day; each later part sits on its week's first day and is
-//     flagged `spreadCarried`, so today's soft budget treats it as spent
-//     before today. Only weekly-budget lines spread: a line paid from an
-//     envelope counts there whole, on its date. Parts beyond the current
-//     week aren't spent yet; the current week reports them as
-//     `spreadAhead`. Each part carries `spread: { weeks, weekNumber, total,
-//     remaining, lastWeekEnds }`.
+//     flagged `spreadCarried`. Only weekly-budget lines spread: a line paid
+//     from an envelope counts there whole, on its date. Each part carries
+//     `spread: { weeks, weekNumber, total, remaining, lastWeekEnds }`.
+//     Since Dec 2026 a spread part is NOT spending: it comes off the week's
+//     allowance instead (`spreadOut`), the mirror of spread income adding
+//     to it. available = max(0, allowance + boost + carry-in) - spreadOut,
+//     and `spent` / `transactions` hold the other lines only, so `left`,
+//     rollover, `kept` and the streak come out exactly as before. The
+//     current week lists its parts in `spreadExpenses` and reports parts
+//     still to come as `spreadAhead`.
 //
 // Dates are handled as whole day numbers (days since 1970-01-01) built from
 // date parts -- never toISOString() on a local Date, which shifts WIB dates
@@ -281,6 +285,25 @@ function stripDay(line) {
   return rest;
 }
 
+// A spread-expense part as the allowance lists it (same shape as a boost's
+// `from` entry): the purchase, which week of the spread, this week's part.
+function spreadPartInfo(l) {
+  return {
+    rowNumber: l.rowNumber,
+    ...(l.splitLine ? { splitLine: l.splitLine } : {}),
+    category: l.category || null,
+    payee: l.payee,
+    sof: l.sof,
+    date: l.date,
+    amount: l.spread.total,
+    weeks: l.spread.weeks,
+    weekNumber: l.spread.weekNumber,
+    thisWeek: l.amount,
+    remaining: l.spread.remaining,
+    lastWeekEnds: l.spread.lastWeekEnds,
+  };
+}
+
 // settings: the `values` object from parseSettings().
 // options: { nowMs, asOf ('YYYY-MM-DD'), historyWeeks, includeTransactions,
 //            envelopeOf(line) -> name | null, allowanceFor(weekStartDay) -> Rp }
@@ -328,7 +351,10 @@ function computeWeek(rows, settings, options = {}) {
     if (env) envelopeLines.push({ ...l, envelope: env });
     else budgetLines.push(l);
   });
-  const lines = spreadExpenseLines(budgetLines, weekStartIndex);
+  // Spread-expense parts come off the allowance; the rest is spending.
+  const split = spreadExpenseLines(budgetLines, weekStartIndex);
+  const lines = split.filter((l) => !l.spread);
+  const spreadParts = split.filter((l) => l.spread);
   const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
   const boosts = spreadBoosts(rows, weekStartIndex);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted in any week.`);
@@ -337,20 +363,30 @@ function computeWeek(rows, settings, options = {}) {
   const firstWeek = Math.min(chainStart, windowStart);
   const spentByWeek = new Map();
   const linesByWeek = new Map();
+  const spreadByWeek = new Map();
+  const partsByWeek = new Map();
   let spreadAhead = 0;
   lines.forEach((l) => {
     const ws = weekStartFor(l.day, weekStartIndex);
-    if (ws > currentStart && l.spreadCarried) spreadAhead += l.amount;
     if (ws < firstWeek || ws > currentStart) return;
     spentByWeek.set(ws, (spentByWeek.get(ws) || 0) + l.amount);
     if (!linesByWeek.has(ws)) linesByWeek.set(ws, []);
     linesByWeek.get(ws).push(l);
+  });
+  spreadParts.forEach((l) => {
+    const ws = weekStartFor(l.day, weekStartIndex);
+    if (ws > currentStart) { spreadAhead += l.amount; return; }
+    if (ws < firstWeek) return;
+    spreadByWeek.set(ws, (spreadByWeek.get(ws) || 0) + l.amount);
+    if (!partsByWeek.has(ws)) partsByWeek.set(ws, []);
+    partsByWeek.get(ws).push(l);
   });
 
   const weeks = [];
   let carry = 0;
   for (let ws = firstWeek; ws <= currentStart; ws += 7) {
     const spent = spentByWeek.get(ws) || 0;
+    const spreadOut = spreadByWeek.get(ws) || 0;
     const beforeStart = ws < chainStart;
     const wb = boostForWeek(boosts, ws);
     const week = {
@@ -360,12 +396,15 @@ function computeWeek(rows, settings, options = {}) {
       transactionCount: (linesByWeek.get(ws) || []).length,
       beforeBudgetStart: beforeStart,
       boost: wb.total,
+      spreadOut,
     };
     if (ws === currentStart) week.boosts = wb.from;
     if (allowance !== null && !beforeStart) {
       const carryIn = rolloverEnabled ? carry : 0;
       const weekAllowance = allowanceFor ? allowanceFor(ws) : allowance;
-      const available = Math.max(0, weekAllowance + wb.total + carryIn);
+      // Spread parts come off after the floor, so left = what it was when
+      // they counted as spending.
+      const available = Math.max(0, weekAllowance + wb.total + carryIn) - spreadOut;
       const left = available - spent;
       let carryOut = 0;
       if (rolloverEnabled) {
@@ -387,8 +426,10 @@ function computeWeek(rows, settings, options = {}) {
   current.daysLeft = daysLeft;
   // Spread expenses: what this week carries in from earlier purchases, and
   // what's still to come in the weeks after it.
-  current.spreadIn = (linesByWeek.get(currentStart) || []).filter((l) => l.spreadCarried).reduce((a, l) => a + l.amount, 0);
+  const currentParts = (partsByWeek.get(currentStart) || []).slice().sort((a, b) => a.day - b.day || a.rowNumber - b.rowNumber);
+  current.spreadIn = currentParts.filter((l) => l.spreadCarried).reduce((a, l) => a + l.amount, 0);
   current.spreadAhead = spreadAhead;
+  current.spreadExpenses = currentParts.map(spreadPartInfo);
   current.perDay = current.left === null ? null : Math.max(0, Math.floor(current.left / daysLeft));
   Object.assign(current, todaySoftBudget(current, linesByWeek.get(currentStart) || [], today, daysLeft, s.daily_soft_budget_enabled !== false));
   // Not settled until the week ends.
@@ -444,6 +485,7 @@ module.exports = {
   spreadBoosts,
   boostForWeek,
   spreadExpenseLines,
+  spreadPartInfo,
   parseSpreadWeeks,
   MAX_SPREAD_WEEKS,
   weekStartFor,

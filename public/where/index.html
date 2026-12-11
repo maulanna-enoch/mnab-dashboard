@@ -162,6 +162,75 @@
   .tag-env { border: 1px solid var(--blue); color: var(--blue-text); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
   .env-line { font-size: 0.85rem; color: var(--muted); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
   .two-col { display: flex; flex-direction: column; gap: 12px; }
+  /* Spent card: the week's allowance, opening the Allowance view. */
+  a.alw-row { display: flex; align-items: center; gap: 8px; margin: 16px -20px -20px; padding: 14px 20px; border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; color: inherit; text-decoration: none; font-size: 0.85rem; }
+  a.alw-row:hover, a.alw-row:focus-visible { background: rgba(var(--ov), 0.04); }
+  .alw-row .k { flex: 1; color: var(--muted); }
+  .alw-row .v { font-weight: 600; white-space: nowrap; }
+  .alw-row .l { font-size: 0.75rem; color: var(--good-text); white-space: nowrap; }
+  .alw-row .l.over { color: var(--bad-text); }
+  /* Allowance view: a bottom sheet on phones, a docked panel from 1024px. */
+  .alw-overlay { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.55); display: none; }
+  .alw-overlay.open { display: block; }
+  .alw-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - 40px); overflow-y: auto; background: var(--card); color: var(--text); border-radius: 20px 20px 0 0; padding-bottom: calc(16px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+  .alw-grab { display: flex; justify-content: center; padding-top: 8px; }
+  .alw-grab span { width: 36px; height: 4px; border-radius: 2px; background: var(--border); }
+  .alw-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 4px 20px; position: sticky; top: 0; background: var(--card); z-index: 1; }
+  .alw-head h2 { margin: 0; font-size: 1.1rem; font-weight: 700; flex: 1; }
+  .alw-body { padding: 4px 20px 8px; display: flex; flex-direction: column; gap: 16px; }
+  .alw-strip { display: flex; align-items: flex-end; gap: 4px; }
+  .alw-wk { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0; border: none; border-radius: 10px; background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+  .alw-wk[aria-pressed="true"] { background: var(--line); color: var(--text); }
+  .alw-wk .v { font-size: 0.66rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .alw-wk .v.neg { color: var(--bad-text); }
+  .alw-wk .d { font-size: 0.68rem; white-space: nowrap; }
+  .alw-wk.cur .d { color: var(--accent); font-weight: 600; }
+  .alw-wk[aria-pressed="true"] .d { font-weight: 600; }
+  .alw-bar { position: relative; width: 22px; height: 120px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .alw-wk.ahead:not([aria-pressed="true"]) .alw-bar { opacity: 0.55; }
+  .alw-bar span { display: block; flex: none; }
+  .alw-bar .base { background: var(--accent); }
+  .alw-bar .carry { background: var(--teal); }
+  .alw-bar .inc { background: var(--blue); }
+  /* Stripes over the top of the stack: what spread expenses take off. The
+     gaps let the parts underneath show through. */
+  .alw-bar .exp { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(var(--ov), 0) 0 3px, var(--warn) 3px 6px); box-shadow: inset 0 0 0 1px var(--warn); }
+  .alw-bar > span:first-child { border-radius: 3px 3px 0 0; }
+  .alw-bar > span.base { border-radius: 0 0 3px 3px; }
+  .alw-bar > span.base:first-child { border-radius: 3px; }
+  .hatch { background: repeating-linear-gradient(135deg, var(--card) 0 3px, var(--warn) 3px 6px); }
+  .alw-legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-size: 0.72rem; color: var(--text-3); }
+  .alw-legend span { display: flex; align-items: center; gap: 5px; }
+  .alw-legend i, .alw-line i { width: 9px; height: 9px; border-radius: 2px; flex: none; display: inline-block; }
+  .alw-week { border-top: 1px solid var(--line); padding-top: 16px; }
+  .alw-week-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; }
+  .alw-total { font-size: 2.1rem; font-weight: 700; margin-top: 4px; }
+  .alw-lines { margin-top: 12px; }
+  .alw-line { display: flex; align-items: flex-start; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .alw-line i { margin-top: 5px; }
+  .alw-line .m { flex: 1; min-width: 0; }
+  .alw-line .h { display: flex; justify-content: space-between; gap: 8px; }
+  .alw-line .s { display: block; margin-top: 3px; font-size: 0.72rem; color: var(--muted); }
+  .alw-plus { color: var(--good-text); }
+  .alw-minus { color: var(--warn); }
+  .alw-item { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 0 0 19px; background: none; border: none; color: inherit; font: inherit; font-size: 0.82rem; text-align: left; cursor: pointer; }
+  .alw-item .s { margin-top: 1px; }
+  .alw-item > .num { flex: none; white-space: nowrap; }
+  .alw-sum { display: flex; justify-content: space-between; gap: 8px; padding-top: 12px; font-weight: 700; }
+  .alw-spent { display: flex; justify-content: flex-end; gap: 12px; margin-top: 4px; font-size: 0.75rem; color: var(--muted); }
+  @media (min-width: 1024px) {
+    .alw-overlay { background: transparent; pointer-events: none; }
+    .alw-sheet { pointer-events: auto; left: auto; top: 0; width: 380px; max-height: none; border-radius: 0; border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0, 0, 0, 0.25); padding-bottom: 16px; }
+    .alw-grab { display: none; }
+    .alw-head { padding-top: 12px; }
+  }
+  /* Room for the panel goes on <html>, as html.txf-docked does: padding
+     .wrap instead shrinks its max-width column, still centred in the whole
+     window, so wide screens got a squeezed page between two gaps. */
+  @media (min-width: 1280px) {
+    html.alw-docked { padding-right: 380px; }
+    html.alw-docked .alw-sheet { box-shadow: none; }
+  }
   @media (min-width: 900px) {
     .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   }
@@ -170,6 +239,16 @@
 <body>
 <div class="wrap" id="app">
   <div class="loading">Loading…</div>
+</div>
+<div class="alw-overlay" id="alw" aria-hidden="true">
+  <section class="alw-sheet" role="dialog" aria-modal="true" aria-labelledby="alw-title">
+    <div class="alw-grab" aria-hidden="true"><span></span></div>
+    <div class="alw-head">
+      <h2 id="alw-title">Allowance</h2>
+      <button class="icon-btn" id="alw-close" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="alw-body" id="alw-body"></div>
+  </section>
 </div>
 <div id="txf-root"></div>
 <div id="bnv-root"></div>
@@ -185,6 +264,7 @@
 
   // ---- state: everything lives in the URL so Back and links work --------
   // ?period=week|month  &offset=…,-1,0,1,…  &view=cat|payee  &category=Name
+  // &allowance=1 (a week only): the Allowance view is open
   // A week can look ahead up to MAX_AHEAD weeks (spread expenses reach that
   // far; api/_lib/where.js MAX_FUTURE_WEEKS); a month can't.
   const MAX_AHEAD = 52;
@@ -198,6 +278,7 @@
       offset: Number.isInteger(off) && off <= maxOffset(period) ? off : 0,
       view: p.get('view') === 'payee' ? 'payee' : 'cat',
       category: p.get('category') || '',
+      allowance: period === 'week' && p.get('allowance') === '1',
     };
   }
   function urlFor(s) {
@@ -206,6 +287,7 @@
     if (s.offset) p.set('offset', String(s.offset));
     if (s.view !== 'cat') p.set('view', s.view);
     if (s.category) p.set('category', s.category);
+    if (s.allowance && s.period === 'week' && !s.category) p.set('allowance', '1');
     const q = p.toString();
     return location.pathname + (q ? '?' + q : '');
   }
@@ -215,7 +297,14 @@
     history[replace ? 'replaceState' : 'pushState'](null, '', urlFor(state));
     load();
   }
-  window.addEventListener('popstate', () => { state = readState(); load(); });
+  // Opening or closing the Allowance view changes only the URL: no reload.
+  const pageKey = (s) => [s.period, s.offset, s.view, s.category].join('|');
+  window.addEventListener('popstate', () => {
+    const before = pageKey(state);
+    state = readState();
+    if (pageKey(state) === before && lastData) syncAllowance(false);
+    else load();
+  });
 
   // ---- formatting -------------------------------------------------------
   const app = document.getElementById('app');
@@ -316,7 +405,9 @@
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
       if (my !== seq) return;
       app.style.opacity = '';
+      lastData = data;
       if (state.category) renderDetail(data); else renderMain(data);
+      syncAllowance(true);
     } catch (err) {
       if (my !== seq) return;
       app.style.opacity = '';
@@ -340,22 +431,20 @@
     const cats = d.categories || [];
     const total = d.total || 0;
     const maxCat = cats.reduce((m, c) => Math.max(m, c.amount), 0) || 1;
-    const used = d.allowance ? Math.round((total / d.allowance) * 100) : null;
     // Shares are of what was spent before refunds, so they stay 0-100%.
     const gross = cats.reduce((s, c) => s + Math.max(0, c.amount), 0);
-    const allowanceLine = total < 0
-      ? `Refunds outweigh spending${d.inProgress ? ' so far' : ''}`
-      : d.allowance
-        ? `${used}% of the ${rp(d.allowance)} allowance${d.period === 'month' ? ' for the month' : ''}`
-        : `${txns(d.count)}`;
+    const refundsLine = total < 0 ? `<div class="line2">Refunds outweigh spending${d.inProgress ? ' so far' : ''}</div>` : '';
     const uncat = cats.find((c) => c.name === UNCAT);
-    // A future week: what's committed so far against what the week will get.
-    const b = d.future ? d.budget : null;
-    const futureLine = b
-      ? (b.left === null
-        ? `${txns(d.count)}`
-        : `<span class="num">${esc(rp(b.left))}</span> left of <span class="num">${esc(rp(b.allowance))}</span>${b.spreadIncome ? ` + <span class="num">${esc(rp(b.spreadIncome))}</span> spread income` : ''}`)
-      : '';
+    // The week's allowance (api/_lib/allowance.js), opening the Allowance
+    // view. A week ahead has no spent yet: left = allowance - committed.
+    const aw = chosenWeek(d);
+    let alwRow = '';
+    if (aw && aw.allowance !== null) {
+      const left = aw.left !== null ? aw.left : aw.allowance - total;
+      alwRow = `<a class="alw-row" href="${esc(urlFor(Object.assign({}, state, { allowance: true })))}" data-allowance>
+            <span class="k">Allowance</span><span class="v num">${esc(rp(aw.allowance))}</span>
+            <span class="l num${left < 0 ? ' over' : ''}">${esc(rp(Math.abs(left)))} ${left < 0 ? 'over' : 'left'}</span>${ICON.chev}</a>`;
+    }
 
     const stack = total
       ? cats.filter((c) => c.amount > 0).map((c) => `<span style="flex:${c.amount} 1 0;background:${esc(fill(c.name))}" title="${esc(c.name)} ${esc(rp(c.amount))}"></span>`).join('')
@@ -409,9 +498,6 @@
     const envSection = env && state.view === 'cat'
       ? `<h2 class="h2">From envelopes · ${esc(rp(env.total))}</h2><section class="panel list" aria-label="From envelopes">${envRows}</section>`
       : '';
-    const envSummary = env
-      ? `<div class="env-line">+ ${esc(rp(env.total))} from envelopes (${esc(env.items.map((e) => e.name).join(', '))}), not counted above</div>`
-      : '';
     const emptyMsg = d.future
       ? 'Nothing committed to this week yet.'
       : (d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`);
@@ -443,9 +529,9 @@
         <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
           <div class="eyebrow">${d.future ? 'Committed' : (env ? 'Weekly budget spent' : 'Variable spent')}</div>
           <div class="big-row"><span class="big num">${esc(rp(total))}</span>${deltaHtml(total, d.compare.total, d)}</div>
-          <div class="line2">${b ? futureLine : allowanceLine}</div>
+          ${refundsLine}
           ${total ? `<div class="stack" role="img" aria-label="Share of spending by category">${stack}</div><div class="legend">${legend}</div>` : ''}
-          ${envSummary}
+          ${alwRow}
         </section>
         <div style="display:flex;flex-direction:column;gap:12px">
           <div class="seg" role="tablist" aria-label="Group by">
@@ -456,9 +542,160 @@
           ${envSection}
         </div>
       </div>
-      <p class="note">Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, and spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
+      <p class="note">Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}, and spread expenses come off the allowance instead. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
     bindCommon();
   }
+
+  // ---- allowance view ---------------------------------------------------
+  // The week's allowance built up (api/_lib/allowance.js): a strip of
+  // weeks around the chosen one, then the picked week's base, rolled over,
+  // spread income and spread expenses.
+  let lastData = null;
+  let alwSel = -1;          // picked week in the strip
+  let alwPushed = false;    // opened here (pushState), so Close = Back
+  const alwEl = document.getElementById('alw');
+  const alwBody = document.getElementById('alw-body');
+  const phone = () => !window.matchMedia('(min-width: 1024px)').matches;
+
+  function chosenWeek(d) {
+    const v = d && d.allowanceView;
+    return v && v.weeks ? v.weeks.find((w) => w.chosen) || null : null;
+  }
+  // Short amount for a bar: 1,12jt / 850rb.
+  function shortRp(n) {
+    const a = Math.abs(n);
+    const t = a >= 1e6 ? `${(Math.round(a / 1e4) / 100).toLocaleString('id-ID')}jt` : `${Math.round(a / 1e3)}rb`;
+    return (n < 0 ? '−' : '') + t;
+  }
+  const shortDay = (iso) => fmt(iso, { day: 'numeric', month: 'short' });
+  function weekTag(w) {
+    if (w.offset === 0) return 'This week';
+    if (w.offset === -1) return 'Last week';
+    if (w.offset === 1) return 'Next week';
+    return '';
+  }
+  function barHtml(w, max, picked) {
+    const px = (n) => `${Math.max(0, Math.round((n / max) * 120))}px`;
+    const label = shortDay(w.start);
+    if (w.base === null || w.allowance === null) {
+      return `<button class="alw-wk" data-wk="${w.i}" aria-pressed="${picked}" aria-label="${esc(label)}: no allowance"><span class="v">—</span><span class="alw-bar"></span><span class="d">${esc(label)}</span></button>`;
+    }
+    const carry = w.carryIn || 0;
+    const baseSeg = Math.max(0, w.base + Math.min(0, carry));
+    const carrySeg = Math.max(0, carry);
+    const inc = w.spreadIncome || 0;
+    const gross = baseSeg + carrySeg + inc;
+    const exp = Math.min(w.spreadExpenses || 0, gross);
+    const segs = [
+      inc ? `<span class="inc" style="height:${px(inc)}"></span>` : '',
+      carrySeg ? `<span class="carry" style="height:${px(carrySeg)}"></span>` : '',
+      baseSeg ? `<span class="base" style="height:${px(baseSeg)}"></span>` : '',
+      exp ? `<span class="exp" style="bottom:${px(gross - exp)};height:${px(exp)}"></span>` : '',
+    ].join('');
+    const cls = ['alw-wk', w.current ? 'cur' : '', w.future ? 'ahead' : ''].filter(Boolean).join(' ');
+    return `<button class="${cls}" data-wk="${w.i}" aria-pressed="${picked}" aria-label="${esc(`${label}: allowance ${rp(w.allowance)}`)}">
+      <span class="v${w.allowance < 0 ? ' neg' : ''}">${esc(shortRp(w.allowance))}</span>
+      <span class="alw-bar">${segs}</span>
+      <span class="d">${esc(label)}</span></button>`;
+  }
+  function itemHtml(x, sign, cls) {
+    return `<button class="alw-item" data-alw-row="${esc(x.rowNumber)}">
+      <span><span style="display:block">${esc(x.payee || '(no payee)')}</span><span class="s">week ${x.weekNumber} of ${x.weeks} · ${esc(rp(x.amount))} from ${esc(shortDay(x.date))}</span></span>
+      <span class="num ${cls}">${sign}${esc(rp(x.thisWeek).replace(/^−/, ''))}</span></button>`;
+  }
+  function renderAllowance() {
+    const v = lastData && lastData.allowanceView;
+    if (!v || !v.weeks || !v.weeks.length) { alwBody.innerHTML = '<div class="empty">No allowance for this week.</div>'; return; }
+    const weeks = v.weeks.map((w, i) => Object.assign({ i }, w));
+    if (alwSel < 0 || alwSel >= weeks.length) alwSel = Math.max(0, weeks.findIndex((w) => w.chosen));
+    const max = Math.max(1, ...weeks.map((w) => (w.base === null ? 0 : Math.max(0, w.base + Math.min(0, w.carryIn || 0)) + Math.max(0, w.carryIn || 0) + (w.spreadIncome || 0))));
+    const w = weeks[alwSel];
+    const tag = weekTag(w);
+    const bp = w.baseParts;
+    const baseNote = bp ? `(${rp(bp.dayToDay)} − ${rp(bp.envelopes)} envelopes) × 12 ÷ 52` : '';
+    const signed = (n) => (n < 0 ? '−' : '+') + rp(Math.abs(n));
+    const lines = [];
+    if (w.base !== null) {
+      lines.push(`<div class="alw-line"><i style="background:var(--accent)"></i><span class="m"><span class="h"><span>Base allowance</span><span class="num">${esc(rp(w.base))}</span></span>${baseNote ? `<span class="s num">${esc(baseNote)}</span>` : ''}</span></div>`);
+    }
+    if (v.rolloverEnabled) {
+      const roll = w.future || w.carryIn === null ? '—' : signed(w.carryIn);
+      const rc = w.future || !w.carryIn ? '' : (w.carryIn > 0 ? 'alw-plus' : 'alw-minus');
+      lines.push(`<div class="alw-line"><i style="background:var(--teal)"></i><span class="m"><span class="h"><span>Rolled over</span><span class="num ${rc}">${esc(roll)}</span></span></span></div>`);
+    }
+    if (w.incomes && w.incomes.length) {
+      lines.push(`<div class="alw-line"><i style="background:var(--blue)"></i><span class="m"><span class="h"><span>Spread income</span><span class="num alw-plus">+${esc(rp(w.spreadIncome))}</span></span>
+        ${w.incomes.map((x) => itemHtml(x, '+', 'alw-plus')).join('')}</span></div>`);
+    }
+    if (w.expenses && w.expenses.length) {
+      lines.push(`<div class="alw-line"><i class="hatch"></i><span class="m"><span class="h"><span>Spread expenses</span><span class="num alw-minus">−${esc(rp(w.spreadExpenses))}</span></span>
+        ${w.expenses.map((x) => itemHtml(x, '−', 'alw-minus')).join('')}</span></div>`);
+    }
+    const spentLine = w.spent !== null && w.left !== null
+      ? `<div class="alw-spent num"><span>${esc(rp(w.spent))} spent</span><span class="${w.left < 0 ? 'alw-minus' : 'alw-plus'}">${esc(rp(Math.abs(w.left)))} ${w.left < 0 ? 'over' : 'left'}</span></div>`
+      : '';
+    alwBody.innerHTML = `
+      <section aria-label="Allowance by week">
+        <div class="alw-strip">${weeks.map((x) => barHtml(x, max, x.i === alwSel)).join('')}</div>
+        <div class="alw-legend"><span><i style="background:var(--accent)"></i>Base</span>${v.rolloverEnabled ? '<span><i style="background:var(--teal)"></i>Rolled over</span>' : ''}<span><i style="background:var(--blue)"></i>Spread income</span><span><i class="hatch"></i>Spread expenses</span></div>
+      </section>
+      <section class="alw-week" aria-label="Selected week">
+        <div class="alw-week-head"><span>${esc(fmt(w.start, { weekday: 'short', day: 'numeric', month: 'short' }))} – ${esc(fmt(w.end, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>${tag ? `<span class="pill">${esc(tag)}</span>` : ''}</div>
+        <div class="alw-total num">${w.allowance === null ? '—' : esc(rp(w.allowance))}</div>
+        <div class="alw-lines">${lines.join('')}
+          ${w.allowance === null ? '' : `<div class="alw-sum"><span>Allowance</span><span class="num">${esc(rp(w.allowance))}</span></div>`}
+          ${spentLine}
+        </div>
+      </section>`;
+    alwBody.querySelectorAll('[data-wk]').forEach((b) => b.addEventListener('click', () => pickWeek(Number(b.dataset.wk))));
+    alwBody.querySelectorAll('[data-alw-row]').forEach((b) => b.addEventListener('click', () => openEditor(Number(b.dataset.alwRow), b)));
+  }
+  // Pick a week in the strip; focus stays on its bar across the re-render.
+  function pickWeek(i) {
+    alwSel = i;
+    renderAllowance();
+    const nb = alwBody.querySelector(`[data-wk="${i}"]`);
+    if (nb) nb.focus();
+  }
+  // Show or hide the view to match state.allowance. fresh = new data.
+  function syncAllowance(fresh) {
+    const want = state.allowance && !state.category && !!(lastData && lastData.allowanceView);
+    const isOpen = alwEl.classList.contains('open');
+    if (fresh) alwSel = -1;
+    if (want) {
+      renderAllowance();
+      if (!isOpen) {
+        alwEl.classList.add('open');
+        alwEl.setAttribute('aria-hidden', 'false');
+        document.documentElement.classList.add('alw-docked');
+        alwEl.querySelector('.alw-sheet').setAttribute('aria-modal', String(phone()));
+        if (phone() && window.ModalA11y) ModalA11y.open(alwEl, { focus: document.getElementById('alw-close'), onClose: closeAllowance });
+        else document.getElementById('alw-close').focus();
+      }
+    } else if (isOpen) {
+      alwEl.classList.remove('open');
+      alwEl.setAttribute('aria-hidden', 'true');
+      document.documentElement.classList.remove('alw-docked');
+      if (window.ModalA11y) ModalA11y.close(alwEl);
+      alwPushed = false;
+    }
+  }
+  function openAllowance() {
+    if (state.allowance) return;
+    state = Object.assign({}, state, { allowance: true });
+    history.pushState(null, '', urlFor(state));
+    alwPushed = true;
+    syncAllowance(true);
+  }
+  function closeAllowance() {
+    if (!state.allowance) return;
+    if (alwPushed) { history.back(); return; }
+    state = Object.assign({}, state, { allowance: false });
+    history.replaceState(null, '', urlFor(state));
+    syncAllowance(false);
+  }
+  document.getElementById('alw-close').addEventListener('click', closeAllowance);
+  alwEl.addEventListener('click', (e) => { if (e.target === alwEl) closeAllowance(); });
 
   // ---- category detail --------------------------------------------------
   function detailHeadHtml(name, sub) {
@@ -618,6 +855,11 @@
     if (next) next.addEventListener('click', () => { if (state.offset < maxOffset(state.period)) go({ offset: state.offset + 1 }, true); });
     const now = document.getElementById('now');
     if (now) now.addEventListener('click', () => go({ offset: 0 }, true));
+    app.querySelectorAll('a[data-allowance]').forEach((a) => a.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      openAllowance();
+    }));
     app.querySelectorAll('a[data-cat], a[data-back]').forEach((a) => a.addEventListener('click', (e) => {
       if (e.metaKey || e.ctrlKey || e.shiftKey) return;
       e.preventDefault();
@@ -629,6 +871,14 @@
   document.addEventListener('keydown', (e) => {
     if (e.target.closest('input, textarea, select, .ctg-overlay, .txf-overlay')) return;
     if (document.querySelector('.txf-overlay.open')) return;
+    // The Allowance view: arrows pick a week in its strip, Escape closes it.
+    if (alwEl.classList.contains('open')) {
+      if (e.key === 'Escape') { e.preventDefault(); closeAllowance(); return; }
+      const n = alwBody.querySelectorAll('[data-wk]').length;
+      if (e.key === 'ArrowLeft' && alwSel > 0) { e.preventDefault(); pickWeek(alwSel - 1); }
+      if (e.key === 'ArrowRight' && alwSel < n - 1) { e.preventDefault(); pickWeek(alwSel + 1); }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return;
+    }
     if (e.key === 'ArrowLeft') { e.preventDefault(); go({ offset: state.offset - 1 }, true); }
     if (e.key === 'ArrowRight' && state.offset < maxOffset(state.period)) { e.preventDefault(); go({ offset: state.offset + 1 }, true); }
   });

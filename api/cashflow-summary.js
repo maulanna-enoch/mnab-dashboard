@@ -39,6 +39,14 @@
 //                                payees and transactions
 //     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
 //
+// GET ?action=allowance       -> how each week's allowance is built (base,
+//                                rolled over, spread income, spread
+//                                expenses) for 3 weeks before the chosen
+//                                week to 4 after. Rules in
+//                                api/_lib/allowance.js.
+//     &offset=N               -> the chosen week, 0 = this week (default)
+//     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
+//
 // GET ?action=debt            -> the actual hole and debt projection (Debt
 //                                Exit WS6): the hole from the Steals log, the
 //                                Payoff-plan projection month by month, the
@@ -97,6 +105,7 @@ const { SETTINGS_SCHEMA } = require('./_lib/settings');
 const { computeWeek, jakartaToday, isoFromDay } = require('./_lib/week');
 const { projectDebt } = require('./_lib/debt');
 const { computeWhere } = require('./_lib/where');
+const { computeAllowance, MAX_BACK: ALLOWANCE_MAX_BACK } = require('./_lib/allowance');
 const manage = require('./_lib/manage');
 const steals = require('./_lib/steals');
 const widget = require('./_lib/widget');
@@ -218,6 +227,31 @@ async function actionWidget(req, res) {
   res.status(200).json({ ...widget.widgetSummary(result), updatedAt: new Date().toISOString() });
 }
 
+// ?action=allowance: how each week's allowance is built, for a strip of
+// weeks around one (api/_lib/allowance.js). &offset=N picks the week (0 =
+// this week), &date=YYYY-MM-DD sets "today".
+async function actionAllowance(req, res) {
+  const q = req.query || {};
+  if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
+    res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
+    return;
+  }
+  const ctx = await fetchBudgetContext({ asOf: q.date ? String(q.date) : undefined });
+  let result;
+  try {
+    result = computeAllowance(ctx.rows, ctx.settings, {
+      offset: q.offset !== undefined ? Number(q.offset) : 0,
+      asOf: q.date ? String(q.date) : undefined,
+      ...ctx.weekOptions,
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ...result, settingsWarnings: ctx.settingsWarnings, updatedAt: new Date().toISOString() });
+}
+
 async function actionWhere(req, res) {
   const q = req.query || {};
   if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
@@ -241,6 +275,15 @@ async function actionWhere(req, res) {
       category: q.category ? String(q.category) : undefined,
       ...ctx.weekOptions,
     });
+    // A week also brings its allowance view (the Allowance sheet), so the
+    // page needs no second request.
+    if (result.period === 'week' && !q.category && result.offset >= -ALLOWANCE_MAX_BACK) {
+      result.allowanceView = computeAllowance(rows, values, {
+        offset: result.offset,
+        asOf: q.date ? String(q.date) : undefined,
+        ...ctx.weekOptions,
+      });
+    }
   } catch (err) {
     res.status(400).json({ error: err.message });
     return;
@@ -330,13 +373,14 @@ module.exports = async (req, res) => {
     if (req.query && req.query.action === 'week') return await actionWeek(req, res);
     if (req.query && req.query.action === 'debt') return await actionDebt(req, res);
     if (req.query && req.query.action === 'where') return await actionWhere(req, res);
+    if (req.query && req.query.action === 'allowance') return await actionAllowance(req, res);
     if (req.query && req.query.action === 'widget') return await actionWidget(req, res);
     if (req.query && req.query.action === 'envelopes') return await actionEnvelopes(req, res);
     if (req.query && MANAGE_ACTIONS[req.query.action]) return await actionManage(req, res, req.query.action);
     // WS8 payday screen: rules and fetch live in api/_lib/payday.js.
     if (req.query && req.query.action === 'payday') return await require('./_lib/payday').handlePayday(req, res);
 
-    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=widget, ?action=where, ?action=debt, ?action=envelopes, ?action=payday, ?action=steals or ?action=settings.' });
+    res.status(400).json({ error: 'Unknown or missing action. Use ?action=week, ?action=widget, ?action=where, ?action=allowance, ?action=debt, ?action=envelopes, ?action=payday, ?action=steals or ?action=settings.' });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

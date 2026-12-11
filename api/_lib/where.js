@@ -13,9 +13,9 @@
 //   month  the calendar month of the swipe date
 // offset 0 is the period containing "today" (Jakarta), -1 the one before…
 // A week can also look ahead (offset 1..MAX_FUTURE_WEEKS): a future week
-// holds what's already committed to it -- mostly later parts of spread
-// expenses -- and `budget` sets that against the week's allowance and
-// spread income (rollover is unknown that far ahead, so it's left out).
+// holds what's already committed to it and `budget` sets that against the
+// week's allowance, spread income and spread expenses (rollover is unknown
+// that far ahead, so it's left out).
 // A future week has no comparison (compare.total is null).
 //
 // Comparison: a finished period is compared with the whole period before
@@ -36,9 +36,12 @@
 // category detail still covers all of the category's lines, and says which
 // envelope pays for them (`detail.envelope`).
 //
-// Spread expenses (api/_lib/week.js spreadExpenseLines): a spread purchase
-// counts as its weekly parts, each in its own week, exactly as the weekly
-// budget counts it; a part's line carries `spread` (week n of N, total).
+// Spread expenses (api/_lib/week.js spreadExpenseLines): since Dec 2026 a
+// spread purchase's weekly parts come off each week's allowance and are not
+// spending, exactly as the weekly budget counts them -- so they're left out
+// of the totals, categories, payees and category detail. `spread.expenses`
+// says how much came off this period's allowance; ?action=allowance
+// (api/_lib/allowance.js) lists them.
 //
 // Pure functions only; the endpoint is
 // GET /api/cashflow-summary?action=where (api/cashflow-summary.js).
@@ -173,7 +176,9 @@ function computeWhere(rows, settings, options = {}) {
     if (env) envAll.push({ ...l, envelope: env });
     else budgetRaw.push(l);
   });
-  const all = spreadExpenseLines(budgetRaw, weekStartIndex);
+  const splitLines = spreadExpenseLines(budgetRaw, weekStartIndex);
+  const all = splitLines.filter((l) => !l.spread);
+  const spreadParts = splitLines.filter((l) => l.spread);
   // Every line, budget (spread) and envelope, already tagged.
   const everything = all.concat(envAll);
 
@@ -209,9 +214,9 @@ function computeWhere(rows, settings, options = {}) {
     }
   } else if (weekly !== null) allowance = period === 'week' ? weekly : Math.round((weekly * daysTotal) / 7);
 
-  // Spread-expense parts carried into this period from earlier purchases.
-  const carried = lines.filter((l) => l.spreadCarried);
-  const spread = { carried: sum(carried), count: carried.length };
+  // Spread-expense parts that come off this period's allowance.
+  const parts = spreadParts.filter(inRange(cur.start, cur.end));
+  const spread = { expenses: sum(parts), count: parts.length };
 
   // Envelope spending in this period, by envelope and category.
   const envLines = envAll.filter(inRange(cur.start, cur.end));
@@ -285,8 +290,9 @@ function computeWhere(rows, settings, options = {}) {
     out.budget = {
       allowance,
       spreadIncome,
+      spreadExpenses: spread.expenses,
       committed,
-      left: allowance === null ? null : allowance + spreadIncome - committed,
+      left: allowance === null ? null : allowance + spreadIncome - spread.expenses - committed,
     };
   }
 
