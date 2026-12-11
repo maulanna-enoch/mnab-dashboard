@@ -336,7 +336,10 @@ function weeklyDeviations(week) {
     .filter((w) => !w.beforeBudgetStart && typeof w.allowance === 'number')
     .map((w) => {
       const boost = typeof w.boost === 'number' ? w.boost : 0;
-      return { start: w.start, end: w.end, spent: w.spent, allowance: w.allowance, boost, deviation: w.spent - w.allowance - boost };
+      // Spread-expense parts come off the allowance rather than counting as
+      // spent (api/_lib/week.js); for the pace they're still spending.
+      const spent = w.spent + (typeof w.spreadOut === 'number' ? w.spreadOut : 0);
+      return { start: w.start, end: w.end, spent, allowance: w.allowance, boost, deviation: spent - w.allowance - boost };
     });
 }
 

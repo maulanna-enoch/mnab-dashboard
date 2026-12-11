@@ -217,6 +217,7 @@
   .hm-boost summary { cursor: pointer; color: var(--muted); list-style-position: inside; }
   .hm-boost summary strong { font-weight: 600; }
   .hm-boost .hm-txns li .hm-txn-amt { color: var(--accent); }
+  .hm-spreadexp .hm-txns li .hm-txn-amt { color: var(--warn); }
   .hm-boost .hm-boost-src { min-width: 0; }
   .hm-boost .hm-boost-detail { display: block; color: var(--muted); font-size: 0.75rem; margin-top: 1px; }
   .hm-strip-axis { display: flex; justify-content: space-between; font-size: 0.7rem; color: var(--muted); margin-top: 4px; }
@@ -343,6 +344,13 @@
       <ul class="hm-txns" id="hm-boost-list"></ul>
       <div class="hm-list-foot"><button type="button" class="hm-add-line" data-add="Income">+ Spread income</button></div>
     </details>
+    <!-- Spread expenses (week.spreadExpenses): this week's parts of purchases
+         spread over several weeks. They come off the allowance, not spent. -->
+    <details class="hm-boost hm-spreadexp" id="hm-spreadexp" hidden>
+      <summary id="hm-spreadexp-summary"></summary>
+      <ul class="hm-txns" id="hm-spreadexp-list"></ul>
+      <div class="hm-list-foot"><button type="button" class="hm-add-line" data-add="Expense">+ Spread expense</button></div>
+    </details>
     <details id="hm-week-details" hidden>
       <summary id="hm-week-summary">This week's spending</summary>
       <div class="hm-list-bar">
@@ -350,7 +358,6 @@
           <button type="button" data-sort="date" aria-pressed="true">Date</button>
           <button type="button" data-sort="amount" aria-pressed="false">Amount</button>
         </div>
-        <button type="button" class="hm-add-line" data-add="Expense">+ Spread expense</button>
       </div>
       <ul class="hm-txns" id="hm-week-txns"></ul>
     </details>
@@ -535,6 +542,7 @@
       }
 
       renderBoost(w);
+      renderSpreadExpenses(w);
       renderEnvelopes(data.envelopes);
 
       renderWeekTxns(w);
@@ -588,6 +596,23 @@
         const left = b.remaining > 0 ? `${formatIDR(b.remaining)} still to come, to ${shortDay(b.lastWeekEnds)}` : 'last week of it';
         return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(b.rowNumber)}"><span class="hm-boost-src">${escapeHtml(b.payee || '(no payee)')}<span class="hm-boost-detail">week ${b.weekNumber} of ${b.weeks} · ${escapeHtml(formatIDR(b.amount))} · ${escapeHtml(left)}</span></span>
         <span class="hm-txn-amt">+${escapeHtml(formatIDR(b.thisWeek))}</span></button></li>`;
+      }).join('');
+    }
+
+    // Spread expenses coming off this week's allowance: "−Rp 300.000 spread
+    // expenses", opening to one line per purchase (week n of N on each row).
+    function renderSpreadExpenses(w) {
+      const el = document.getElementById('hm-spreadexp');
+      const parts = (w && w.spreadExpenses) || [];
+      if (!w) { el.hidden = true; return; }
+      el.hidden = false;
+      document.getElementById('hm-spreadexp-summary').innerHTML = w.spreadOut > 0 && parts.length
+        ? `<strong>−${escapeHtml(formatIDR(w.spreadOut))}</strong> spread expenses`
+        : 'Spread expenses';
+      document.getElementById('hm-spreadexp-list').innerHTML = parts.map((p) => {
+        const left = p.remaining > 0 ? `${formatIDR(p.remaining)} still to come, to ${shortDay(p.lastWeekEnds)}` : 'last week of it';
+        return `<li class="hm-txn-li"><button type="button" class="hm-txn-row" data-row="${escapeHtml(p.rowNumber)}"><span class="hm-boost-src">${escapeHtml(p.payee || '(no payee)')}<span class="hm-boost-detail">week ${p.weekNumber} of ${p.weeks} · ${escapeHtml(formatIDR(p.amount))} · ${escapeHtml(left)}</span></span>
+        <span class="hm-txn-amt">−${escapeHtml(formatIDR(p.thisWeek))}</span></button></li>`;
       }).join('');
     }
 
@@ -891,7 +916,7 @@
         btn.disabled = false;
       }
     }
-    ['hm-week-details', 'hm-boost'].forEach((id) => {
+    ['hm-week-details', 'hm-boost', 'hm-spreadexp'].forEach((id) => {
       document.getElementById(id).addEventListener('click', (e) => {
         const rowBtn = e.target.closest('.hm-txn-row');
         if (rowBtn) { openRow(rowBtn); return; }
