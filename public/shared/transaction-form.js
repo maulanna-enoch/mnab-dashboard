@@ -140,12 +140,12 @@
                   <label class="txf-field-label" for="txf-f-date">Date</label>
                   <input id="txf-f-date" class="txf-field" type="date" />
                 </div>
-                <div>
+                <div class="txf-month-native">
                   <label class="txf-field-label" id="txf-month-label" for="txf-f-month">Billing month</label>
                   <input id="txf-f-month" class="txf-field" type="month" />
                 </div>
               </div>
-              <div class="txf-row-2" id="txf-to-month-row" style="display:none;">
+              <div class="txf-row-2 txf-month-native" id="txf-to-month-row" style="display:none;">
                 <div></div>
                 <div>
                   <label class="txf-field-label" id="txf-to-month-label" for="txf-f-to-month">To billing month</label>
@@ -2142,7 +2142,9 @@
     if (state.notesEl.value.trim()) parts.push('Note');
     setChip(more, 'More', parts.join(' · '));
     if (state.panel === 'category') renderCatGrid();
-    if (state.panel === 'date') renderQuickDates();
+    // The docked panel shows every panel at once, so its month steppers
+    // follow the date/account guesses too.
+    if (state.panel === 'date' || isDocked()) renderQuickDates();
   }
 
   let chipsFrame = 0;
@@ -2209,8 +2211,9 @@
     renderDateRows();
   }
 
-  // Phones: billing month as ‹ Mon YYYY › steppers (from and to on a
-  // transfer); the month inputs themselves are wide-screen only.
+  // Billing month as ‹ Mon YYYY › steppers (from and to on a transfer), on
+  // phones and in the docked panel alike; the month inputs stay hidden and
+  // hold the value.
   function monthText(v) {
     if (!v) return 'Choose';
     return `${SHORT_MONTHS[Number(v.slice(5, 7)) - 1]} ${v.slice(0, 4)}`;
@@ -2222,11 +2225,21 @@
     state.otherDateInput.value = iso || '';
     const rows = [[state.monthInput, state.monthLabel.textContent, 'from']];
     if (isTransferMode() && state.toMonthRow.style.display !== 'none') rows.push([state.toMonthInput, state.toMonthLabel.textContent, 'to']);
+    // Re-rendering replaces the buttons: keep keyboard focus on the one
+    // that was pressed.
+    const focused = document.activeElement && state.monthStepsEl.contains(document.activeElement)
+      ? document.activeElement : null;
+    const refocus = focused && focused.dataset.monthStep
+      ? `[data-month-step="${focused.dataset.monthStep}"][data-month-key="${focused.dataset.monthKey}"]` : '';
     setHtml(state.monthStepsEl, rows.map(([input, label, key]) =>
       `<div class="txf-date-row txf-month-step"><span>${escapeHtml(label)}</span><span class="txf-stepper">` +
       `<button type="button" data-month-step="-1" data-month-key="${key}" aria-label="Earlier month">&#8249;</button>` +
       `<span class="txf-stepper-val">${escapeHtml(monthText(input.value))}</span>` +
       `<button type="button" data-month-step="1" data-month-key="${key}" aria-label="Later month">&#8250;</button></span></div>`).join(''));
+    if (refocus && !state.monthStepsEl.contains(document.activeElement)) {
+      const b = state.monthStepsEl.querySelector(refocus);
+      if (b) b.focus();
+    }
   }
   function onMonthStepClick(e) {
     const b = e.target.closest('[data-month-step]');
