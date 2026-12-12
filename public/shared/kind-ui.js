@@ -78,7 +78,7 @@
   // plain Income or Variable Expense row with Spread Weeks set, else ''.
   // Pages that hide the Variable badge (Transactions' card list) show it on
   // its own.
-  function spreadPill(txn) {
+  function spreadPill(txn, opts) {
     const d = describe(txn);
     const n = txn && txn.spreadWeeks;
     if (!d || !Number.isInteger(n) || n < 1) return '';
@@ -89,7 +89,26 @@
     const t = income
       ? `Spread over ${n} week${n === 1 ? '' : 's'} of the weekly budget`
       : `Counted over ${n} week${n === 1 ? '' : 's'} of the weekly budget (unless an envelope pays for its category)`;
-    return `<span class="knd-spread${income ? '' : ' knd-spread-out'}" title="${escapeHtml(t)}">${n}-wk spread</span>`;
+    const short = opts && opts.short;
+    const why = d.why && d.why !== d.kind.toLowerCase() ? ' · ' + d.why : '';
+    const title = short ? `${d.kind}${why} · ${t.charAt(0).toLowerCase()}${t.slice(1)}` : t;
+    const mark = short && d.manual ? '<span class="knd-manual" aria-hidden="true">✎</span>' : '';
+    return `<span class="knd-spread${income ? '' : ' knd-spread-out'}" title="${escapeHtml(title)}">${n}${short ? ' wk' : '-wk spread'}${mark}</span>`;
+  }
+
+  // Kind column of the wide tables (Transactions, Account detail, >=1024px).
+  // The column fits one pill, so a spread row shows "4 wk" in place of its
+  // Variable / Income pill (the Kind moves into the tooltip); every other
+  // row shows its Kind pill alone.
+  function cellBadge(txn) {
+    const spread = spreadPill(txn, { short: true });
+    if (spread) return spread;
+    const d = describe(txn);
+    if (!d) return '';
+    const counted = d.rule === 'offset' ? 'gives back to' : (d.counts ? 'counts toward' : 'not counted in');
+    const title = `${d.kind}${d.why ? ' · ' + d.why : ''} · ${counted} the weekly allowance`;
+    const mark = d.manual ? '<span class="knd-manual" aria-hidden="true">✎</span>' : '';
+    return `<span class="knd-badge knd-${d.kind.toLowerCase()}" title="${escapeHtml(title)}">${d.kind}${mark}</span>`;
   }
 
   // kinds: array of picked Kinds. Nothing picked = every row.
@@ -184,6 +203,7 @@
     KINDS,
     describe,
     badge,
+    cellBadge,
     spreadPill,
     matches,
     parseKinds,
