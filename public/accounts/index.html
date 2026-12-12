@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="/shared/transaction-form.css" />
 <link rel="stylesheet" href="/shared/category-ui.css" />
 <link rel="stylesheet" href="/shared/swipe-actions.css" />
+<link rel="stylesheet" href="/shared/cleared-toggle.css" />
 <link rel="stylesheet" href="/shared/bulk-actions.css" />
 <link rel="stylesheet" href="/shared/kind-ui.css" />
 <link rel="stylesheet" href="/shared/list-filters.css" />
@@ -1054,6 +1055,7 @@
 <script src="/shared/category-ui.js"></script>
 <script src="/shared/transaction-form.js"></script>
 <script src="/shared/swipe-actions.js"></script>
+<script src="/shared/cleared-toggle.js"></script>
 <script src="/shared/bulk-actions.js"></script>
 <script src="/shared/txn-match.js"></script>
 <script src="/shared/kind-ui.js"></script>
@@ -1850,7 +1852,6 @@
   let dtxKbdEditInputs = null; // { field: <input> } for the currently open row
   let dtxKbdSaving = false;
   let dtxKbdDeleting = false; // guards a second Backspace while a delete is in flight
-  let dtxKbdClearing = false; // guards a second C press while a clear/unclear is in flight
 
   function dtxRowEls() {
     return Array.from(dtxTableBodyEl.querySelectorAll('tr[data-row]'));
@@ -2228,31 +2229,11 @@
 
   // C on a highlighted row toggles Cleared/Uncleared directly -- no full
   // row-edit session and no confirmation dialog (issue #88), mirroring the
-  // Transactions page's own txtKbdHandleClear and reusing the same
-  // toggleDetailTxnClearedViaSwipe() the status column's click-to-toggle
-  // and the mobile swipe gesture already use. Transfer legs are skipped
-  // the same way the status column's own click handler skips them --
-  // undo-payment (Enter, or the pencil button's menu) is the right way to
-  // unwind one, not a plain Cleared flip.
-  async function dtxKbdHandleClear(txn) {
-    const index = dtxKbdHighlightIndex;
-    const rowNumber = txn.rowNumber;
-    const row = dtxRowEls()[index];
-    dtxKbdClearing = true;
-    if (row) row.classList.add('dtx-kbd-row-saving');
-    try {
-      await toggleDetailTxnClearedViaSwipe(txn);
-      // toggleDetailTxnClearedViaSwipe() -> fetchAndRenderAccountDetail()
-      // rebuilds the table and always resets the highlight -- restore it
-      // by rowNumber (not index) since sorting by the Cleared column could
-      // have moved this row to a new position.
-      dtxRestoreHighlightByRowNumber(rowNumber);
-    } catch (err) {
-      if (row) row.classList.remove('dtx-kbd-row-saving');
-      showAlert(err.message, 'Failed');
-    } finally {
-      dtxKbdClearing = false;
-    }
+  // Transactions page. Instant, like the status column and the swipe: the
+  // row is patched in place, so the highlight stays put. Transfer legs are
+  // skipped by the caller -- undo-payment is the way to unwind one.
+  function dtxKbdHandleClear(txn) {
+    toggleDetailCleared(txn);
   }
 
   // A click anywhere outside the row currently open for keyboard editing
@@ -2359,8 +2340,8 @@
     }
   }
 
-  // Sends the whole row back, same convention as toggleDetailTxnClearedViaSwipe
-  // above -- transactions-update rewrites the full row. `sof` is always this
+  // Sends the whole row back -- transactions-update rewrites the full
+  // row. `sof` is always this
   // account (there's no Account column/field to edit here).
   async function saveDtxCellEdit(txn, field, newValue) {
     const payload = {
@@ -2417,7 +2398,7 @@
       const isIncome = t.type === 'Income';
       const isUpcoming = !!(t.date && t.date > todayStr);
       const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-      const statusHtml = t.isCleared ? '☑️' : '';
+      const statusHtml = ClearedToggle.markHTML(t);
       const payee = Money.payee(t.payee || '');
       const notes = Money.note(t.notes || '');
       const pendingHtml = t.pending ? '<button type="button" class="txn-confirm-btn" title="Confirm this pending transaction">Confirm</button>' : '';
@@ -2449,7 +2430,7 @@
           <td class="dtx-truncate${editableCls}" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
           <td class="dtx-amount${editableCls} ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
           <td class="knd-cell" data-field="kind">${KindUI.badge(t)}</td>
-          <td class="dtx-status-col" data-field="cleared">${statusHtml}</td>
+          <td class="dtx-status-col clr-cell" data-field="cleared">${statusHtml}</td>
           <td class="dtx-pending-col">${pendingHtml}</td>
           <td class="dtx-truncate${editableCls}" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
           <td class="dtx-open-col"><button type="button" class="dtx-open-btn" title="${isTransfer ? (SwipeActions.describePayment(t).cardPayment ? 'Card payment options' : 'Transfer options') : 'Open full editor'}">&#9998;</button></td>
@@ -2475,18 +2456,11 @@
         });
       }
 
-      const statusTd = row.querySelector('td.dtx-status-col');
-      statusTd.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        if (isLinkedLeg(txn)) return; // linked transfer legs: use the pencil button's undo-payment menu instead
-        if (statusTd.classList.contains('dtx-cell-saving')) return;
-        statusTd.classList.add('dtx-cell-saving');
-        try {
-          await toggleDetailTxnClearedViaSwipe(txn);
-        } catch (err) {
-          alert(err.message);
-          statusTd.classList.remove('dtx-cell-saving');
-        }
+      // Instant: flips on mouse-down, saves in the background
+      // (shared/cleared-toggle.js), no refetch or re-render. Linked
+      // transfer legs: use the pencil button's undo-payment menu instead.
+      ClearedToggle.bindTap(row.querySelector('td.dtx-status-col'), () => {
+        if (!isLinkedLeg(txn)) toggleDetailCleared(txn);
       });
 
       row.querySelector('.dtx-open-btn').addEventListener('click', (e) => {
@@ -2565,6 +2539,21 @@
     renderDetailTxnList(currentAccountTxns);
   });
 
+  // The detail header's stats, kept so an instant clear can move the
+  // cleared balance without a refetch (see adjustDetailClearedTotal()).
+  let currentDetailStats = null;
+
+  function renderDetailMeta() {
+    if (!currentDetailStats || !currentAccountMeta) return;
+    const isCredit = (currentAccountMeta.type || '').toLowerCase().includes('credit');
+    const metaEl = document.getElementById('detail-meta');
+    const clearedIsBad = currentDetailStats.clearedTotal > 0;
+    const clearedCreditSuffix = isCredit && !clearedIsBad ? ' CR' : '';
+    const clearedLine = `${formatIDR(Math.abs(currentDetailStats.clearedTotal))}${clearedCreditSuffix} cleared`;
+    const reconLine = currentAccountMeta.lastReconciledThrough ? `Last reconciled through ${currentAccountMeta.lastReconciledThrough}` : 'Never reconciled';
+    metaEl.innerHTML = `<div>${clearedLine}</div><div>${reconLine}</div>`;
+  }
+
   async function fetchAndRenderAccountDetail(name) {
     const data = await apiGet('/api/reconcile?action=detail&name=' + encodeURIComponent(name));
     currentAccountMeta = data.account;
@@ -2582,14 +2571,10 @@
     balEl.textContent = formatIDR(Math.abs(data.stats.runningTotal)) + creditSuffix;
     balEl.className = 'acct-header-balance ' + (isCredit ? (isBad ? 'owed' : 'positive') : '');
 
-    const metaEl = document.getElementById('detail-meta');
-    const clearedIsBad = data.stats.clearedTotal > 0;
-    const clearedCreditSuffix = isCredit && !clearedIsBad ? ' CR' : '';
-    const clearedLine = `${formatIDR(Math.abs(data.stats.clearedTotal))}${clearedCreditSuffix} cleared`;
-    const reconLine = data.account.lastReconciledThrough ? `Last reconciled through ${data.account.lastReconciledThrough}` : 'Never reconciled';
-    metaEl.innerHTML = `<div>${clearedLine}</div><div>${reconLine}</div>`;
+    currentDetailStats = { ...data.stats };
+    currentAccountTxns = ClearedToggle.applyPending(data.transactions, (t) => adjustDetailClearedTotal(t, t.isCleared));
+    renderDetailMeta();
 
-    currentAccountTxns = data.transactions;
     // Drops any selected rowNumber that isn't one of THIS account's rows --
     // covers both "deleted elsewhere" and "switched to a different account"
     // (rowNumber is a raw transactions-tab row index shared across every
@@ -2739,15 +2724,6 @@
       }
       const isIncome = t.type === 'Income';
       const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-      // Kind badge -- left off transfer legs, whose own transfer tag below
-      // already says the same thing (the table's Kind column still shows it).
-      const kindHtml = t.transfer ? '' : KindUI.badge(t);
-      const metaBits = [];
-      if (!t.isCleared) metaBits.push('<span class="uncleared">uncleared</span>');
-      if (t.reconciled) metaBits.push('<span class="reconciled-tag">reconciled</span>');
-      if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
-      if (t.transfer) metaBits.push(`<span class="transfer-tag">${transferTagLabel(t)}</span>`);
-      if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
       // Issue #49: lightweight Confirm action, same as the Transactions page.
       const confirmHtml = t.pending
         ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
@@ -2763,7 +2739,7 @@
           <div class="txn-row-main">
             <div>
               <div class="txn-name">${Money.payee(t.payee)}</div>
-              <div class="txn-meta">${kindHtml} ${CategoryUI.chip(t)} ${metaBits.join(' &middot; ') || (kindHtml ? '' : '&nbsp;')}</div>
+              <div class="txn-meta">${detailMetaHTML(t, isUpcoming)}</div>
             </div>
             <div class="txn-amount-block">
               <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
@@ -2825,7 +2801,8 @@
     SwipeActions.init(listEl, {
       getRow: (rowNumber) => rows.find((t) => t.rowNumber === rowNumber),
       onDelete: deleteDetailTxnViaSwipe,
-      onToggleClear: toggleDetailTxnClearedViaSwipe,
+      onToggleClear: toggleDetailCleared,
+      instantClear: true,
       onError: (err) => alert(err.message),
     });
   }
@@ -2861,25 +2838,83 @@
     await fetchAndRenderAccountDetail(currentAccount);
   }
 
-  async function toggleDetailTxnClearedViaSwipe(txn) {
-    const res = await fetch('/api/transactions-update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        rowNumber: txn.rowNumber,
-        payee: txn.payee,
-        type: txn.type,
-        sof: txn.sof,
-        amount: txn.amount,
-        date: txn.date,
-        month: txn.month,
-        notes: txn.notes,
-        cleared: txn.isCleared ? 'Uncleared' : 'Cleared',
-      }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    await fetchAndRenderAccountDetail(currentAccount);
+  // A card's meta line -- also used to patch one card in place after an
+  // instant clear (its "uncleared" / "pending" tags change).
+  function detailMetaHTML(t, isUpcoming) {
+    // Kind badge -- left off transfer legs, whose own transfer tag below
+    // already says the same thing (the table's Kind column still shows it).
+    const kindHtml = t.transfer ? '' : KindUI.badge(t);
+    const metaBits = [];
+    if (!t.isCleared) metaBits.push('<span class="uncleared">uncleared</span>');
+    if (t.reconciled) metaBits.push('<span class="reconciled-tag">reconciled</span>');
+    if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
+    if (t.transfer) metaBits.push(`<span class="transfer-tag">${transferTagLabel(t)}</span>`);
+    if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
+    return `${kindHtml} ${CategoryUI.chip(t)} ${metaBits.join(' &middot; ') || (kindHtml ? '' : '&nbsp;')}`;
+  }
+
+  // Clear / unclear one row: the status column, C on a row or card, and
+  // the swipe all come here. Flips at once and saves in the background
+  // (shared/cleared-toggle.js batches quick taps into one request); the row
+  // and the header's cleared balance are patched in place, never refetched.
+  // The row keeps its place under a Cleared filter or a sort by C until
+  // the next re-render.
+  function toggleDetailCleared(txn) {
+    ClearedToggle.toggle(txn, { onChange: patchDetailClearedRow });
+  }
+
+  // Header's cleared balance moves with the tick: the server's stats count
+  // rows dated through today (api/reconcile.js), summing the signed Total.
+  function adjustDetailClearedTotal(txn, nowCleared) {
+    if (!currentDetailStats) return;
+    if (txn.date && txn.date > TransactionForm.todayISO()) return;
+    const total = Number(txn.total) || 0;
+    const sign = nowCleared ? 1 : -1;
+    currentDetailStats.clearedTotal = Math.round((currentDetailStats.clearedTotal + sign * total) * 100) / 100;
+    currentDetailStats.unclearedTotal = Math.round((currentDetailStats.unclearedTotal - sign * total) * 100) / 100;
+  }
+
+  function patchDetailClearedRow(txn, info) {
+    if (info.type !== 'saved') {
+      adjustDetailClearedTotal(txn, ClearedToggle.isCleared(txn));
+      renderDetailMeta();
+    }
+    // A failed save that puts Pending back needs the Confirm buttons and
+    // their listeners again -- rare, so just re-render.
+    if (info.type === 'revert' && txn.pending) { renderDetailTxnList(currentAccountTxns); return; }
+    // Keep the "Review Pending (n)" count honest without a re-render.
+    if (!showPendingOnlyDetail) {
+      const todayStr = TransactionForm.todayISO();
+      const pendingCount = currentAccountTxns.filter((t) => t.pending && (!t.date || t.date <= todayStr)).length;
+      if (pendingCount) detailPendingLabelEl.textContent = `Review Pending (${pendingCount})`;
+      else detailPendingToggleEl.style.display = 'none';
+    }
+    const n = txn.rowNumber;
+    const tr = dtxTableBodyEl.querySelector(`tr[data-row="${n}"]`);
+    if (tr) {
+      const td = tr.querySelector('td.dtx-status-col');
+      td.innerHTML = ClearedToggle.markHTML(txn);
+      if (info.type !== 'saved') ClearedToggle.pop(td.firstElementChild);
+      if (!txn.pending) {
+        tr.classList.remove('dtx-pending-row');
+        const pc = tr.querySelector('td.dtx-pending-col');
+        if (pc) pc.innerHTML = '';
+      }
+    }
+    const wrap = document.querySelector(`#detail-txn-list .swx-wrap[data-row="${n}"]`);
+    if (wrap && info.type !== 'saved') {
+      SwipeActions.setCleared(wrap, ClearedToggle.isCleared(txn));
+      const card = wrap.querySelector('.txn-row');
+      if (card) {
+        const meta = card.querySelector('.txn-meta');
+        if (meta) meta.innerHTML = detailMetaHTML(txn, !!(txn.date && txn.date > TransactionForm.todayISO()));
+        if (!txn.pending) {
+          card.classList.remove('pending');
+          const btn = card.querySelector('.txn-confirm-btn');
+          if (btn) btn.remove();
+        }
+      }
+    }
   }
 
   const PULL_THRESHOLD = 64;
@@ -4128,7 +4163,7 @@
       } else if (key === 'c') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Clear)
         const txn = dtxCurrentHighlightedTxn();
-        if (!txn || dtxKbdClearing) return;
+        if (!txn) return;
         e.preventDefault();
         // Transfer legs: use Enter's undo-payment menu (or the pencil
         // button) instead -- same as the status column's own click handler.
@@ -4173,15 +4208,7 @@
       const txn = currentHighlightedTxn();
       if (!txn || kbdActionBusy) return;
       e.preventDefault();
-      const row = txnRowEls()[txnHighlightIndex];
-      kbdActionBusy = true;
-      setRowKbdBusy(row, true, txn.isCleared ? 'Unclearing…' : 'Clearing…');
-      toggleDetailTxnClearedViaSwipe(txn)
-        .catch((err) => {
-          setRowKbdBusy(row, false);
-          showAlert(err.message, 'Failed');
-        })
-        .finally(() => { kbdActionBusy = false; });
+      toggleDetailCleared(txn);
     } else if (e.key === 'Backspace') {
       if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Delete)
       const txn = currentHighlightedTxn();
@@ -4272,10 +4299,14 @@
         await apiPost('/api/transactions-update', { rowNumber: txn.rowNumber, action: 'confirmPending' });
       }
     } else if (key === 'clear' || key === 'unclear') {
+      // One request for the whole selection: Cleared + Pending only
+      // (api/_lib/cleared.js), no full-row rewrite per row.
       const clearedValue = key === 'clear' ? 'Cleared' : 'Uncleared';
-      for (const txn of rows) {
-        await bulkUpdateDetailRow(txn, { cleared: clearedValue });
-      }
+      await ClearedToggle.flush(); // queued single taps first, so they can't land after this
+      await apiPost('/api/transactions-update', {
+        action: 'set-cleared',
+        changes: rows.map((t) => ({ rowNumber: t.rowNumber, cleared: clearedValue })),
+      });
     } else if (key === 'changeDate') {
       for (const txn of rows) {
         const month = TransactionForm.guessBillingMonth(inputValue, await dtxAccountIsCash(txn.sof));

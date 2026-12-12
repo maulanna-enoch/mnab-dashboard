@@ -67,14 +67,23 @@
   // removes both sides, not just this row. handleActionTap below decides
   // the actual confirm wording/callback off the row's own `transfer` flag
   // (not this rendering flag), so the two always agree.
+  function clearActionInner(isCleared) {
+    return `${isCleared ? UNDO_ICON : CHECK_ICON}<span class="swx-action-label">${isCleared ? 'Uncleared' : 'Clear'}</span>`;
+  }
+
+  // Re-labels one row's clear/unclear button in place after an instant
+  // toggle (shared/cleared-toggle.js), so the list needn't re-render.
+  function setCleared(wrap, isCleared) {
+    const el = wrap && wrap.querySelector('.swx-clear');
+    if (el) el.innerHTML = clearActionInner(isCleared);
+  }
+
   function rowHTML(rowNumber, rowClassName, innerHtml, isCleared, isPayment) {
-    const clearIcon = isCleared ? UNDO_ICON : CHECK_ICON;
-    const clearLabel = isCleared ? 'Uncleared' : 'Clear';
     const removeIcon = isPayment ? UNDO_ICON : TRASH_ICON;
     const removeLabel = isPayment ? 'Undo' : 'Delete';
     return `
       <div class="swx-wrap" data-row="${rowNumber}">
-        <div class="swx-action swx-clear">${clearIcon}<span class="swx-action-label">${clearLabel}</span></div>
+        <div class="swx-action swx-clear">${clearActionInner(isCleared)}</div>
         <div class="swx-action swx-delete">${removeIcon}<span class="swx-action-label">${removeLabel}</span></div>
         <div class="${rowClassName}">${innerHtml}</div>
       </div>
@@ -154,6 +163,21 @@
       // direction this toggle goes -- "Uncleared" means it's currently
       // Cleared (tapping will uncleared it), "Clear" means the opposite.
       const wasCleared = actionEl.querySelector('.swx-action-label').textContent === 'Uncleared';
+      // options.instantClear: onToggleClear flips the row itself at once
+      // (shared/cleared-toggle.js) -- no spinner; the row slides shut with
+      // a short flash instead.
+      if (entry.options.instantClear) {
+        try {
+          entry.options.onToggleClear(txn);
+        } catch (err) {
+          if (typeof entry.options.onError === 'function') entry.options.onError(err);
+        }
+        wrap.classList.remove('clr-flash');
+        void wrap.offsetWidth;
+        wrap.classList.add('clr-flash');
+        closeOpen(entry, true);
+        return;
+      }
       runBusyAction(entry, wrap, actionEl, entry.options.onToggleClear, txn, wasCleared ? 'Unclearing…' : 'Clearing…');
     }
   }
@@ -347,5 +371,5 @@
       : `Undo this transfer${label}? This removes BOTH this entry and the matching entry on the other account.`;
   }
 
-  global.SwipeActions = { init, rowHTML, describePayment, paymentUndoMessage };
+  global.SwipeActions = { init, rowHTML, setCleared, describePayment, paymentUndoMessage };
 })(window);

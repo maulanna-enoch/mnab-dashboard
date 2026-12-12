@@ -16,6 +16,7 @@ const {
   fetchSplitRows,
 } = require('./_lib/sheets');
 const { saveSplit, SplitError } = require('./_lib/split-store');
+const { setCleared } = require('./_lib/cleared');
 const { parseSpreadWeeks } = require('./_lib/week');
 const { categoryForSave, categoryCells, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
 const { kindForSave, planBulkKind, payeeKindMap, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
@@ -410,6 +411,24 @@ module.exports = async (req, res) => {
 
   try {
     const { rowNumber, payee, type, sof, date, month, cleared, amount, notes, action, lat, lon, updatePayeeLocation, matchId } = req.body || {};
+
+    // Instant C toggle and bulk Clear / Unclear: Cleared + Pending only,
+    // many rows in one write. See api/_lib/cleared.js.
+    if (action === 'set-cleared') {
+      try {
+        const result = await setCleared({
+          sheets: getWriteSheetsClient(),
+          spreadsheetId: process.env.SHEET_ID,
+          getHeaderMap,
+          columnLetter,
+        }, req.body || {});
+        res.status(200).json(result);
+      } catch (e) {
+        if (!e.status) console.error(e);
+        res.status(e.status || 500).json({ error: e.message });
+      }
+      return;
+    }
 
     if (action === 'setKind') {
       try {
