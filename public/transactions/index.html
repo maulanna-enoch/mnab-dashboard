@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="/shared/transaction-form.css" />
 <link rel="stylesheet" href="/shared/category-ui.css" />
 <link rel="stylesheet" href="/shared/swipe-actions.css" />
+<link rel="stylesheet" href="/shared/cleared-toggle.css" />
 <link rel="stylesheet" href="/shared/bulk-actions.css" />
 <link rel="stylesheet" href="/shared/kind-ui.css" />
 <link rel="stylesheet" href="/shared/list-filters.css" />
@@ -711,6 +712,7 @@
   <script src="/shared/category-ui.js"></script>
   <script src="/shared/transaction-form.js"></script>
   <script src="/shared/swipe-actions.js"></script>
+  <script src="/shared/cleared-toggle.js"></script>
   <script src="/shared/bulk-actions.js"></script>
   <script src="/shared/txn-match.js"></script>
   <script src="/shared/kind-ui.js"></script>
@@ -1205,7 +1207,6 @@
     let txtKbdEditInputs = null; // { field: <input/select> } for the currently open row
     let txtKbdSaving = false;
     let txtKbdDeleting = false; // guards a second Backspace while a delete is in flight
-    let txtKbdClearing = false; // guards a second C press while a clear/unclear is in flight
 
     // Populated alongside the filter/datalist options below -- kept around so
     // the keyboard row-editor's billing-month re-guess (txtAccountIsCash())
@@ -1310,7 +1311,7 @@
         const isIncome = t.type === 'Income';
         const isUpcoming = t.date > todayStr;
         const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-        const statusHtml = t.cleared === 'Cleared' ? '☑️' : '';
+        const statusHtml = ClearedToggle.markHTML(t);
         const payee = Money.payee(t.payee || '');
         const notes = Money.note(t.notes || '');
         // Pending (issue #49): a Confirm button here is the "lightweight
@@ -1329,7 +1330,7 @@
             <td class="txt-amount txt-editable ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
             <td class="knd-cell" data-field="kind">${KindUI.badge(t)}</td>
             <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
-            <td class="txt-status-col" data-field="cleared">${statusHtml}</td>
+            <td class="txt-status-col clr-cell" data-field="cleared">${statusHtml}</td>
             <td class="txt-pending-col">${pendingHtml}</td>
             <td class="txt-truncate txt-editable" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
             <td class="txt-open-col"><button type="button" class="txt-open-btn" title="Open full editor">&#9998;</button></td>
@@ -1366,18 +1367,9 @@
           toggleRowSelection(rowNumber); // syncs the mobile card list's checkbox too
         });
 
-        const statusTd = row.querySelector('td.txt-status-col');
-        statusTd.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          if (statusTd.classList.contains('txt-cell-saving')) return;
-          statusTd.classList.add('txt-cell-saving');
-          try {
-            await toggleClearedViaSwipe(txn);
-          } catch (err) {
-            alert(err.message);
-            statusTd.classList.remove('txt-cell-saving');
-          }
-        });
+        // Instant: flips on mouse-down, saves in the background
+        // (shared/cleared-toggle.js), no refetch or re-render.
+        ClearedToggle.bindTap(row.querySelector('td.txt-status-col'), () => toggleCleared(txn));
 
         row.querySelector('.txt-open-btn').addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1676,7 +1668,7 @@
     // The only place this whole editing surface ever calls the API -- Enter
     // committed the field under the cursor into the draft already (see
     // txtKbdInputKeydown), so this just validates and sends the full row,
-    // same shape/convention as saveCellEdit()/toggleClearedViaSwipe() below.
+    // same shape/convention as saveCellEdit() below.
     async function txtKbdSaveEdit(focusFieldOnError) {
       if (txtKbdEditRowNumber === null || txtKbdSaving) return;
       const draft = txtKbdEditDraft;
@@ -1901,30 +1893,11 @@
     }
 
     // C on a highlighted row toggles Cleared/Uncleared directly -- no full
-    // row-edit session and no confirmation dialog (issue #88), just the
-    // existing toggleClearedViaSwipe() the status column's own
-    // click-to-toggle and the mobile swipe gesture already use. Reuses the
-    // same dimmed "busy" row look as a row-edit save/delete so a slow
-    // request doesn't look like the keypress was dropped.
-    async function txtKbdHandleClear(txn) {
-      const index = txtKbdHighlightIndex;
-      const rowNumber = txn.rowNumber;
-      const row = txtRowEls()[index];
-      txtKbdClearing = true;
-      if (row) row.classList.add('txt-kbd-row-saving');
-      try {
-        await toggleClearedViaSwipe(txn);
-        // toggleClearedViaSwipe() -> loadTransactions() rebuilds the table
-        // and always resets the highlight (see txtKbdHandleDelete's own
-        // comment) -- restore it by rowNumber (not index) since sorting by
-        // the Cleared column could have moved this row to a new position.
-        txtRestoreHighlightByRowNumber(rowNumber);
-      } catch (err) {
-        if (row) row.classList.remove('txt-kbd-row-saving');
-        alert(err.message);
-      } finally {
-        txtKbdClearing = false;
-      }
+    // row-edit session and no confirmation dialog (issue #88). Instant, like
+    // the status cell and the swipe: the row is patched in place, so the
+    // highlight stays where it is and C can be pressed again straight away.
+    function txtKbdHandleClear(txn) {
+      toggleCleared(txn);
     }
 
     // A click anywhere outside the row currently open for keyboard editing
@@ -2013,22 +1986,11 @@
       }
     }
 
-    // C on a highlighted card -- same toggleClearedViaSwipe() path the
-    // swipe gesture and the table's own C binding already share.
-    async function lstKbdHandleClear(txn) {
-      const rowNumber = txn.rowNumber;
-      const row = lstRowEls()[lstKbdHighlightIndex];
-      lstKbdBusy = true;
-      setLstRowKbdBusy(row, true, txn.cleared === 'Cleared' ? 'Unclearing…' : 'Clearing…');
-      try {
-        await toggleClearedViaSwipe(txn);
-        lstRestoreHighlightByRowNumber(rowNumber);
-      } catch (err) {
-        setLstRowKbdBusy(row, false);
-        alert(err.message);
-      } finally {
-        lstKbdBusy = false;
-      }
+    // C on a highlighted card -- the same instant toggleCleared() the swipe
+    // gesture and the table's own C binding share; the card is patched in
+    // place, so the highlight stays put.
+    function lstKbdHandleClear(txn) {
+      toggleCleared(txn);
     }
 
     // Backspace on a highlighted card -- reuses the same custom confirm
@@ -2167,7 +2129,7 @@
       } else if (e.key.toLowerCase() === 'c') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Clear)
         const txn = txtCurrentHighlightedTxn();
-        if (!txn || txtKbdClearing) return;
+        if (!txn) return;
         e.preventDefault();
         txtKbdHandleClear(txn);
       } else if (e.key === 'Backspace') {
@@ -2289,8 +2251,8 @@
       }
     }
 
-    // Sends the whole row back, same convention as toggleClearedViaSwipe()
-    // below -- transactions-update rewrites the full row, so every other
+    // Sends the whole row back -- transactions-update rewrites the full
+    // row, so every other
     // field has to be resent unchanged alongside the one that changed.
     async function saveCellEdit(txn, field, newValue) {
       const payload = {
@@ -2479,10 +2441,17 @@
           if (data.error) throw new Error(data.error);
         }
       } else if (key === 'clear' || key === 'unclear') {
+        // One request for the whole selection: Cleared + Pending only
+        // (api/_lib/cleared.js), no full-row rewrite per row.
         const clearedValue = key === 'clear' ? 'Cleared' : 'Uncleared';
-        for (const txn of rows) {
-          await bulkUpdateRow(txn, { cleared: clearedValue });
-        }
+        await ClearedToggle.flush(); // queued single taps first, so they can't land after this
+        const res = await fetch('/api/transactions-update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'set-cleared', changes: rows.map((t) => ({ rowNumber: t.rowNumber, cleared: clearedValue })) }),
+        });
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
       } else if (key === 'changeDate') {
         // Re-guesses the billing month from the new date, same heuristic
         // (and same per-row cash-vs-credit-card branch) the Add/Edit sheet
@@ -2579,7 +2548,7 @@
         const res = await fetch('/api/transactions-list');
         const data = await res.json();
         if (data.error) throw new Error(data.error);
-        transactions = data.transactions;
+        transactions = ClearedToggle.applyPending(data.transactions);
         // Drops any selected rowNumber no longer present in the fresh data
         // (e.g. deleted by the bulk action that just triggered this reload,
         // or by something else entirely) -- see shared/bulk-actions.js's
@@ -2724,14 +2693,6 @@
         }
         const isIncome = t.type === 'Income';
         const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-        // No cleared/uncleared marker in this list: that's an account-level
-        // reconciling concern, shown on the Account detail page instead.
-        const metaBits = [t.sof];
-        if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
-        if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
-        // Issue #51: surfaces a proposed import<->manual match right on the
-        // card so it isn't only discoverable by opening the edit sheet.
-        if (t.matchStatus === 'Proposed') metaBits.push('<span class="matched-tag">match?</span>');
         // Issue #49: Confirm button sits under the amount for a pending row
         // -- see confirmPendingTransaction() and its click listener below.
         const confirmHtml = t.pending
@@ -2743,7 +2704,7 @@
             <div class="txn-row-main">
               <div>
                 <div class="txn-name">${Money.payee(t.payee)}</div>
-                <div class="txn-meta">${txnPillsHTML(t)} ${metaBits.join(' &middot; ')}</div>
+                <div class="txn-meta">${lstMetaHTML(t, isUpcoming)}</div>
               </div>
               <div class="txn-amount-block">
                 <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
@@ -2797,7 +2758,8 @@
       SwipeActions.init(listEl, {
         getRow: (rowNumber) => transactions.find((t) => t.rowNumber === rowNumber),
         onDelete: deleteTransactionViaSwipe,
-        onToggleClear: toggleClearedViaSwipe,
+        onToggleClear: toggleCleared,
+        instantClear: true,
         onError: (err) => alert(err.message),
       });
     }
@@ -2816,29 +2778,65 @@
       await loadTransactions();
     }
 
-    // Swipe-right clear/unclear toggle: transactions-update rewrites the
-    // whole row, so every other field has to be resent unchanged -- exactly
-    // what the shared form's own Save does for a normal edit, just with
-    // `cleared` flipped and no sheet round-trip through the edit sheet UI.
-    async function toggleClearedViaSwipe(txn) {
-      const res = await fetch('/api/transactions-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          rowNumber: txn.rowNumber,
-          payee: txn.payee,
-          type: txn.type,
-          sof: txn.sof,
-          amount: txn.amount,
-          date: txn.date,
-          month: txn.month,
-          notes: txn.notes,
-          cleared: txn.cleared === 'Cleared' ? 'Uncleared' : 'Cleared',
-        }),
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      await loadTransactions();
+    // A card's meta line (account, upcoming, pending, match?) -- also used to
+    // patch one card in place after an instant clear drops its pending tag.
+    // No cleared/uncleared marker in this list: that's an account-level
+    // reconciling concern, shown on the Account detail page instead.
+    function lstMetaHTML(t, isUpcoming) {
+      const metaBits = [t.sof];
+      if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
+      if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
+      // Issue #51: surfaces a proposed import<->manual match right on the
+      // card so it isn't only discoverable by opening the edit sheet.
+      if (t.matchStatus === 'Proposed') metaBits.push('<span class="matched-tag">match?</span>');
+      return `${txnPillsHTML(t)} ${metaBits.join(' &middot; ')}`;
+    }
+
+    // Clear / unclear one row: the status cell, C on a row or card, and the
+    // swipe all come here. Flips at once and saves in the background
+    // (shared/cleared-toggle.js batches quick taps into one request); the
+    // row is patched in place, never refetched or re-rendered. The row
+    // keeps its place even under a Cleared filter or a sort by C, so it
+    // doesn't jump away mid-statement -- it moves on the next re-render.
+    function toggleCleared(txn) {
+      ClearedToggle.toggle(txn, { onChange: patchClearedRow });
+    }
+
+    function patchClearedRow(txn, info) {
+      // A failed save that puts Pending back needs the Confirm buttons
+      // and their listeners again -- rare, so just re-render.
+      if (info.type === 'revert' && txn.pending) { renderList(); return; }
+      // Keep the "Review Pending (n)" count honest without a re-render.
+      if (!showPendingOnly) {
+        const todayStr = TransactionForm.todayISO();
+        const pendingCount = transactions.filter((t) => t.pending && t.date <= todayStr).length;
+        if (pendingCount) pendingLabelEl.textContent = `Review Pending (${pendingCount})`;
+        else pendingToggleEl.style.display = 'none';
+      }
+      const n = txn.rowNumber;
+      const tr = txtTableBodyEl.querySelector(`tr[data-row="${n}"]`);
+      if (tr) {
+        const td = tr.querySelector('td.txt-status-col');
+        td.innerHTML = ClearedToggle.markHTML(txn);
+        if (info.type !== 'saved') ClearedToggle.pop(td.firstElementChild);
+        if (!txn.pending) {
+          tr.classList.remove('txt-pending-row');
+          const pc = tr.querySelector('td.txt-pending-col');
+          if (pc) pc.innerHTML = '';
+        }
+      }
+      const wrap = document.querySelector(`#list .swx-wrap[data-row="${n}"]`);
+      if (wrap) {
+        SwipeActions.setCleared(wrap, ClearedToggle.isCleared(txn));
+        const card = wrap.querySelector('.txn-row');
+        if (card && !txn.pending && card.classList.contains('pending')) {
+          card.classList.remove('pending');
+          const meta = card.querySelector('.txn-meta');
+          if (meta) meta.innerHTML = lstMetaHTML(txn, txn.date > TransactionForm.todayISO());
+          const btn = card.querySelector('.txn-confirm-btn');
+          if (btn) btn.remove();
+        }
+      }
     }
 
     upcomingToggleEl.addEventListener('click', () => {

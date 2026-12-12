@@ -1,0 +1,70 @@
+/* The C column's checkbox mark (shared/cleared-toggle.js). Colours are
+   theme tokens only, so light mode follows. */
+.clr-mark {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  color: transparent;
+  box-sizing: border-box;
+  vertical-align: middle;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.clr-mark svg { width: 13px; height: 13px; display: block; }
+.clr-mark.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+@media (hover: hover) {
+  .clr-cell:hover .clr-mark:not(.on) { border-color: var(--muted); }
+  .clr-cell:hover .clr-mark.on { filter: brightness(1.08); }
+}
+
+/* Tap feedback: a quick squash and spring back. */
+.clr-mark.clr-pop { animation: clr-pop 0.18s ease-out; }
+@keyframes clr-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(0.8); }
+  75% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+
+/* Saving: a faint dot on the corner until the sheet has it. Never blocks. */
+.clr-mark.clr-saving::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: clr-dot 0.9s ease-in-out infinite alternate;
+}
+@keyframes clr-dot { from { opacity: 0.35; } to { opacity: 0.9; } }
+
+/* The whole cell is the hit area; a double-click shouldn't select text. */
+.clr-cell {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  text-align: center;
+}
+
+/* Swipe-to-clear: brief flash on the row as it slides shut. */
+.swx-wrap.clr-flash .txn-row { animation: clr-flash 0.45s ease-out; }
+@keyframes clr-flash {
+  0% { box-shadow: inset 4px 0 0 var(--accent); }
+  100% { box-shadow: inset 0 0 0 var(--accent); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clr-mark.clr-pop, .swx-wrap.clr-flash .txn-row, .clr-mark.clr-saving::after { animation: none; }
+}
