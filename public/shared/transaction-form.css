@@ -680,8 +680,16 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
   .txf-amount-block:focus-within .txf-amount-row { border-color: var(--accent); }
   .txf-amount-input { font-size: 24px; text-align: left; }
   .txf-amount-rule { display: none; }
-  .txf-opt-list, .txf-quick-dates, .txf-cat-grid, .txf-date-rows { display: none; }
+  .txf-opt-list, .txf-quick-dates, .txf-cat-grid { display: none; }
   .txf-panel[data-panel="date"] .txf-row-2 { display: block; }
+  /* Billing month: the phone's ‹ Mon YYYY › steppers under the Date input,
+     not the native month picker. */
+  .txf-tray .txf-panel[data-panel="date"] { display: flex !important; flex-direction: column; }
+  .txf-panel[data-panel="date"] .txf-date-rows { order: 2; gap: 8px; margin: 4px 0 14px; }
+  .txf-date-rows > label.txf-date-row { display: none; }
+  .txf-panel[data-panel="date"] .txf-month-native { display: none !important; }
+  .txf-month-step { min-height: 40px; font-size: 14px; }
+  .txf-month-step .txf-stepper button { width: 34px; height: 34px; }
   .txf-native-sof { display: block; }
   .txf-has-grid .txf-cat-btn { display: flex; }
   .txf-foot {
