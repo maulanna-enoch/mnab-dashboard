@@ -2746,7 +2746,7 @@
 
     const isCredit = (account.type || '').toLowerCase().includes('credit');
     document.getElementById('rc-amount-label').textContent = isCredit
-      ? 'New charges shown on the actual card statement for this cycle'
+      ? 'Card balance on the statement as of this date'
       : 'Actual total per your bank/cash records for this period';
 
     rcState = null;
@@ -3258,7 +3258,9 @@
     currentAccountTxns.forEach((t) => {
       if (!t.isCleared) return;
       if (!t.date || t.date > asOfDate) return;
-      sum += (t.type === 'Income' ? -t.amount : t.amount);
+      // Total, not Amount: the book balance sums Total, and a row edited
+      // in the sheet can leave the two apart.
+      sum += (typeof t.total === 'number' ? t.total : (t.type === 'Income' ? -t.amount : t.amount));
     });
     sum = Math.round(sum);
     return currentAccountIsCash() ? -sum : sum;
