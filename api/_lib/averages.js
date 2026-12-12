@@ -16,6 +16,12 @@
 // short history isn't averaged with empty months. A cycle in the window
 // with nothing in a category counts as 0 for it.
 //
+// The current cycle stays out of every average, but each category also
+// carries what it has spent so far this cycle (`current`) and a run rate:
+// that amount scaled from the days elapsed to the whole cycle
+// (spent x daysTotal / daysElapsed, today counted as elapsed). A category
+// with spending only this cycle is listed with an average of 0.
+//
 // Envelopes: each category is grouped by the envelope that pays for it
 // *now* (the Categories tab's Envelope column), whatever paid for it in
 // the window. options.envelopes = fetchBudgetContext().envelopes.envelopes.
@@ -72,17 +78,25 @@ function computeAverages(rows, options = {}) {
   const envList = (options.envelopes || []).filter((e) => e && e.active !== false);
   envList.forEach((e) => (e.categories || []).forEach((c) => envOfCat.set(key(c), e.name)));
 
+  // This cycle so far (up to today; later-dated rows are left out).
+  const curBounds = cycleBounds(currentCycle);
+  const daysTotal = curBounds.end - curBounds.start + 1;
+  const daysElapsed = Math.min(daysTotal, today - curBounds.start + 1);
+  const runRate = (amt) => Math.round((amt * daysTotal) / daysElapsed);
+
   const cats = new Map();
   lines.forEach((l) => {
+    const isCurrent = l.day >= curBounds.start && l.day <= today;
     const i = idxOf.get(cycleOfDay(l.day));
-    if (i === undefined) return;
+    if (i === undefined && !isCurrent) return;
     const name = l.category || UNCATEGORISED;
     const k = key(name);
     let c = cats.get(k);
     if (!c) {
-      c = { name, group: l.category ? (l.categoryGroup || null) : null, envelope: l.category ? (envOfCat.get(k) || null) : null, total: 0, count: 0, months: new Array(n).fill(0) };
+      c = { name, group: l.category ? (l.categoryGroup || null) : null, envelope: l.category ? (envOfCat.get(k) || null) : null, total: 0, count: 0, months: new Array(n).fill(0), current: 0 };
       cats.set(k, c);
     }
+    if (isCurrent) { c.current += l.amount; return; }
     c.total += l.amount;
     c.count += 1;
     c.months[i] += l.amount;
@@ -100,6 +114,8 @@ function computeAverages(rows, options = {}) {
       months: c.months,
       max: c.months.reduce((m, v) => Math.max(m, v), 0),
       activeMonths: c.months.filter((v) => v !== 0).length,
+      current: c.current,
+      runRate: runRate(c.current),
     }))
     .sort((a, b) => {
       if ((a.name === UNCATEGORISED) !== (b.name === UNCATEGORISED)) return a.name === UNCATEGORISED ? 1 : -1;
@@ -112,6 +128,7 @@ function computeAverages(rows, options = {}) {
     .map((e) => {
       const mine = list.filter((c) => c.envelope === e.name);
       const total = mine.reduce((s, c) => s + c.total, 0);
+      const current = mine.reduce((s, c) => s + c.current, 0);
       return {
         name: e.name,
         kind: e.kind || null,
@@ -121,12 +138,15 @@ function computeAverages(rows, options = {}) {
         average: avg(total),
         total,
         months: monthTotals(mine),
+        current,
+        runRate: runRate(current),
         categories: mine,
       };
     })
     .filter((e) => e.categories.length || e.funding);
 
   const total = list.reduce((s, c) => s + c.total, 0);
+  const currentTotal = list.reduce((s, c) => s + c.current, 0);
   const budgetTotal = budget.reduce((s, c) => s + c.total, 0);
   return {
     months: n,
@@ -139,6 +159,16 @@ function computeAverages(rows, options = {}) {
       const b = cycleBounds(c);
       return { cycle: c, label: monthLabel(c), start: isoFromDay(b.start), end: isoFromDay(b.end), total: list.reduce((s, x) => s + x.months[i], 0) };
     }),
+    current: {
+      cycle: currentCycle,
+      label: monthLabel(currentCycle),
+      start: isoFromDay(curBounds.start),
+      end: isoFromDay(curBounds.end),
+      daysElapsed,
+      daysTotal,
+      total: currentTotal,
+      runRate: runRate(currentTotal),
+    },
     average: avg(total),
     budgetAverage: avg(budgetTotal),
     envelopeAverage: avg(total - budgetTotal),

@@ -241,10 +241,17 @@
   .avg-row.open .chev path { transform: rotate(90deg); }
   .avg-months { display: none; padding: 0 0 14px 48px; }
   .avg-row.open .avg-months { display: block; }
-  .avg-strip { display: flex; align-items: flex-end; gap: 4px; height: 56px; }
-  .avg-strip span { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; }
+  .avg-strip { position: relative; display: flex; align-items: flex-end; gap: 4px; height: 56px; }
+  .avg-strip > span { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; }
+  .avg-strip .avg { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--border-strong); pointer-events: none; }
+  /* This cycle: spent so far, inside an outline up to the run rate. */
+  .avg-strip > span.cur { display: flex; flex-direction: column; justify-content: flex-end; box-sizing: border-box; border: 1px dashed; background: transparent; }
+  .avg-strip > span.cur i { display: block; border-radius: 2px 2px 0 0; }
+  .avg-labels div.cur { color: var(--accent); font-weight: 600; }
+  .avg-now { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 8px; font-size: 0.72rem; color: var(--muted); }
+  .avg-now b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
   .avg-labels { display: flex; gap: 4px; margin-top: 4px; }
-  .avg-labels div { flex: 1; min-width: 0; text-align: center; font-size: 0.64rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .avg-labels div { flex: 1; min-width: 0; text-align: center; font-size: 0.6rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
   .avg-labels div b { display: block; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
   .env-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 14px 0 4px; font-size: 0.85rem; }
   .env-head .k { font-weight: 600; }
@@ -585,11 +592,23 @@
   // ---- average view -----------------------------------------------------
   // Average Variable spending per pay cycle by category (api/_lib/averages.js),
   // envelope categories grouped under the envelope that pays for them now.
-  function avgRowHtml(c, cycles, max) {
-    const peak = c.months.reduce((m, v) => Math.max(m, v), 0) || 1;
+  // The expanded strip: each finished cycle, then this one (spent so far
+  // inside a dashed outline up to its run rate), with the average dashed.
+  function avgRowHtml(c, cycles, max, cur) {
+    const peak = Math.max(1, c.runRate || 0, ...c.months);
     const col = fill(c.name);
-    const strip = c.months.map((v, i) => `<span style="height:${v > 0 ? Math.max(2, Math.round((v / peak) * 56)) : 2}px;background:${esc(col)};opacity:${v > 0 ? 1 : 0.3}" title="${esc(cycles[i].label)}: ${esc(rp(v))}"></span>`).join('');
-    const labels = c.months.map((v, i) => `<div>${esc(cycles[i].label.slice(0, 3))}<b>${esc(Money.short(v))}</b></div>`).join('');
+    const h = (v) => (v > 0 ? Math.max(2, Math.round((v / peak) * 56)) : 2);
+    let strip = c.months.map((v, i) => `<span style="height:${h(v)}px;background:${esc(col)};opacity:${v > 0 ? 1 : 0.3}" title="${esc(cycles[i].label)}: ${esc(rp(v))}"></span>`).join('');
+    // Amounts under the bars only while they fit (3 and 6 months).
+    const amts = c.months.length + (cur ? 1 : 0) <= 7;
+    let labels = c.months.map((v, i) => `<div>${esc(cycles[i].label.slice(0, 3))}${amts ? `<b>${esc(Money.short(v))}</b>` : ''}</div>`).join('');
+    let now = '';
+    if (cur) {
+      strip += `<span class="cur" style="height:${h(Math.max(c.runRate, c.current))}px;border-color:${esc(col)}" title="${esc(cur.label)}: ${esc(rp(c.current))} so far, run rate ${esc(rp(c.runRate))}"><i style="height:${c.current > 0 ? Math.max(2, Math.round((c.current / peak) * 56)) - 2 : 0}px;background:${esc(col)}"></i></span>`;
+      labels += `<div class="cur">${esc(cur.label.slice(0, 3))}${amts ? `<b>${esc(Money.short(c.current))}</b>` : ''}</div>`;
+      now = `<div class="avg-now"><span>${esc(cur.label.slice(0, 3))} so far <b>${esc(rp(c.current))}</b></span><span>run rate <b>${esc(rp(c.runRate))}</b></span><span>day ${cur.daysElapsed} of ${cur.daysTotal}</span></div>`;
+    }
+    const avgLine = c.average > 0 ? `<div class="avg" style="bottom:${Math.round((c.average / peak) * 56)}px"></div>` : '';
     const meta = c.name === UNCAT
       ? '<span>Needs a category</span>'
       : `<span>${c.activeMonths} of ${cycles.length} months</span><span>max ${esc(rp(c.max))}</span>`;
@@ -604,7 +623,7 @@
           </div>
           ${ICON.chev}
         </button>
-        <div class="avg-months"><div class="avg-strip" role="img" aria-label="${esc(c.name)} by month">${strip}</div><div class="avg-labels">${labels}</div></div>
+        <div class="avg-months"><div class="avg-strip" role="img" aria-label="${esc(c.name)} by month">${avgLine}${strip}</div><div class="avg-labels">${labels}</div>${now}</div>
       </div>`;
   }
 
@@ -633,7 +652,7 @@
       return `
         <div class="env-group">
           <div class="env-head"><span class="k">${esc(e.name)} · ${esc(rp(e.average))}</span>${e.funding !== null ? `<span class="v${over ? ' over' : ''}">funded ${esc(rp(e.funding))}</span>` : ''}</div>
-          ${e.categories.map((c) => avgRowHtml(c, cycles, max)).join('')}
+          ${e.categories.map((c) => avgRowHtml(c, cycles, max, d.current)).join('')}
         </div>`;
     }).join('');
 
@@ -652,7 +671,7 @@
         <div style="display:flex;flex-direction:column;gap:12px">
           ${envs.length ? `<h2 class="h2">Envelopes</h2><section class="panel list" aria-label="Envelopes">${envHtml}</section><h2 class="h2">Weekly budget</h2>` : ''}
           ${cats.length
-            ? `<section class="panel list" aria-label="By category">${cats.map((c) => avgRowHtml(c, cycles, max)).join('')}</section>`
+            ? `<section class="panel list" aria-label="By category">${cats.map((c) => avgRowHtml(c, cycles, max, d.current)).join('')}</section>`
             : '<div class="panel"><div class="empty">No Variable spending in these months.</div></div>'}
         </div>
       </div>
