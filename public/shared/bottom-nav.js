@@ -21,7 +21,7 @@
  * rather than Home (those pages pass active: 'home' for the bottom bar).
  *
  * Accounts in the sidebar: under the Accounts tab, every account with its
- * running balance, grouped Cash & bank / Credit cards (each with a total,
+ * running balance, grouped Credit cards / Cash & bank (each with a total,
  * collapsible). Investment accounts (Type contains "invest") aren't listed
  * one by one: a single Investments line shows what they're worth together
  * (from the Investments tab) and opens /investments. Balances come from /api/accounts-list?balances=1, cached in
@@ -175,8 +175,8 @@
     }
     const collapsed = readJSON('localStorage', COLLAPSE_KEY) || {};
     body.innerHTML =
-      groupHTML('cash', 'Cash &amp; bank', list.filter((a) => !isCredit(a.type) && !isInvest(a.type)), !!collapsed.cash) +
       groupHTML('credit', 'Credit cards', list.filter((a) => isCredit(a.type)), !!collapsed.credit) +
+      groupHTML('cash', 'Cash &amp; bank', list.filter((a) => !isCredit(a.type) && !isInvest(a.type)), !!collapsed.cash) +
       investHTML(list.filter((a) => isInvest(a.type)));
   }
 
@@ -235,7 +235,7 @@
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => loadBalances(true), 400);
   }
-  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b|action=investment-(account-)?(save|delete)/;
+  const WRITE_API = /\/api\/(transactions-(add|update|delete)|reconcile)\b|action=(investment-(account-)?(save|delete)|account-reorder)/;
   if (global.fetch && !global.fetch.__bnvWrapped) {
     const orig = global.fetch.bind(global);
     const wrapped = function (input, init) {

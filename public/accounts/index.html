@@ -84,35 +84,60 @@
   .error { color: var(--bad-text); font-size: 0.9rem; }
   .loading { color: var(--muted); font-size: 0.85rem; text-align: center; padding: 24px 0; }
 
-  .acct-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: var(--card);
-    border-radius: 14px;
-    padding: 16px 16px;
-    margin-bottom: 10px;
-    cursor: pointer;
-  }
-  .acct-name { font-size: 0.95rem; font-weight: 500; }
-  .acct-type { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
-  .acct-balance-block { text-align: right; }
-  .acct-balance { font-size: 0.95rem; font-weight: 600; }
-  .acct-balance.owed { color: var(--negative); }
+  /* Accounts list: one card per group, compact rows (48px). Below 1024px
+     a row is [handle] dot · name · balance; from 1024px it's a grid with
+     Balance / Cleared / Uncleared / Reconciled columns. The handle is
+     always in the row, 0 wide until the group is in Reorder mode, so the
+     grid's columns never change. */
+  .acct-group { margin-bottom: 18px; }
+  .acct-group-head { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 6px; font-size: 0.72rem; color: var(--muted); }
+  .acct-group-label { text-transform: uppercase; letter-spacing: 0.05em; }
+  .acct-group-total { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 0.8rem; }
+  .acct-group-total.owed { color: var(--negative); }
+  .acct-group-btn, .acct-invest-head a { background: none; border: 0; padding: 2px 0 2px 6px; color: var(--accent); font: inherit; font-size: 0.78rem; cursor: pointer; text-decoration: none; }
+  .acct-group-total + .acct-group-btn { padding-left: 10px; }
+  .acct-group-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .acct-list { background: var(--card); border-radius: 14px; overflow: hidden; }
+  .acct-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 14px; border-top: 1px solid var(--line-soft); background: var(--card); cursor: pointer; position: relative; touch-action: pan-y; }
+  .acct-row:first-child, .acct-cols + .acct-row { border-top: none; }
+  @media (hover: hover) { .acct-row:hover { background: var(--card-hover); } }
+  .acct-cols { display: none; }
+  .acct-name { flex: 1; min-width: 0; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .acct-name-unc { font-size: 0.72rem; color: var(--uncleared); margin-left: 6px; }
+  .acct-balance { font-size: 0.92rem; font-weight: 600; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .acct-balance.owed, .acct-num.owed { color: var(--negative); }
   .acct-balance.positive { color: var(--accent); }
-  .acct-uncleared { font-size: 0.7rem; color: var(--muted); margin-top: 3px; }
-  .acct-uncleared.stale { color: var(--uncleared); }
-
-  .section-label {
-    font-size: 0.7rem;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin: 18px 0 8px;
+  .acct-num, .acct-recon { display: none; }
+  .acct-sub { font-size: 0.7rem; color: var(--muted); font-weight: 400; margin-top: 2px; }
+  .acct-sub.stale { color: var(--uncleared); }
+  /* Reconciled freshness: green up to 7 days, amber up to 14, red after
+     (and never). The full "Last reconciled …" text is the dot's title. */
+  .acct-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .acct-dot.amber { background: var(--yellow); }
+  .acct-dot.red { background: var(--negative); }
+  .acct-dot.none { background: transparent; }
+  /* Reorder mode: a handle per row, rows don't open. */
+  .acct-handle { flex: none; width: 0; margin: 0; padding: 0; border: 0; background: none; overflow: hidden; display: flex; align-items: center; justify-content: center; color: var(--dim); cursor: grab; touch-action: none; align-self: stretch; }
+  .acct-handle svg { width: 16px; height: 16px; }
+  .acct-group.reordering .acct-handle { width: 28px; margin-left: -8px; }
+  .acct-group.reordering .acct-row { cursor: default; user-select: none; -webkit-user-select: none; }
+  .acct-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+  .acct-row.dragging { z-index: 5; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+  .acct-row.shift { transition: transform 0.15s ease; }
+  @media (min-width: 1024px) {
+    .acct-row, .acct-cols { display: grid; grid-template-columns: auto minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)) minmax(0, 1fr); gap: 16px; }
+    .acct-row { min-height: 44px; }
+    .acct-row > .acct-dot { display: none; }
+    .acct-cols { align-items: center; padding: 9px 14px 7px; font-size: 0.7rem; color: var(--muted); }
+    .acct-cols span:not(:nth-child(2)) { text-align: right; }
+    .acct-num { display: block; text-align: right; font-size: 0.85rem; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text); }
+    .acct-num.muted { color: var(--muted); }
+    .acct-recon { display: flex; align-items: center; justify-content: flex-end; gap: 7px; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+    .acct-balance .acct-sub { display: none; }
+    .acct-name-unc { display: none; }
+    .acct-cols > span:first-child { width: 0; }
+    .acct-group.reordering .acct-cols > span:first-child { width: 20px; }
   }
-  .section-label:first-of-type { margin-top: 0; }
-  .acct-invest-head { display: flex; justify-content: space-between; align-items: center; }
-  .acct-invest-head a { color: var(--accent); text-decoration: none; text-transform: none; letter-spacing: 0; font-size: 0.78rem; }
 
   .acct-header {
     background: var(--card);
@@ -705,14 +730,18 @@
   <div id="accounts-loading" class="loading">Loading accounts…</div>
   <div id="accounts-error" class="error" style="display:none;"></div>
   <div id="accounts-content" style="display:none;">
-    <div class="section-label">Credit Cards</div>
-    <div id="acct-list-credit"></div>
-    <div class="section-label">Cash &amp; Bank</div>
-    <div id="acct-list-cash"></div>
-    <div id="acct-invest-wrap" style="display:none;">
-      <div class="section-label acct-invest-head"><span>Investments · off-budget</span><a href="/investments">Open ›</a></div>
-      <div id="acct-list-invest"></div>
-    </div>
+    <section class="acct-group" data-group="credit">
+      <div class="acct-group-head"><span class="acct-group-label">Credit cards</span><span class="acct-group-total"></span><button type="button" class="acct-group-btn" data-reorder hidden>Reorder</button></div>
+      <div class="acct-list" id="acct-list-credit"></div>
+    </section>
+    <section class="acct-group" data-group="cash">
+      <div class="acct-group-head"><span class="acct-group-label">Cash &amp; bank</span><span class="acct-group-total"></span><button type="button" class="acct-group-btn" data-reorder hidden>Reorder</button></div>
+      <div class="acct-list" id="acct-list-cash"></div>
+    </section>
+    <section class="acct-group" data-group="invest" id="acct-invest-wrap" style="display:none;">
+      <div class="acct-group-head acct-invest-head"><span class="acct-group-label">Investments · off-budget</span><span class="acct-group-total"></span><button type="button" class="acct-group-btn" data-reorder hidden>Reorder</button><a href="/investments">Open ›</a></div>
+      <div class="acct-list" id="acct-list-invest"></div>
+    </section>
   </div>
 </div>
 
@@ -1237,83 +1266,227 @@
     BottomNav.setActiveAccount(name);
   }
 
-  // Accounts not reconciled within this many days get their "Last
-  // reconciled" text highlighted instead of the default grey -- everything
-  // more recent stays de-emphasized so only stale accounts stand out.
-  const RECONCILED_STALE_DAYS = 5;
+  // Reconciled freshness (the row's dot): green up to RECON_AMBER_DAYS,
+  // amber up to RECON_RED_DAYS, red after that and when never reconciled.
+  const RECON_AMBER_DAYS = 7;
+  const RECON_RED_DAYS = 14;
 
   function lastReconciledLabel(iso) {
-    if (!iso) return { text: 'Never reconciled', stale: true };
-    const then = new Date(iso);
-    if (isNaN(then.getTime())) return { text: 'Never reconciled', stale: true };
+    const then = iso ? new Date(iso) : null;
+    if (!then || isNaN(then.getTime())) return { text: 'Never reconciled', short: 'Never', level: 'red' };
     const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
     const diffDays = Math.round((startOfDay(new Date()) - startOfDay(then)) / (24 * 60 * 60 * 1000));
     const rel = diffDays <= 0 ? 'Today' : diffDays === 1 ? 'Yesterday' : `${diffDays} days ago`;
-    return { text: `Last reconciled ${rel}`, stale: diffDays > RECONCILED_STALE_DAYS };
+    const short = diffDays <= 0 ? 'Today' : diffDays === 1 ? 'Yesterday' : `${diffDays}d ago`;
+    const level = diffDays > RECON_RED_DAYS ? 'red' : diffDays > RECON_AMBER_DAYS ? 'amber' : '';
+    return { text: `Last reconciled ${rel}`, short, level };
+  }
+
+  // Group of an Accounts row: investment (Type contains "invest",
+  // api/_lib/investments.js), credit card, or cash & bank.
+  function acctGroupOf(a) {
+    const t = String(a.type || '').toLowerCase();
+    return t.includes('invest') ? 'invest' : t.includes('credit') ? 'credit' : 'cash';
+  }
+
+  const ACCT_GRIP = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="3.5" r="1.3"/><circle cx="10.5" cy="3.5" r="1.3"/><circle cx="5.5" cy="8" r="1.3"/><circle cx="10.5" cy="8" r="1.3"/><circle cx="5.5" cy="12.5" r="1.3"/><circle cx="10.5" cy="12.5" r="1.3"/></svg>';
+  const escAcct = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // The last list drawn, so a reorder can redraw without refetching, and
+  // the group in Reorder mode (null = none).
+  let acctListState = { accounts: [], transactions: [] };
+  let acctReordering = null;
+
+  // A running balance as the list shows it: owed (positive) in red, money
+  // you have / a card in credit in green, " CR" on a card in credit.
+  function acctAmount(total, isCredit) {
+    const owed = total > 0.5;
+    return { text: formatIDR(Math.abs(total)) + (isCredit && total < -0.5 ? ' CR' : ''), cls: owed ? 'owed' : 'positive' };
   }
 
   function renderAccountsList(accounts, transactions) {
     acctHighlightIndex = -1;
-    const cashEl = document.getElementById('acct-list-cash');
-    const creditEl = document.getElementById('acct-list-credit');
-    const investEl = document.getElementById('acct-list-invest');
-    cashEl.innerHTML = '';
-    creditEl.innerHTML = '';
-    investEl.innerHTML = '';
+    acctListState = { accounts, transactions };
+    const els = {
+      credit: document.getElementById('acct-list-credit'),
+      cash: document.getElementById('acct-list-cash'),
+      invest: document.getElementById('acct-list-invest'),
+    };
+    const groups = { credit: [], cash: [], invest: [] };
+    accounts.forEach((a) => groups[acctGroupOf(a)].push(a));
 
-    // Investment accounts (Type contains "invest", api/_lib/investments.js)
-    // are off the budget: listed on their own with what they're worth, and
-    // open on the Investments page. Their transfers still show in
-    // /transactions as usual.
-    const isInvest = (a) => /invest/i.test(a.type || '');
-    const invest = accounts.filter(isInvest);
-    // Shown with none yet too, so investments can be set up from here.
+    // Investment accounts are off the budget: listed on their own with what
+    // they're worth, and open on the Investments page. Shown with none yet
+    // too, so investments can be set up from here.
     const investLink = document.querySelector('#acct-invest-wrap .acct-invest-head a');
-    investLink.href = invest.length ? '/investments' : '/investments?new=1';
-    investLink.textContent = invest.length ? 'Open ›' : '+ Add';
+    investLink.href = groups.invest.length ? '/investments' : '/investments?new=1';
+    investLink.textContent = groups.invest.length ? 'Open ›' : '+ Add';
     document.getElementById('acct-invest-wrap').style.display = '';
-    invest.forEach((a) => {
-      const row = document.createElement('div');
-      row.className = 'acct-row';
-      row.dataset.invest = a.name;
-      row.onclick = () => { window.location.href = '/investments?account=' + encodeURIComponent(a.name); };
-      row.innerHTML = `
-        <div>
-          <div class="acct-name">${a.name}</div>
-          <div class="acct-type">${a.type || ''}</div>
-        </div>
-        <div class="acct-balance-block">
-          <div class="acct-balance" data-invest-value>…</div>
-          <div class="acct-uncleared" data-invest-asof></div>
-        </div>
-      `;
-      investEl.appendChild(row);
-    });
-    if (invest.length) loadInvestmentValues();
 
-    accounts.filter((a) => !isInvest(a)).forEach((a) => {
-      const stats = accountStats(a.name, transactions);
-      const isCredit = (a.type || '').toLowerCase().includes('credit');
-      const isBad = stats.runningTotal > 0;
-      const balanceClass = isBad ? 'owed' : 'positive';
-      const balanceSuffix = isCredit && !isBad ? ' CR' : '';
-      const reconciled = lastReconciledLabel(a.lastReconciledAt);
-
-      const row = document.createElement('div');
-      row.className = 'acct-row';
-      row.onclick = () => openAccountDetail(a.name);
-      row.innerHTML = `
-        <div>
-          <div class="acct-name">${a.name}</div>
-          <div class="acct-type">${a.type || ''}</div>
-        </div>
-        <div class="acct-balance-block">
-          <div class="acct-balance ${balanceClass}">${formatIDR(Math.abs(stats.runningTotal))}${balanceSuffix}</div>
-          <div class="acct-uncleared${reconciled.stale ? ' stale' : ''}">${reconciled.text}</div>
-        </div>
-      `;
-      (isCredit ? creditEl : cashEl).appendChild(row);
+    ['credit', 'cash'].forEach((g) => {
+      const isCredit = g === 'credit';
+      let sum = 0;
+      const rows = groups[g].map((a, i) => {
+        const stats = accountStats(a.name, transactions);
+        sum += stats.runningTotal;
+        const bal = acctAmount(stats.runningTotal, isCredit);
+        const cleared = acctAmount(stats.clearedTotal, isCredit);
+        const recon = lastReconciledLabel(a.lastReconciledAt);
+        const unc = stats.unclearedCount;
+        return `<div class="acct-row" data-account="${escAcct(a.name)}" data-i="${i}">
+          <button type="button" class="acct-handle" data-i="${i}" tabindex="-1" aria-label="Move ${escAcct(a.name)}. Arrow keys move it.">${ACCT_GRIP}</button>
+          <span class="acct-dot ${recon.level}" title="${recon.text}"></span>
+          <div class="acct-name">${escAcct(a.name)}${unc ? `<span class="acct-name-unc">${unc} uncleared</span>` : ''}</div>
+          <div class="acct-balance ${bal.cls}">${bal.text}</div>
+          <div class="acct-num ${cleared.cls === 'owed' ? 'owed' : ''}">${cleared.text}</div>
+          <div class="acct-num${unc ? '' : ' muted'}">${unc ? `${unc} · ${formatIDR(Math.abs(stats.unclearedTotal))}` : '–'}</div>
+          <div class="acct-recon" title="${recon.text}"><span>${recon.short}</span><span class="acct-dot ${recon.level}"></span></div>
+        </div>`;
+      }).join('');
+      const head = '<div class="acct-cols" aria-hidden="true"><span></span><span>Account</span><span>Balance</span><span>Cleared</span><span>Uncleared</span><span>Reconciled</span></div>';
+      els[g].innerHTML = groups[g].length ? head + rows : '';
+      const totalEl = els[g].closest('.acct-group').querySelector('.acct-group-total');
+      const tot = acctAmount(sum, isCredit);
+      totalEl.textContent = groups[g].length ? `${groups[g].length} · ${tot.text}` : '';
+      totalEl.classList.toggle('owed', tot.cls === 'owed');
     });
+
+    els.invest.innerHTML = groups.invest.map((a, i) => `<div class="acct-row" data-invest="${escAcct(a.name)}" data-i="${i}">
+        <button type="button" class="acct-handle" data-i="${i}" tabindex="-1" aria-label="Move ${escAcct(a.name)}. Arrow keys move it.">${ACCT_GRIP}</button>
+        <span class="acct-dot none"></span>
+        <div class="acct-name">${escAcct(a.name)}</div>
+        <div class="acct-balance"><span data-invest-value>…</span><div class="acct-sub" data-invest-asof></div></div>
+        <div class="acct-num"></div><div class="acct-num"></div>
+        <div class="acct-recon" data-invest-asof-wide></div>
+      </div>`).join('');
+    document.querySelector('#acct-invest-wrap .acct-group-total').textContent = groups.invest.length ? String(groups.invest.length) : '';
+    if (groups.invest.length) loadInvestmentValues();
+
+    document.querySelectorAll('#accounts-content .acct-group').forEach((sec) => {
+      const g = sec.dataset.group;
+      const btn = sec.querySelector('[data-reorder]');
+      btn.hidden = groups[g].length < 2;
+      const on = acctReordering === g && !btn.hidden;
+      sec.classList.toggle('reordering', on);
+      btn.textContent = on ? 'Done' : 'Reorder';
+      sec.querySelectorAll('.acct-handle').forEach((h) => { h.tabIndex = on ? 0 : -1; });
+    });
+    if (acctReordering && !document.querySelector('.acct-group.reordering')) acctReordering = null;
+  }
+
+  // Row taps open the account (or, for investments, the Investments page);
+  // the Reorder / Done buttons toggle a group's handles.
+  document.getElementById('accounts-content').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-reorder]');
+    if (btn) {
+      const g = btn.closest('.acct-group').dataset.group;
+      acctReordering = acctReordering === g ? null : g;
+      renderAccountsList(acctListState.accounts, acctListState.transactions);
+      const first = acctReordering && document.querySelector(`.acct-group[data-group="${g}"] .acct-handle`);
+      if (first) first.focus();
+      return;
+    }
+    const row = e.target.closest('.acct-row');
+    if (!row || row.closest('.acct-group.reordering')) return;
+    if (row.dataset.invest) window.location.href = '/investments?account=' + encodeURIComponent(row.dataset.invest);
+    else openAccountDetail(row.dataset.account);
+  });
+
+  // ---- Account order: drag a handle (or arrow keys on it) ----------------
+  // The order is the Accounts tab's row order: account-reorder swaps the
+  // group's rows among the rows they already take up, so the sidebar and
+  // every other list follow it.
+  let acctDrag = null;
+  const acctListEl = document.getElementById('accounts-content');
+  acctListEl.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.acct-group.reordering .acct-handle');
+    if (!h || e.button > 0) return;
+    e.preventDefault();
+    const row = h.closest('.acct-row');
+    const rows = [...row.parentElement.querySelectorAll('.acct-row')];
+    const from = rows.indexOf(row);
+    const rects = rows.map((r) => r.getBoundingClientRect());
+    h.setPointerCapture(e.pointerId);
+    row.classList.add('dragging');
+    rows.forEach((r) => { if (r !== row) r.classList.add('shift'); });
+    acctDrag = { id: e.pointerId, group: row.closest('.acct-group').dataset.group, row, rows, from, to: from, rects, size: rects[from].height, startY: e.clientY, y: e.clientY, startScroll: window.scrollY, raf: 0 };
+    acctDrag.raf = requestAnimationFrame(acctAutoScroll);
+  });
+  function acctLayoutDrag() {
+    const d = acctDrag;
+    const dy = d.y - d.startY + (window.scrollY - d.startScroll);
+    d.row.style.transform = `translateY(${dy}px)`;
+    const mid = d.rects[d.from].top + d.rects[d.from].height / 2 + dy;
+    let to = 0;
+    d.rects.forEach((r, i) => { if (i !== d.from && r.top + r.height / 2 - (window.scrollY - d.startScroll) < mid) to += 1; });
+    d.to = to;
+    d.rows.forEach((r, i) => {
+      if (i === d.from) return;
+      let shift = 0;
+      if (d.from < d.to && i > d.from && i <= d.to) shift = -d.size;
+      if (d.from > d.to && i >= d.to && i < d.from) shift = d.size;
+      r.style.transform = shift ? `translateY(${shift}px)` : '';
+    });
+  }
+  function acctAutoScroll() {
+    if (!acctDrag) return;
+    const edge = 70;
+    let v = 0;
+    if (acctDrag.y < edge) v = -Math.ceil((edge - acctDrag.y) / 6);
+    else if (acctDrag.y > window.innerHeight - edge - 60) v = Math.ceil((acctDrag.y - (window.innerHeight - edge - 60)) / 6);
+    if (v) { window.scrollBy(0, v); acctLayoutDrag(); }
+    acctDrag.raf = requestAnimationFrame(acctAutoScroll);
+  }
+  acctListEl.addEventListener('pointermove', (e) => {
+    if (!acctDrag || e.pointerId !== acctDrag.id) return;
+    acctDrag.y = e.clientY;
+    acctLayoutDrag();
+  });
+  function acctDragEnd(e) {
+    if (!acctDrag || e.pointerId !== acctDrag.id) return;
+    const d = acctDrag;
+    acctDrag = null;
+    cancelAnimationFrame(d.raf);
+    d.rows.forEach((r) => { r.style.transform = ''; r.classList.remove('shift', 'dragging'); });
+    if (e.type === 'pointercancel' || d.to === d.from) return;
+    moveAccount(d.group, d.from, d.to);
+  }
+  acctListEl.addEventListener('pointerup', acctDragEnd);
+  acctListEl.addEventListener('pointercancel', acctDragEnd);
+  acctListEl.addEventListener('keydown', (e) => {
+    const h = e.target.closest('.acct-group.reordering .acct-handle');
+    if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const group = h.closest('.acct-group').dataset.group;
+    const count = acctListState.accounts.filter((a) => acctGroupOf(a) === group).length;
+    const from = Number(h.dataset.i);
+    const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+    if (to < 0 || to >= count) return;
+    moveAccount(group, from, to);
+    const next = document.querySelector(`.acct-group[data-group="${group}"] .acct-handle[data-i="${to}"]`);
+    if (next) next.focus();
+  });
+
+  // Moves the group's account at `from` to `to`: the group's accounts are
+  // re-dealt into the places they held in the list (as the server does with
+  // the sheet rows), redrawn at once, then saved; a failed save puts them back.
+  async function moveAccount(group, from, to) {
+    const before = acctListState.accounts.slice();
+    const slots = [];
+    before.forEach((a, i) => { if (acctGroupOf(a) === group) slots.push(i); });
+    const order = slots.map((i) => before[i]);
+    const [moved] = order.splice(from, 1);
+    order.splice(to, 0, moved);
+    const after = before.slice();
+    slots.forEach((slot, j) => { after[slot] = order[j]; });
+    renderAccountsList(after, acctListState.transactions);
+    try {
+      await apiPost('/api/accounts-list?action=account-reorder', { names: order.map((a) => a.name) });
+    } catch (err) {
+      renderAccountsList(before, acctListState.transactions);
+      showAlert('Couldn\'t save the new order: ' + err.message);
+    }
   }
 
   // Values for the Investments section (GET ?action=investments).
@@ -1329,6 +1502,8 @@
         const m = a && a.asOf ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.asOf) : null;
         asOf.textContent = m ? `as of ${m[3]}/${m[2]}/${m[1]}` : 'No value yet';
         asOf.classList.toggle('stale', !!(a && a.stale));
+        const wide = row.querySelector('[data-invest-asof-wide]');
+        if (wide) { wide.textContent = asOf.textContent; wide.style.color = a && a.stale ? 'var(--uncleared)' : ''; }
       });
     } catch (err) {
       document.querySelectorAll('#acct-list-invest [data-invest-value]').forEach((el) => { el.textContent = '–'; });
