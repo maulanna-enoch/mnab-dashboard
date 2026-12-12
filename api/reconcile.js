@@ -854,6 +854,8 @@ async function actionDetail(query, res) {
       isCleared: r.isCleared,
       reconciled: r.isReconciled,
       amount: r.displayAmount,
+      // Signed Total (Expense − Income): what the book balance sums.
+      total: r.amount,
       notes: r.notes,
       transfer: r.isTransfer,
       paymentId: r.paymentId,
