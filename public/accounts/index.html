@@ -432,6 +432,8 @@
   .rc-clear-list { max-height: 260px; overflow-y: auto; }
 
   #pay-amount, #pay-amount-currency { color: var(--negative); }
+  #move-amount, #move-amount-currency { color: var(--negative); }
+  #detail-move-btn[hidden] { display: none; }
 
   /* Hardware-keyboard highlight (Up/Down arrow nav on the accounts list and
      the account-detail transaction list -- see issue #63). Outline instead
@@ -735,6 +737,7 @@
         <div class="acct-header-actions">
           <button class="btn btn-primary" onclick="openReconcile()">Reconcile</button>
           <button class="btn btn-secondary" id="detail-pay-btn" style="display:none;" onclick="openPayCard()">Add Payment</button>
+          <button class="btn btn-secondary" id="detail-move-btn" hidden onclick="openMoveBalance()">Move balance</button>
         </div>
         <button type="button" class="last-recon-link" onclick="openUndo()">View / undo last reconciliation</button>
       </div>
@@ -952,6 +955,47 @@
     <div class="rc-actions-row" style="margin-top:14px;">
       <button class="btn btn-ghost" onclick="closePayCard()">Cancel</button>
       <button class="btn btn-primary" onclick="savePayCard()">Save payment</button>
+    </div>
+  </div>
+</div>
+
+<div class="rc-overlay" id="move-overlay">
+  <div class="rc-sheet">
+    <div class="rc-sheet-header">
+      <div class="rc-sheet-title">Move balance — <span id="move-account-name"></span></div>
+      <button type="button" class="rc-sheet-close" onclick="closeMoveBalance()">✕</button>
+    </div>
+
+    <label class="txf-amount-block" for="move-amount">
+      <div class="txf-amount-label">Amount</div>
+      <div class="txf-amount-row">
+        <span class="txf-amount-currency" id="move-amount-currency">Rp</span>
+        <input id="move-amount" class="txf-amount-input" type="text" inputmode="numeric" placeholder="0" />
+      </div>
+      <div class="txf-amount-rule"></div>
+    </label>
+    <p class="rc-hint" id="move-amount-hint" style="text-align:center; margin-top:-10px;">&nbsp;</p>
+
+    <label class="rc-field-label" for="move-to-card">Move to</label>
+    <select class="rc-field" id="move-to-card"></select>
+
+    <label class="rc-field-label" for="move-date">Date</label>
+    <input type="date" class="rc-field" id="move-date">
+
+    <div class="txf-row-2">
+      <div>
+        <label class="rc-field-label" for="move-month"><span id="move-month-label">This card</span> statement</label>
+        <input type="month" class="rc-field" id="move-month">
+      </div>
+      <div>
+        <label class="rc-field-label" for="move-to-month"><span id="move-to-month-label">Other card</span> statement</label>
+        <input type="month" class="rc-field" id="move-to-month">
+      </div>
+    </div>
+
+    <div class="rc-actions-row" style="margin-top:14px;">
+      <button class="btn btn-ghost" onclick="closeMoveBalance()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveMoveBalance()">Move balance</button>
     </div>
   </div>
 </div>
@@ -2355,6 +2399,7 @@
     document.getElementById('detail-type').textContent = data.account.type || '';
 
     document.getElementById('detail-pay-btn').style.display = isCredit ? 'block' : 'none';
+    refreshMoveBalanceButton(isCredit, data.account.name);
 
     const balEl = document.getElementById('detail-balance');
     const isBad = data.stats.runningTotal > 0;
@@ -3396,6 +3441,160 @@
     } catch (err) {
       paySetBusy(false);
       showAlert(err.message, 'Payment failed');
+    }
+  }
+
+  // ---- Move balance (card -> card) ------------------------------------
+  // The bank moves this card's statement balance onto another card, posted
+  // on both; the other card's payment then covers it. Writes a linked
+  // Transfer pair via ?action=move-balance: a payment on this card's
+  // statement and a charge on the other card's.
+  function isCreditAccountType(type) {
+    return String(type || '').toLowerCase().includes('credit');
+  }
+  function moveEsc(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  async function otherCreditCards(name) {
+    const accounts = await getAllAccounts();
+    return accounts.filter((a) => isCreditAccountType(a.type) && a.name !== name);
+  }
+  // Shown only on a credit card, and only when there's another card to move to.
+  async function refreshMoveBalanceButton(isCredit, name) {
+    const btn = document.getElementById('detail-move-btn');
+    btn.hidden = true;
+    if (!isCredit) return;
+    try {
+      const others = await otherCreditCards(name);
+      if (name === (currentAccountMeta && currentAccountMeta.name)) btn.hidden = others.length === 0;
+    } catch (err) { /* leave it hidden */ }
+  }
+
+  let moveMonthTouched = false;
+  let moveToMonthTouched = false;
+  let moveAmountTouched = false;
+  let moveAmountRequestId = 0;
+
+  function resizeMoveAmountInput() {
+    const el = document.getElementById('move-amount');
+    el.style.width = (el.value.length + 1) + 'ch';
+  }
+  document.getElementById('move-amount').addEventListener('input', () => {
+    const el = document.getElementById('move-amount');
+    el.value = formatAmountDisplay(digitsOnly(el.value));
+    resizeMoveAmountInput();
+    moveAmountTouched = true;
+  });
+  document.getElementById('move-month').addEventListener('input', () => {
+    moveMonthTouched = true;
+    refreshMovePrefillAmount();
+  });
+  document.getElementById('move-to-month').addEventListener('input', () => { moveToMonthTouched = true; });
+  document.getElementById('move-date').addEventListener('change', () => {
+    const dateStr = document.getElementById('move-date').value;
+    if (!dateStr) return;
+    if (!moveMonthTouched) {
+      document.getElementById('move-month').value = monthMinusOne(guessBillingMonth(dateStr, false));
+      refreshMovePrefillAmount();
+    }
+    if (!moveToMonthTouched) document.getElementById('move-to-month').value = guessBillingMonth(dateStr, false);
+  });
+  document.getElementById('move-to-card').addEventListener('change', () => {
+    document.getElementById('move-to-month-label').textContent = document.getElementById('move-to-card').value || 'Other card';
+  });
+
+  // Pre-fills what's left on this card's closed statement for the month.
+  async function refreshMovePrefillAmount() {
+    if (moveAmountTouched) return;
+    const monthStr = document.getElementById('move-month').value;
+    const hintEl = document.getElementById('move-amount-hint');
+    if (!currentAccount || !monthStr) return;
+    const requestId = ++moveAmountRequestId;
+    try {
+      const data = await apiGet('/api/reconcile?action=billed-amount&cardAccount=' + encodeURIComponent(currentAccount) + '&month=' + encodeURIComponent(monthStr));
+      if (requestId !== moveAmountRequestId || moveAmountTouched) return;
+      const el = document.getElementById('move-amount');
+      if (data.found) {
+        el.value = formatAmountDisplay(digitsOnly(String(Math.round(data.amount))));
+        hintEl.textContent = `Left on the ${monthStr} statement`;
+      } else {
+        el.value = '';
+        hintEl.textContent = ' ';
+      }
+      resizeMoveAmountInput();
+    } catch (err) { /* no pre-fill */ }
+  }
+
+  async function openMoveBalance() {
+    document.getElementById('move-account-name').textContent = currentAccount;
+    document.getElementById('move-month-label').textContent = currentAccount;
+    moveAmountTouched = false;
+    moveMonthTouched = false;
+    moveToMonthTouched = false;
+    document.getElementById('move-amount').value = '';
+    document.getElementById('move-amount-hint').textContent = ' ';
+    resizeMoveAmountInput();
+    const todayStr = todayISO();
+    document.getElementById('move-date').value = todayStr;
+    document.getElementById('move-month').value = monthMinusOne(guessBillingMonth(todayStr, false));
+    document.getElementById('move-to-month').value = guessBillingMonth(todayStr, false);
+
+    const select = document.getElementById('move-to-card');
+    select.innerHTML = '<option value="">Loading…</option>';
+    const overlay = document.getElementById('move-overlay');
+    overlay.classList.add('open');
+    ModalA11y.open(overlay, { focus: document.getElementById('move-amount'), onClose: closeMoveBalance });
+    refreshMovePrefillAmount();
+    try {
+      const cards = await otherCreditCards(currentAccount);
+      select.innerHTML = cards.length
+        ? cards.map((a) => `<option value="${moveEsc(a.name)}">${moveEsc(a.name)}</option>`).join('')
+        : '<option value="">No other credit cards</option>';
+    } catch (err) {
+      select.innerHTML = '<option value="">Error loading accounts</option>';
+    }
+    document.getElementById('move-to-month-label').textContent = select.value || 'Other card';
+  }
+  function closeMoveBalance() {
+    const overlay = document.getElementById('move-overlay');
+    ModalA11y.close(overlay);
+    overlay.classList.remove('open');
+  }
+  function moveSetBusy(busy) {
+    document.querySelectorAll('#move-overlay button:not(.rc-sheet-close)').forEach((b) => { b.disabled = busy; });
+  }
+  async function saveMoveBalance() {
+    const amountDigits = digitsOnly(document.getElementById('move-amount').value);
+    const amount = Number(amountDigits);
+    const toCard = document.getElementById('move-to-card').value;
+    const dateStr = document.getElementById('move-date').value;
+    const monthStr = document.getElementById('move-month').value;
+    const toMonthStr = document.getElementById('move-to-month').value;
+
+    if (!amountDigits || isNaN(amount) || amount <= 0) { showAlert('Enter a positive amount.'); return; }
+    if (!toCard) { showAlert('Choose the card to move the balance to.'); return; }
+    if (!dateStr) { showAlert('Pick a date.'); return; }
+    if (!monthStr || !toMonthStr) { showAlert('Pick both statement months.'); return; }
+
+    moveSetBusy(true);
+    try {
+      const r = await apiPost('/api/reconcile', {
+        action: 'move-balance',
+        card: currentAccount,
+        toCard,
+        amount,
+        date: dateStr,
+        month: monthStr,
+        toMonth: toMonthStr,
+      });
+      moveSetBusy(false);
+      closeMoveBalance();
+      const paidNote = r.statementPaid ? ` ${currentAccount}'s ${monthStr} statement is now paid.` : '';
+      showAlert(`Moved to ${toCard}'s ${toMonthStr} statement.${paidNote}`, 'Balance moved');
+      openAccountDetail(currentAccount);
+    } catch (err) {
+      moveSetBusy(false);
+      showAlert(err.message, 'Move failed');
     }
   }
 
