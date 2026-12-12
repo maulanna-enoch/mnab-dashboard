@@ -65,6 +65,8 @@
     background: transparent; color: var(--muted); cursor: pointer;
   }
   .seg button[aria-selected="true"] { background: var(--line); color: var(--text); font-weight: 600; }
+  .seg.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .seg.win button { min-height: 34px; font-size: 0.82rem; }
 
   .period { display: flex; align-items: center; justify-content: space-between; }
   .period-mid { text-align: center; background: none; border: none; color: inherit; font: inherit; padding: 4px 8px; border-radius: 10px; }
@@ -231,6 +233,24 @@
     html.alw-docked { padding-right: 380px; }
     html.alw-docked .alw-sheet { box-shadow: none; }
   }
+  /* Average view: a category row expands to its month-by-month strip. */
+  .avg-row { border-bottom: 1px solid var(--line); }
+  .avg-row:last-child { border-bottom: none; }
+  .avg-row > .row { border-bottom: none; }
+  .avg-row .chev path { transition: transform 0.15s; transform-origin: 12px 12px; }
+  .avg-row.open .chev path { transform: rotate(90deg); }
+  .avg-months { display: none; padding: 0 0 14px 48px; }
+  .avg-row.open .avg-months { display: block; }
+  .avg-strip { display: flex; align-items: flex-end; gap: 4px; height: 56px; }
+  .avg-strip span { flex: 1; min-height: 2px; border-radius: 3px 3px 0 0; }
+  .avg-labels { display: flex; gap: 4px; margin-top: 4px; }
+  .avg-labels div { flex: 1; min-width: 0; text-align: center; font-size: 0.64rem; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .avg-labels div b { display: block; font-weight: 500; color: var(--text-3); font-variant-numeric: tabular-nums; }
+  .env-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 14px 0 4px; font-size: 0.85rem; }
+  .env-head .k { font-weight: 600; }
+  .env-head .v { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+  .env-head .v.over { color: var(--warn); }
+  .env-group + .env-group { border-top: 1px solid var(--line); }
   @media (min-width: 900px) {
     .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
   }
@@ -263,21 +283,27 @@
   'use strict';
 
   // ---- state: everything lives in the URL so Back and links work --------
+  // ?period=avg &months=3|6|12: average per pay cycle by category
   // ?period=week|month  &offset=…,-1,0,1,…  &view=cat|payee  &category=Name
   // &allowance=1 (a week only): the Allowance view is open
   // A week can look ahead up to MAX_AHEAD weeks (spread expenses reach that
   // far; api/_lib/where.js MAX_FUTURE_WEEKS); a month can't.
   const MAX_AHEAD = 52;
+  const AVG_WINDOWS = [3, 6, 12];
+  const AVG_DEFAULT = 6;
   const maxOffset = (period) => (period === 'week' ? MAX_AHEAD : 0);
   function readState() {
     const p = new URLSearchParams(location.search);
     const off = parseInt(p.get('offset') || '0', 10);
-    const period = p.get('period') === 'month' ? 'month' : 'week';
+    const pp = p.get('period');
+    const period = pp === 'month' || pp === 'avg' ? pp : 'week';
+    const months = parseInt(p.get('months') || '', 10);
     return {
       period,
-      offset: Number.isInteger(off) && off <= maxOffset(period) ? off : 0,
+      offset: period !== 'avg' && Number.isInteger(off) && off <= maxOffset(period) ? off : 0,
       view: p.get('view') === 'payee' ? 'payee' : 'cat',
-      category: p.get('category') || '',
+      category: period === 'avg' ? '' : (p.get('category') || ''),
+      months: AVG_WINDOWS.includes(months) ? months : AVG_DEFAULT,
       allowance: period === 'week' && p.get('allowance') === '1',
     };
   }
@@ -285,6 +311,7 @@
     const p = new URLSearchParams();
     if (s.period !== 'week') p.set('period', s.period);
     if (s.offset) p.set('offset', String(s.offset));
+    if (s.period === 'avg' && s.months !== AVG_DEFAULT) p.set('months', String(s.months));
     if (s.view !== 'cat') p.set('view', s.view);
     if (s.category) p.set('category', s.category);
     if (s.allowance && s.period === 'week' && !s.category) p.set('allowance', '1');
@@ -298,7 +325,7 @@
     load();
   }
   // Opening or closing the Allowance view changes only the URL: no reload.
-  const pageKey = (s) => [s.period, s.offset, s.view, s.category].join('|');
+  const pageKey = (s) => [s.period, s.offset, s.view, s.category, s.months].join('|');
   window.addEventListener('popstate', () => {
     const before = pageKey(state);
     state = readState();
@@ -395,8 +422,11 @@
   let seq = 0;
   async function load() {
     const my = ++seq;
-    const q = new URLSearchParams({ action: 'where', period: state.period, offset: String(state.offset) });
-    if (state.category) q.set('category', state.category);
+    const avgView = state.period === 'avg';
+    const q = avgView
+      ? new URLSearchParams({ action: 'averages', months: String(state.months) })
+      : new URLSearchParams({ action: 'where', period: state.period, offset: String(state.offset) });
+    if (state.category && !avgView) q.set('category', state.category);
     if (!app.querySelector('.panel')) app.innerHTML = '<div class="loading">Loading…</div>';
     else app.style.opacity = '0.6';
     try {
@@ -406,12 +436,13 @@
       if (my !== seq) return;
       app.style.opacity = '';
       lastData = data;
-      if (state.category) renderDetail(data); else renderMain(data);
+      if (avgView) renderAverages(data);
+      else if (state.category) renderDetail(data); else renderMain(data);
       syncAllowance(true);
     } catch (err) {
       if (my !== seq) return;
       app.style.opacity = '';
-      app.innerHTML = `${state.category ? detailHeadHtml(state.category, '') : mainHeadHtml()}<div class="error">Couldn't load: ${esc(err.message)}</div>`;
+      app.innerHTML = `${state.category ? detailHeadHtml(state.category, '') : mainHeadHtml() + periodSegHtml()}<div class="error">Couldn't load: ${esc(err.message)}</div>`;
       bindCommon();
     }
   }
@@ -422,7 +453,15 @@
       <div class="top">
         <a class="icon-btn" href="/" aria-label="Back to Home">${ICON.back}</a>
         <h1>Where it went</h1>
-        <span class="pill">Weekly budget</span>
+        <span class="pill">${state.period === 'avg' ? 'Variable spending' : 'Weekly budget'}</span>
+      </div>`;
+  }
+  function periodSegHtml() {
+    return `
+      <div class="seg three" role="tablist" aria-label="Period">
+        <button role="tab" data-period="week" aria-selected="${state.period === 'week'}">Week</button>
+        <button role="tab" data-period="month" aria-selected="${state.period === 'month'}">Month</button>
+        <button role="tab" data-period="avg" aria-selected="${state.period === 'avg'}">Average</button>
       </div>`;
   }
 
@@ -513,10 +552,7 @@
 
     app.innerHTML = `
       ${mainHeadHtml()}
-      <div class="seg" role="tablist" aria-label="Period">
-        <button role="tab" data-period="week" aria-selected="${state.period === 'week'}">Week</button>
-        <button role="tab" data-period="month" aria-selected="${state.period === 'month'}">Month</button>
-      </div>
+      ${periodSegHtml()}
       <div class="period">
         <button class="icon-btn" id="prev" aria-label="Previous ${word}">${ICON.back}</button>
         <${state.offset ? `button class="period-mid" id="now" aria-label="Back to this ${word}"` : 'div class="period-mid"'}>
@@ -543,6 +579,84 @@
         </div>
       </div>
       <p class="note">Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}, and spread expenses come off the allowance instead. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
+    bindCommon();
+  }
+
+  // ---- average view -----------------------------------------------------
+  // Average Variable spending per pay cycle by category (api/_lib/averages.js),
+  // envelope categories grouped under the envelope that pays for them now.
+  function avgRowHtml(c, cycles, max) {
+    const peak = c.months.reduce((m, v) => Math.max(m, v), 0) || 1;
+    const col = fill(c.name);
+    const strip = c.months.map((v, i) => `<span style="height:${v > 0 ? Math.max(2, Math.round((v / peak) * 56)) : 2}px;background:${esc(col)};opacity:${v > 0 ? 1 : 0.3}" title="${esc(cycles[i].label)}: ${esc(rp(v))}"></span>`).join('');
+    const labels = c.months.map((v, i) => `<div>${esc(cycles[i].label.slice(0, 3))}<b>${esc(Money.short(v))}</b></div>`).join('');
+    const meta = c.name === UNCAT
+      ? '<span>Needs a category</span>'
+      : `<span>${c.activeMonths} of ${cycles.length} months</span><span>max ${esc(rp(c.max))}</span>`;
+    return `
+      <div class="avg-row">
+        <button class="row" data-avg-toggle aria-expanded="false">
+          ${tile(c.name)}
+          <div class="row-main">
+            <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num${c.average < 0 ? ' neg' : ''}">${esc(rp(c.average))}</span></div>
+            <div class="bar"><span style="width:${barPct(c.average, max)}%;background:${esc(col)}"></span></div>
+            <div class="row-meta">${meta}</div>
+          </div>
+          ${ICON.chev}
+        </button>
+        <div class="avg-months"><div class="avg-strip" role="img" aria-label="${esc(c.name)} by month">${strip}</div><div class="avg-labels">${labels}</div></div>
+      </div>`;
+  }
+
+  function renderAverages(d) {
+    const cycles = d.cycles || [];
+    const cats = d.categories || [];
+    const envs = (d.envelopes || []).filter((e) => e.categories.length);
+    const all = cats.concat(...envs.map((e) => e.categories));
+    const max = all.reduce((m, c) => Math.max(m, c.average), 0) || 1;
+    const win = AVG_WINDOWS.map((m) => `<button role="tab" data-months="${m}" aria-selected="${state.months === m}">${m} months</button>`).join('');
+    const sameYear = d.start && d.end && d.start.slice(0, 4) === d.end.slice(0, 4);
+    const range = cycles.length
+      ? `${fmt(d.start, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmt(d.end, { day: 'numeric', month: 'short', year: 'numeric' })} · ${cycles.length} pay cycle${cycles.length === 1 ? '' : 's'}`
+      : '';
+    const short = d.months < d.requested ? ' with data' : '';
+
+    const stackCats = all.filter((c) => c.average > 0).sort((a, b) => b.average - a.average);
+    const stack = stackCats.map((c) => `<span style="flex:${c.average} 1 0;background:${esc(fill(c.name))}" title="${esc(c.name)} ${esc(rp(c.average))}"></span>`).join('');
+    const legend = stackCats.slice(0, 8).map((c) => `<span>${dot(c.name)}${esc(c.name)}</span>`).join('');
+    const split = envs.length
+      ? `<div class="line2">Weekly budget ${esc(rp(d.budgetAverage))} · Envelopes ${esc(rp(d.envelopeAverage))}</div>`
+      : '';
+
+    const envHtml = envs.map((e) => {
+      const over = e.funding !== null && e.average > e.funding;
+      return `
+        <div class="env-group">
+          <div class="env-head"><span class="k">${esc(e.name)} · ${esc(rp(e.average))}</span>${e.funding !== null ? `<span class="v${over ? ' over' : ''}">funded ${esc(rp(e.funding))}</span>` : ''}</div>
+          ${e.categories.map((c) => avgRowHtml(c, cycles, max)).join('')}
+        </div>`;
+    }).join('');
+
+    app.innerHTML = `
+      ${mainHeadHtml()}
+      ${periodSegHtml()}
+      <div class="seg three win" role="tablist" aria-label="Months to average">${win}</div>
+      <div class="period-range" style="text-align:center">${esc(range + short)}</div>
+      <div class="two-col">
+        <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
+          <div class="eyebrow">Average per month</div>
+          <div class="big-row"><span class="big num">${esc(rp(d.average))}</span></div>
+          ${split}
+          ${stack ? `<div class="stack" role="img" aria-label="Share of average spending by category">${stack}</div><div class="legend">${legend}</div>` : ''}
+        </section>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          ${envs.length ? `<h2 class="h2">Envelopes</h2><section class="panel list" aria-label="Envelopes">${envHtml}</section><h2 class="h2">Weekly budget</h2>` : ''}
+          ${cats.length
+            ? `<section class="panel list" aria-label="By category">${cats.map((c) => avgRowHtml(c, cycles, max)).join('')}</section>`
+            : '<div class="panel"><div class="empty">No Variable spending in these months.</div></div>'}
+        </div>
+      </div>
+      <p class="note">Variable spending per pay cycle (25th–24th), this cycle left out. Spread expenses count in full in the month bought.</p>`;
     bindCommon();
   }
 
@@ -846,6 +960,15 @@
     app.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.period !== state.period) go({ period: b.dataset.period, offset: 0 });
     }));
+    app.querySelectorAll('[data-months]').forEach((b) => b.addEventListener('click', () => {
+      const m = Number(b.dataset.months);
+      if (m !== state.months) go({ months: m }, true);
+    }));
+    app.querySelectorAll('[data-avg-toggle]').forEach((b) => b.addEventListener('click', () => {
+      const row = b.closest('.avg-row');
+      const open = row.classList.toggle('open');
+      b.setAttribute('aria-expanded', String(open));
+    }));
     app.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.view !== state.view) go({ view: b.dataset.view }, true);
     }));
@@ -879,6 +1002,7 @@
       if (e.key === 'ArrowRight' && alwSel < n - 1) { e.preventDefault(); pickWeek(alwSel + 1); }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return;
     }
+    if (state.period === 'avg') return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go({ offset: state.offset - 1 }, true); }
     if (e.key === 'ArrowRight' && state.offset < maxOffset(state.period)) { e.preventDefault(); go({ offset: state.offset + 1 }, true); }
   });
