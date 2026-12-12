@@ -663,7 +663,10 @@ async function appendCardPaymentRows(sheets, { cardAccount, cashAccount, amount,
 // account, Income on the "to" account -- with the sheet's Total = Expense -
 // Income convention that moves both balances the right way for every
 // account type.
-async function appendTransferRows(sheets, { fromAccount, toAccount, amount, date, fromMonth, toMonth, cleared, notes }) {
+//
+// `fromPayee` / `toPayee` override each leg's payee text (Move balance
+// names its legs "Balance moved to X" / "Balance from Y").
+async function appendTransferRows(sheets, { fromAccount, toAccount, amount, date, fromMonth, toMonth, cleared, notes, fromPayee, toPayee }) {
   const spreadsheetId = process.env.SHEET_ID;
   let map = await getHeaderMap(sheets, spreadsheetId, RECONCILE_SHEETS.transactions);
   requireColumns(map, 'transactions', ['SOF', 'Date', 'Cleared']);
@@ -700,8 +703,8 @@ async function appendTransferRows(sheets, { fromAccount, toAccount, amount, date
     return row;
   }
 
-  const fromLeg = buildLeg(fromAccount, 'Expense', `Transfer to ${toAccount}`, fromMonth);
-  const toLeg = buildLeg(toAccount, 'Income', `Transfer from ${fromAccount}`, toMonth);
+  const fromLeg = buildLeg(fromAccount, 'Expense', fromPayee || `Transfer to ${toAccount}`, fromMonth);
+  const toLeg = buildLeg(toAccount, 'Income', toPayee || `Transfer from ${fromAccount}`, toMonth);
   const range = `${RECONCILE_SHEETS.transactions}!A:${columnLetter(width - 1)}`;
 
   // Sequential single-row appends, same as appendCardPaymentRows, so each

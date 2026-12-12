@@ -40,7 +40,7 @@ const {
   round2,
   RECONCILE_SHEETS,
 } = require('./_lib/reconcile');
-const { statementsFor, STATUS_PAID, STATUS_BILLED, shiftMonthKey } = require('./_lib/statements');
+const { statementsFor, isCreditCardType, STATUS_PAID, STATUS_BILLED, shiftMonthKey } = require('./_lib/statements');
 const {
   monthKey, fetchPayeeRows, fetchCategoryRows, fetchInstallmentRows, billCategoryMap, classifyTransactionCategory,
 } = require('./_lib/sheets');
@@ -421,6 +421,87 @@ async function actionPayCard(body, res) {
   res.status(200).json({
     ok: true,
     ...result,
+    statement,
+    statementPaid: !!statement && statement.status === STATUS_PAID,
+  });
+}
+
+// "Move balance" on a credit card's account detail page: the bank moves
+// this card's statement balance onto another card (posted on both), and the
+// other card's payment then covers both. Written as a linked Transfer pair
+// ('trf_' Payment ID, so undo deletes both legs):
+//   - `card` gets a Transfer Income leg whose Month is the statement it
+//     clears (default: the card's billing month for the date, minus one,
+//     like Add Payment) -- it counts as a payment on that statement;
+//   - `toCard` gets a Transfer Expense leg whose Month is the statement it
+//     lands on (default: toCard's billing month for the date) -- it counts
+//     as a charge there (api/_lib/statements.js).
+// Both must be credit cards.
+async function actionMoveBalance(body, res) {
+  const { card: cardName, toCard: toName, amount, date: dateStr, month: monthStr, toMonth: toMonthStr } = body || {};
+
+  if (!cardName || !toName) {
+    res.status(400).json({ error: 'card and toCard are required.' });
+    return;
+  }
+  if (String(cardName).trim().toLowerCase() === String(toName).trim().toLowerCase()) {
+    res.status(400).json({ error: 'Pick a different card to move the balance to.' });
+    return;
+  }
+  const numAmount = Number(amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) {
+    res.status(400).json({ error: 'Amount must be a positive number.' });
+    return;
+  }
+  const date = parseISODate(dateStr);
+  if (!date) {
+    res.status(400).json({ error: 'Invalid date.' });
+    return;
+  }
+  // Card rule on both legs (billingMonthForDate's default), not the cash one.
+  const month = monthStr ? parseISOMonth(monthStr) : shiftMonth(billingMonthForDate(date, false), -1);
+  const toMonth = toMonthStr ? parseISOMonth(toMonthStr) : billingMonthForDate(date, false);
+  if (!month || !toMonth) {
+    res.status(400).json({ error: 'Invalid statement month.' });
+    return;
+  }
+
+  const sheets = getWriteSheetsClient();
+  const { accounts } = await fetchAccountsForReconcile(sheets);
+  const card = findAccount(accounts, cardName);
+  if (!card) {
+    res.status(404).json({ error: `Account "${cardName}" not found.` });
+    return;
+  }
+  const to = findAccount(accounts, toName);
+  if (!to) {
+    res.status(404).json({ error: `Account "${toName}" not found.` });
+    return;
+  }
+  if (!isCreditCardType(card.type) || !isCreditCardType(to.type)) {
+    res.status(400).json({ error: 'Both accounts must be credit cards.' });
+    return;
+  }
+
+  const result = await appendTransferRows(sheets, {
+    fromAccount: to.name,
+    toAccount: card.name,
+    amount: numAmount,
+    date,
+    fromMonth: toMonth,
+    toMonth: month,
+    cleared: 'Cleared',
+    notes: 'Balance transfer',
+    fromPayee: `Balance from ${card.name}`,
+    toPayee: `Balance moved to ${to.name}`,
+  });
+
+  const statement = await statementAfterWrite(sheets, card.name, month);
+  res.status(200).json({
+    ok: true,
+    paymentId: result.paymentId,
+    cardRowNumber: result.toRowNumber,
+    toCardRowNumber: result.fromRowNumber,
     statement,
     statementPaid: !!statement && statement.status === STATUS_PAID,
   });
@@ -1041,10 +1122,12 @@ module.exports = async (req, res) => {
         return await actionConvertToTransfer(req.body, res);
       case 'transfer':
         return await actionTransfer(req.body, res);
+      case 'move-balance':
+        return await actionMoveBalance(req.body, res);
       case 'undo':
         return await actionUndo(req.body, res);
       default:
-        res.status(400).json({ error: 'Unknown or missing action. Use one of: calculate, confirm, add-adjustment, add-transaction, clear-transactions, pay-card, undo-payment, convert-to-transfer, transfer, undo.' });
+        res.status(400).json({ error: 'Unknown or missing action. Use one of: calculate, confirm, add-adjustment, add-transaction, clear-transactions, pay-card, undo-payment, convert-to-transfer, transfer, move-balance, undo.' });
     }
   } catch (err) {
     console.error(err);
