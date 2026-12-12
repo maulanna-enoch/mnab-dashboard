@@ -3,6 +3,7 @@ const { getSheetsClient, getLastReconciledTimestamps } = require('./_lib/reconci
 const { jakartaToday, isoFromDay } = require('./_lib/week');
 const investments = require('./_lib/investments');
 const { ManageError } = require('./_lib/manage');
+const { reorderAccounts } = require('./_lib/account-order');
 
 // GET  (no query)              -> every Accounts row + lastReconciledAt
 // GET  ?balances=1             -> name, type, running balance (sidebar);
@@ -14,6 +15,9 @@ const { ManageError } = require('./_lib/manage');
 // POST ?action=investment-account-save   { original | null, name, class, purpose, start, dryRun }
 //      (an edit with a new name renames the account everywhere it's stored)
 // POST ?action=investment-account-delete { name }
+// POST ?action=account-reorder   { names } -- one group's accounts in the
+//      order wanted; their Accounts rows swap among the rows they already
+//      take up (api/_lib/account-order.js). Row order = display order.
 //   original = { date, account, type, amount } as the page showed them; a
 //   row that no longer matches is refused with 409.
 // Investments live here (not in their own /api file) because of the Vercel
@@ -85,11 +89,31 @@ async function actionInvestmentWrite(req, res, action) {
   }
 }
 
+async function actionAccountReorder(req, res) {
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'POST');
+    res.status(405).json({ error: 'Use POST for ?action=account-reorder' });
+    return;
+  }
+  try {
+    const result = await reorderAccounts(getWriteSheetsClient(), (req.body || {}).names);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(result);
+  } catch (err) {
+    if (err instanceof ManageError) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+}
+
 module.exports = async (req, res) => {
   try {
     const action = req.query && req.query.action;
     if (action === 'investments') return await actionInvestments(req, res);
     if (/^investment-(account-)?(save|delete)$/.test(action || '')) return await actionInvestmentWrite(req, res, action);
+    if (action === 'account-reorder') return await actionAccountReorder(req, res);
 
     // ?balances=1 -- the desktop sidebar's account list (shared/bottom-nav.js):
     // name, type and running balance only, summed here so the sidebar never
