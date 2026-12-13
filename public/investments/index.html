@@ -37,6 +37,8 @@
   localStorage); ?since=YYYY-MM-DD or the date field picks another day.
   The account list sorts by size, name or purpose (per device, localStorage
   mnab-inv-sort); by purpose it's grouped with a subtotal per purpose.
+  From 1024px each account is one line in columns (Account · Holding ·
+  Value · Gain), with group subtotals under Value.
   Amounts are short (12,3jt) below 1024px and exact rupiah from 1024px.
 -->
 <style>
@@ -83,10 +85,31 @@
   .iv-sort button[aria-checked="true"] { background: var(--line); color: var(--text); font-weight: 600; }
   .iv-accts-h { flex-wrap: wrap; gap: 8px; }
   .iv-accts-h .grow { flex: 1; }
-  .iv-group { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 0 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .iv-group { display: flex; align-items: baseline; gap: 6px; padding: 14px 0 4px; font-size: 0.78rem; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
   .iv-group:first-child { padding-top: 10px; }
-  .iv-group .p { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .iv-group .g { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .iv-group .p { color: var(--muted); font-weight: 400; }
   .iv-group.none { color: var(--muted); }
+  .iv-cols { display: none; }
+  .iv-row .pk-amt > small:empty { display: none; }
+  /* From 1024px: one line per account, in columns
+     Account · Holding · Value · Gain · chevron. Group headers and the
+     column header use the same grid so subtotals sit under Value. */
+  @media (min-width: 1024px) {
+    .iv-row, .iv-cols, .iv-group { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr) 16px; gap: 16px; align-items: center; }
+    .iv-row { min-height: 44px; padding: 8px 0; }
+    .iv-row .pk-main, .iv-row .pk-amt { display: contents; }
+    .iv-row .pk-name { font-size: 0.9rem; }
+    .iv-row .pk-meta { margin-top: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+    .iv-row .pk-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+    .iv-row .pk-amt > .iv-amt, .iv-row .pk-amt > small { text-align: right; white-space: nowrap; }
+    .iv-row .pk-amt > small { display: block; margin-top: 0; font-size: 0.82rem; }
+    .iv-cols { padding: 10px 0 6px; border-bottom: 1px solid var(--line); font-size: 0.7rem; color: var(--muted); }
+    .iv-cols span:nth-child(n+3) { text-align: right; }
+    .iv-group { padding: 16px 0 6px; font-size: 0.8rem; }
+    .iv-group .g { grid-column: 1 / 3; }
+    .iv-group .v, .iv-group .p { text-align: right; }
+  }
 </style>
 </head>
 <body>
@@ -246,8 +269,9 @@
 
   function accountsListHtml() {
     const list = data.accounts.slice();
-    if (sortBy === 'name') return list.sort(byName).map((a) => rowHtml(a, true)).join('');
-    if (sortBy !== 'purpose') return list.sort(bySize).map((a) => rowHtml(a, true)).join('');
+    const cols = '<div class="iv-cols" aria-hidden="true"><span>Account</span><span>Holding</span><span>Value</span><span>Gain</span><span></span></div>';
+    if (sortBy === 'name') return cols + list.sort(byName).map((a) => rowHtml(a, true)).join('');
+    if (sortBy !== 'purpose') return cols + list.sort(bySize).map((a) => rowHtml(a, true)).join('');
     // Grouped by purpose, A–Z, with no purpose last; largest first inside.
     const groups = new Map();
     list.sort(bySize).forEach((a) => {
@@ -256,12 +280,12 @@
       groups.get(k).rows.push(a);
     });
     const total = data.totals.value;
-    return Array.from(groups.values())
+    return cols + Array.from(groups.values())
       .sort((x, y) => (!x.name) - (!y.name) || x.name.localeCompare(y.name, 'id', { sensitivity: 'base', numeric: true }))
       .map((g) => {
         const sum = g.rows.reduce((t, a) => t + (a.value || 0), 0);
-        const share = total > 0 ? `<span class="p">${Math.round((sum / total) * 100)}%</span>` : '';
-        return `<div class="iv-group${g.name ? '' : ' none'}"><span>${esc(g.name || 'No purpose')}</span><span>${amt(money(sum))}${share}</span></div>${g.rows.map((a) => rowHtml(a, false)).join('')}`;
+        const share = total > 0 ? `${Math.round((sum / total) * 100)}%` : '';
+        return `<div class="iv-group${g.name ? '' : ' none'}"><span class="g">${esc(g.name || 'No purpose')}</span><span class="v">${amt(money(sum))}</span><span class="p">${share}</span><span></span></div>${g.rows.map((a) => rowHtml(a, false)).join('')}`;
       }).join('');
   }
 
@@ -336,9 +360,9 @@
 
   function rowHtml(a, showPurpose) {
     const stale = a.stale ? ` <span style="color:var(--warn)">· ${a.staleDays} days old</span>` : '';
-    return `<button class="pk-row" data-acct="${esc(a.name)}">
+    return `<button class="pk-row iv-row" data-acct="${esc(a.name)}">
         <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta">${showPurpose && a.purpose ? tag(a.purpose) : ''}<span>${esc(priceLine(a))}${stale}</span></div></div>
-        <div class="pk-amt">${amt(money(a.value))}${a.gain ? `<small class="${goodBad(a.gain)}">${amt(money(a.gain, true))}</small>` : ''}</div>${icon.chev}
+        <div class="pk-amt">${amt(money(a.value))}<small class="${a.gain ? goodBad(a.gain) : ''}">${a.gain ? amt(money(a.gain, true)) : ''}</small></div>${icon.chev}
       </button>`;
   }
 
