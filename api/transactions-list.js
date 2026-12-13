@@ -1,14 +1,7 @@
 const { fetchClassifiedTransactionRowsWithSplits } = require('./_lib/sheets');
 
-// A row's split (api/_lib/splits.js) as the list sends it: the lines that
-// count, or -- when they don't add up -- the lines as typed plus the error.
-function splitOut(r) {
-  if (!r.split) return null;
-  const lines = r.split.error
-    ? r.split.raw.map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }))
-    : r.split.lines.map((l) => ({ category: l.category, group: l.group, amount: l.amount, role: l.role, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }));
-  return { lines, error: r.split.error };
-}
+// A row's split (api/_lib/splits.js) as the list sends it.
+const { splitForList: splitOut } = require('./_lib/splits');
 
 module.exports = async (req, res) => {
   try {

@@ -12,6 +12,8 @@
 const { getSheetsClient, getWriteSheetsClient, getSheetGridId, serialToDate, dateToSerial, monthKey } = require('./sheets');
 const { statementFor } = require('./statements');
 const { parseSpreadWeeks } = require('./week');
+const { INBOX_ID_COLUMN } = require('./splits');
+const { STEAL_COLUMN, isTruthy } = require('./txn-steals');
 
 const RECONCILE_SHEETS = {
   transactions: 'transactions',
@@ -283,6 +285,10 @@ async function fetchTransactionsForReconcile(sheets) {
       // Spread income (api/_lib/week.js), so an edit from Account detail
       // shows -- and keeps -- the row's Spread Weeks.
       spreadWeeks: parseSpreadWeeks(map['Spread Weeks'] !== undefined ? row[map['Spread Weeks']] : null),
+      // Split lines (Splits tab, keyed by Inbox ID) and the From-the-hole
+      // flag, so Account detail shows and keeps them like Transactions.
+      inboxId: cellText(row, map[INBOX_ID_COLUMN]),
+      steal: map[STEAL_COLUMN] !== undefined ? isTruthy(row[map[STEAL_COLUMN]]) : false,
     };
   });
 
