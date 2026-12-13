@@ -848,11 +848,11 @@
   <div class="dtx-table-wrap">
     <table class="dtx-table" id="dtx-table">
       <colgroup id="dtx-colgroup">
-        <!-- Same columns and default widths as the Transactions table (#txt-colgroup). -->
+        <!-- Same columns and default widths as the Transactions table (#txt-colgroup),
+             minus Account: every row here is this account. -->
         <col data-col="select" style="width: 24px" />  <!-- Row select (issue #78) -->
         <col data-col="date" style="width: 88px" />    <!-- Date -->
         <col data-col="payee" style="width: 220px" />  <!-- Payee -->
-        <col data-col="sof" style="width: 110px" />    <!-- Account -->
         <col data-col="amount" style="width: 110px" /> <!-- Amount -->
         <col data-col="kind" style="width: 76px" />    <!-- Kind (Variable / Fixed / Transfer / Income) -->
         <col data-col="category" style="width: 110px" /> <!-- Category: tap to change -->
@@ -866,7 +866,6 @@
           <th data-col="select" class="dtx-select-col"><input type="checkbox" class="blk-check" id="dtx-select-all" title="Select all shown" /></th>
           <th data-sort="date" data-col="date">Date <span class="dtx-sort-arrow"></span></th>
           <th data-sort="payee" data-col="payee" class="dtx-truncate">Payee <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="sof" data-col="sof">Account <span class="dtx-sort-arrow"></span></th>
           <th data-sort="amount" data-col="amount">Amount <span class="dtx-sort-arrow"></span></th>
           <th data-sort="kind" data-col="kind">Kind <span class="dtx-sort-arrow"></span></th>
           <th data-sort="category" data-col="category">Category <span class="dtx-sort-arrow"></span></th>
@@ -878,7 +877,6 @@
       </thead>
       <tbody id="dtx-table-body"></tbody>
     </table>
-    <datalist id="dtx-account-list"></datalist>
   </div>
 </div>
 
@@ -1567,11 +1565,11 @@
   // (icon-sized status column), Notes is hideable but not resizable since
   // it's the one column with no default width (soaks up whatever's left).
   // Same columns, order and default widths as the Transactions page's
-  // COLUMNS (public/transactions/index.html) -- keep the two in step.
+  // COLUMNS (public/transactions/index.html) minus Account (every row here
+  // is this account) -- keep the two in step.
   const DTX_COLUMNS = [
     { key: 'date', label: 'Date', defaultWidth: 88, minWidth: 70, resizable: true },
     { key: 'payee', label: 'Payee', defaultWidth: 220, minWidth: 100, resizable: true },
-    { key: 'sof', label: 'Account', defaultWidth: 110, minWidth: 80, resizable: true },
     { key: 'amount', label: 'Amount', defaultWidth: 110, minWidth: 70, resizable: true },
     { key: 'kind', label: 'Kind', defaultWidth: 76, minWidth: 60, resizable: true },
     { key: 'category', label: 'Category', defaultWidth: 110, minWidth: 70, resizable: true },
@@ -1697,7 +1695,6 @@
   const DTX_SORT_COLUMNS = [
     { key: 'date', label: 'Date' },
     { key: 'payee', label: 'Payee' },
-    { key: 'sof', label: 'Account' },
     { key: 'amount', label: 'Amount' },
     { key: 'kind', label: 'Kind' },
     { key: 'category', label: 'Category' },
@@ -1868,8 +1865,8 @@
 
   // -- keyboard-driven row editing (issue #86 keyboard follow-up) --
   // Mirrors the Transactions page's txtKbd* system (public/transactions/
-  // index.html) almost exactly, scoped to `dtxKbd`. Changing the Account
-  // moves the row off this account's list once it's saved. Down/Up arrow highlights a row and cycles
+  // index.html) almost exactly, scoped to `dtxKbd`, with no Account field
+  // (every row here belongs to the current account). Down/Up arrow highlights a row and cycles
   // through the visible rows; Enter opens every editable cell of the
   // highlighted row at once (leftmost column first), Tab/Shift-Tab moves
   // between them (wrapping around), and only Enter (save, whole row in one
@@ -1900,7 +1897,7 @@
   // the bulk hotkeys (U, D, H, M) and the underlined-letter/glyph button
   // affordances. Space is unaffected either way -- it always opens the row
   // for inline editing, selected or not.
-  const DTX_KBD_FIELDS = ['date', 'payee', 'sof', 'amount', 'cleared', 'notes'];
+  const DTX_KBD_FIELDS = ['date', 'payee', 'amount', 'cleared', 'notes'];
   let dtxKbdHighlightIndex = -1;
   let dtxKbdEditRowNumber = null; // rowNumber currently open for row-edit, or null
   let dtxKbdEditDraft = null; // uncommitted field values for that row -- never sent until Enter
@@ -1962,7 +1959,7 @@
   // own columns -- 'confirm' (the Confirm button) is only spliced in for a
   // pending row, right where its column actually sits.
   function dtxKbdFieldOrder(txn) {
-    const order = ['date', 'payee', 'sof', 'amount', 'cleared'];
+    const order = ['date', 'payee', 'amount', 'cleared'];
     if (txn && txn.pending) order.push('confirm');
     order.push('notes');
     return order;
@@ -1979,9 +1976,6 @@
     if (field === 'amount') {
       const parsed = parseFloat(String(input.value).replace(/[^\d.]/g, ''));
       dtxKbdEditDraft.amount = Number.isFinite(parsed) ? parsed : NaN;
-    } else if (field === 'sof') {
-      dtxKbdEditDraft.sof = dtxNormalizeAccount(input.value.trim());
-      input.value = dtxKbdEditDraft.sof;
     } else {
       dtxKbdEditDraft[field] = input.value.trim();
     }
@@ -2062,9 +2056,6 @@
           // Shared datalist -- see createDtxCellEditor() above.
           input.setAttribute('list', 'txf-payee-list');
           input.autocomplete = 'off';
-        } else if (field === 'sof') {
-          input.setAttribute('list', 'dtx-account-list'); // free-typed + autocompleted, as on Transactions
-          input.autocomplete = 'off';
         }
       }
 
@@ -2104,14 +2095,15 @@
   // The only place this whole editing surface ever calls the API -- Enter
   // committed the field under the cursor into the draft already (see
   // dtxKbdInputKeydown), so this just validates and sends the full row,
-  // same shape/convention as saveDtxCellEdit() above.
+  // same shape/convention as saveDtxCellEdit() above. `sof` is always this
+  // account -- there's no Account column/field to edit here.
   async function dtxKbdSaveEdit(focusFieldOnError) {
     if (dtxKbdEditRowNumber === null || dtxKbdSaving) return;
     const draft = dtxKbdEditDraft;
     const rowNumber = dtxKbdEditRowNumber;
 
-    if (!draft.payee || !draft.date || !draft.sof) {
-      alert('Payee, Account and Date are required.');
+    if (!draft.payee || !draft.date) {
+      alert('Payee and Date are required.');
       dtxKbdFocusField(focusFieldOnError);
       return;
     }
@@ -2178,8 +2170,8 @@
     const draft = dtxKbdEditDraft;
     const rowNumber = dtxKbdEditRowNumber;
 
-    if (!draft.payee || !draft.date || !draft.sof) {
-      alert('Payee, Account and Date are required.');
+    if (!draft.payee || !draft.date) {
+      alert('Payee and Date are required.');
       return;
     }
     if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
@@ -2310,47 +2302,10 @@
   });
 
   function dtxEditableColumnLabel(field) {
-    return { date: 'Date', payee: 'Payee', sof: 'Account', amount: 'Amount', notes: 'Notes' }[field] || field;
-  }
-
-  // Accounts for the Account cell: a <select> for a single-cell edit and a
-  // <datalist> for the keyboard row edit, both from /api/accounts-list
-  // (the list the Transactions page uses).
-  function dtxAccountNames() {
-    return (allAccountsCache || []).map((a) => a.name).filter(Boolean);
-  }
-  function dtxFillAccountList() {
-    const list = document.getElementById('dtx-account-list');
-    if (!list || list.dataset.filled) return;
-    list.innerHTML = dtxAccountNames().map((n) => `<option value="${n.replace(/"/g, '&quot;')}"></option>`).join('');
-    list.dataset.filled = '1';
-  }
-  // Snaps a typed account to a known name: exact (any case), then a single
-  // prefix match; anything else is left as typed. Same as Transactions.
-  function dtxNormalizeAccount(typed) {
-    if (!typed) return typed;
-    const known = dtxAccountNames();
-    const exact = known.find((n) => n.toLowerCase() === typed.toLowerCase());
-    if (exact) return exact;
-    const prefixMatches = known.filter((n) => n.toLowerCase().startsWith(typed.toLowerCase()));
-    return prefixMatches.length === 1 ? prefixMatches[0] : typed;
+    return { date: 'Date', payee: 'Payee', amount: 'Amount', notes: 'Notes' }[field] || field;
   }
 
   function createDtxCellEditor(field, txn) {
-    if (field === 'sof') {
-      const select = document.createElement('select');
-      select.className = 'dtx-cell-input';
-      const names = dtxAccountNames();
-      if (txn.sof && !names.includes(txn.sof)) names.unshift(txn.sof);
-      names.forEach((name) => {
-        const o = document.createElement('option');
-        o.value = name;
-        o.textContent = name;
-        if (name === txn.sof) o.selected = true;
-        select.appendChild(o);
-      });
-      return select;
-    }
     const input = document.createElement('input');
     input.className = 'dtx-cell-input';
     if (field === 'date') {
@@ -2375,10 +2330,6 @@
 
   function startDtxCellEdit(td, txn, field) {
     if (td.classList.contains('dtx-editing')) return;
-    if (field === 'sof' && !allAccountsCache) {
-      getAllAccounts().then(() => startDtxCellEdit(td, txn, field)).catch((err) => alert(err.message));
-      return;
-    }
     const input = createDtxCellEditor(field, txn);
     td.innerHTML = '';
     td.classList.add('dtx-editing');
@@ -2418,7 +2369,7 @@
       return;
     }
 
-    if ((field === 'payee' || field === 'sof' || field === 'date') && !newValue) {
+    if ((field === 'payee' || field === 'date') && !newValue) {
       alert(`${dtxEditableColumnLabel(field)} is required.`);
       renderDetailTable(dtxLastVisible);
       return;
@@ -2441,8 +2392,7 @@
   }
 
   // Sends the whole row back -- transactions-update rewrites the full
-  // row. A new `sof` moves the row to that account (it leaves this list
-  // on the refetch).
+  // row. `sof` is always this account (there's no Account column here).
   async function saveDtxCellEdit(txn, field, newValue) {
     const payload = {
       rowNumber: txn.rowNumber,
@@ -2559,7 +2509,6 @@
           <td class="dtx-select-col">${selectCellHtml}</td>
           <td class="${editableCls.trim()}" data-field="date">${t.date || ''}</td>
           <td class="dtx-truncate${editableCls}" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
-          <td class="dtx-truncate${editableCls}" data-field="sof">${t.sof || ''}</td>
           <td class="dtx-amount${editableCls} ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
           <td class="knd-cell" data-field="kind">${KindUI.cellBadge(t)}</td>
           <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
@@ -2696,8 +2645,6 @@
   }
 
   async function fetchAndRenderAccountDetail(name) {
-    // Account names for the table's Account cell (best-effort).
-    getAllAccounts().then(dtxFillAccountList).catch(() => {});
     const data = await apiGet('/api/reconcile?action=detail&name=' + encodeURIComponent(name));
     currentAccountMeta = data.account;
     const isCredit = (data.account.type || '').toLowerCase().includes('credit');
