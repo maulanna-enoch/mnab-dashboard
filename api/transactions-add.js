@@ -9,6 +9,7 @@ const {
   fetchCategoryContext,
   writeTransactionCategory,
   writeTransactionSpread,
+  writeTransactionSteal,
 } = require('./_lib/sheets');
 const { parseSpreadWeeks } = require('./_lib/week');
 const { kindForSave, payeeKindMap, normalizeBillId } = require('./_lib/kinds');
@@ -22,7 +23,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks, split } = req.body || {};
+    const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks, split, steal } = req.body || {};
 
     if (!payee || !type || !sof || !date || !month || !cleared || amount === undefined || amount === null) {
       res.status(400).json({ error: 'Missing required field: payee, type, sof, date, month, cleared, amount are all required' });
@@ -126,6 +127,19 @@ module.exports = async (req, res) => {
       }
     }
 
+    // Steal (api/_lib/txn-steals.js): paid by the hole, not the weekly
+    // budget. Only on an Expense row; readers ignore it on anything that
+    // isn't Variable spending. Best-effort.
+    let stealResult = false;
+    if (rowNumber && row[1] === 'Expense' && steal === true) {
+      try {
+        await writeTransactionSteal(sheets, rowNumber, true);
+        stealResult = true;
+      } catch (stealErr) {
+        console.error('Steal write failed (non-fatal):', stealErr);
+      }
+    }
+
     // Split transactions (api/_lib/splits.js): `split` = the category lines,
     // saved once the row and its Kind exist. The form checks they add up
     // first; if the server still refuses them, the row is kept unsplit and
@@ -168,6 +182,7 @@ module.exports = async (req, res) => {
       category: categoryResult && categoryResult.category,
       categoryRule: categoryResult && categoryResult.rule,
       spreadWeeks: spreadResult,
+      steal: stealResult,
       rowNumber,
       split: splitResult ? splitResult.lines : null,
       splitError,

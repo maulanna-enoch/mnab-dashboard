@@ -83,6 +83,12 @@
   .inc-row .meta { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
   .inc-row .v { white-space: nowrap; font-weight: 600; }
   .inc-row .v.plus { color: var(--good); }
+  details.inc-hole > summary { list-style: none; cursor: pointer; }
+  details.inc-hole > summary::-webkit-details-marker { display: none; }
+  details.inc-hole > summary .chev { width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
+  details.inc-hole .fh-amt { font-weight: 600; }
+  details.inc-hole .rows { margin: 2px 0 6px; }
+  details.inc-hole .rows li { padding: 6px 0; font-size: 0.8rem; }
   .inc-row.total { border-top: 1px solid var(--line-soft, var(--line)); margin-top: 4px; padding-top: 6px; font-weight: 600; }
   .link-btn { font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--add-text); background: none; border: 0; padding: 10px 0 0; min-height: 44px; cursor: pointer; text-align: left; }
 
@@ -298,7 +304,7 @@
       const bar = segs.filter((s) => s.v > 0).map((s) => `<div class="seg" style="width:${w(s.v)};background:${COLORS[s.key]}"></div>`).join('')
         + (!short && inn > out ? `<div class="spare" style="width:${w(inn - out)}"></div>` : '')
         + (short ? `<div class="over" style="left:${inPct.toFixed(2)}%"></div><div class="mark" style="left:${inPct.toFixed(2)}%"></div>` : '');
-      const inLabel = d.extraIncome.count ? 'Money in' : 'Salary';
+      const inLabel = d.extraIncome.count || (d.fromHole && d.fromHole.count) ? 'Money in' : 'Salary';
       const axis = `<span class="end" style="left:100%">${inLabel} ${esc(shortIDR(inn))}${short ? ` · out ${esc(shortIDR(out))}` : ''}</span>`;
       document.getElementById('split').innerHTML = `
         <div class="bar" role="img" aria-label="${esc(segs.map((s) => `${s.label} ${pct(s.p)} of salary`).join(', '))}">${bar}</div>
@@ -312,10 +318,22 @@
           + (d.period.startSource === 'transaction' && d.period.start !== d.period.nominalStart ? ` (payday ${dayMonth(d.period.nominalStart)})` : '')
         : 'Expected · not in transactions yet';
       const ex = d.extraIncome;
+      // Items marked From the hole on these statements: already in the hole,
+      // so they're added back here and the statements keep their real amounts.
+      const fh = d.fromHole || { count: 0, total: 0, items: [] };
+      const fhItems = fh.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
+          <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
+      const fhRow = fh.count ? `<details class="inc-hole"${openRows.has('inc-hole') ? ' open' : ''}>
+          <summary class="inc-row"><span class="k">From the hole${CHEV}<span class="meta">${esc(plural(fh.count, 'item'))} on these statements</span></span><span class="v plus num">+${formatIDR(fh.total)}</span></summary>
+          <ul class="rows">${fhItems}</ul>
+        </details>` : '';
       document.getElementById('inc').innerHTML = `
         <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
         ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([Money.payee(i.payee), dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
-        ${ex.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
+        ${fhRow}
+        ${ex.count || fh.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
+      const hd = document.querySelector('#inc details.inc-hole');
+      if (hd) hd.addEventListener('toggle', () => { if (hd.open) openRows.add('inc-hole'); else openRows.delete('inc-hole'); });
     }
 
     // ── Extra income preview (client-side only, nothing is saved) ──────────

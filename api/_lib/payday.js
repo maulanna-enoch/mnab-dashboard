@@ -6,6 +6,10 @@
 // For the pay period running from the latest payday up to the next one:
 //
 //   in   salary (+ any extra income: THR, bonus, other Income rows)
+//        + from the hole: items flagged Steal on the statements below
+//          (api/_lib/txn-steals.js). They're already in the hole, so
+//          adding them back keeps the statements at their real amounts
+//          without growing the hole a second time.
 //   out  bills due before next payroll     (one summary row)
 //        card statements due this cycle,   (one summary row, full amount)
 //        day-to-day paid from bank         (Variable rows NOT on a card,
@@ -84,6 +88,7 @@ const {
 const { isReserveType, actualHole } = require('./debt');
 const { buildBillsPage, PAYROLL_DAY } = require('./bills-page');
 const { isCreditCardType } = require('./statements');
+const { withTransactionSteals, stealsOnStatement } = require('./txn-steals');
 
 const DEFAULT_PAYDAY = 25;
 const PAYDAY_WINDOW_DAYS = 7;
@@ -220,6 +225,8 @@ function stealsPaybacks(rows, { today, startDate, feeRate }) {
 //   registry    fetchInstallmentRows()
 //   accounts    fetchAccountsForReconcile().accounts
 //   stealsRows  fetchStealsRows(), or null when there's no tab
+//   txSteals    fetchBudgetContext().stealRows: flagged transactions as
+//               steal rows (api/_lib/txn-steals.js); optional
 //   today       'YYYY-MM-DD' (Jakarta)
 // }
 function computePayday(inputs) {
@@ -295,6 +302,19 @@ function computePayday(inputs) {
     return { card: i.sof, month: i.statementMonth, status: i.status, amount: round(full), dayToDay: round(dayToDay) };
   });
   const stmtTotal = stmtLines.reduce((a, l) => a + l.amount, 0);
+
+  // ---- from the hole: flagged items on those statements ----
+  const txSteals = inputs.txSteals || [];
+  const fromHoleItems = [];
+  stmtItems.forEach((i) => {
+    txSteals.forEach((st) => {
+      if (stealsOnStatement([st], i.sof, i.statementMonth)) {
+        fromHoleItems.push({ date: st.date, payee: st.payee, sof: st.sof, category: st.category, amount: round(st.amount), rowNumber: st.txRow, splitLine: st.splitLine });
+      }
+    });
+  });
+  fromHoleItems.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const fromHoleTotal = fromHoleItems.reduce((a, i) => a + i.amount, 0);
   const stmtDayToDay = stmtLines.reduce((a, l) => a + l.dayToDay, 0);
 
   // ---- day-to-day paid from bank / e-wallet, so far this period ----
@@ -317,12 +337,13 @@ function computePayday(inputs) {
   // ---- Steals paybacks ----
   let hole = null;
   let paybacks = [];
-  if (inputs.stealsRows === null || inputs.stealsRows === undefined) {
+  const allSteals = withTransactionSteals(inputs.stealsRows, txSteals);
+  if (allSteals === null || allSteals === undefined) {
     warnings.push('No "Steals" tab found -- no paybacks counted.');
   } else {
     const startDate = s.hole_start_date || null;
-    hole = actualHole(inputs.stealsRows, { today: inputs.today, startDate });
-    paybacks = stealsPaybacks(inputs.stealsRows, { today: inputs.today, startDate, feeRate });
+    hole = actualHole(allSteals, { today: inputs.today, startDate });
+    paybacks = stealsPaybacks(allSteals, { today: inputs.today, startDate, feeRate });
   }
   const nextIso = isoFromDay(p.next);
   paybacks.forEach((i) => { i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso; });
@@ -331,7 +352,7 @@ function computePayday(inputs) {
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- what's left ----
-  const totalIn = (salaryAmount || 0) + extraTotal;
+  const totalIn = (salaryAmount || 0) + extraTotal + fromHoleTotal;
   const committed = billsTotal + stmtTotal + bankTotal + fees;
   const left = totalIn - committed;
   const reborrow = left < 0 ? -left : 0;
@@ -355,6 +376,7 @@ function computePayday(inputs) {
     },
     salary,
     extraIncome: { total: round(extraTotal), count: extraItems.length, items: extraItems },
+    fromHole: { total: round(fromHoleTotal), count: fromHoleItems.length, items: fromHoleItems },
     totalIn: round(totalIn),
     bills: {
       count: billItems.length,
@@ -429,6 +451,7 @@ async function handlePayday(req, res) {
       settings: ctx.settings,
       txRows: ctx.rows,
       ledgerRows: ctx.ledgerRows,
+      txSteals: ctx.stealRows,
       registry: ctx.billRows,
       accounts,
       stealsRows,

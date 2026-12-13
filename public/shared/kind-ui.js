@@ -80,6 +80,11 @@
   // its own.
   function spreadPill(txn, opts) {
     const d = describe(txn);
+    // From the hole (api/_lib/txn-steals.js): paid by the hole, whole, so
+    // it shows in place of any spread.
+    if (d && txn.steal && !(txn.split && !txn.split.error) && d.kind === 'Variable' && d.rule !== 'offset' && txn.type !== 'Income') {
+      return `<span class="knd-spread knd-hole" title="From the hole · not in the weekly budget">Hole</span>`;
+    }
     const n = txn && txn.spreadWeeks;
     if (!d || !Number.isInteger(n) || n < 1) return '';
     if (txn.split && !txn.split.error) return ''; // its lines spread instead

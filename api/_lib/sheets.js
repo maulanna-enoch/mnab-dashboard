@@ -34,6 +34,12 @@ const {
   attachSplits,
   expandSplitRows,
 } = require('./splits');
+const {
+  STEAL_COLUMN,
+  isTruthy,
+  isStealRow,
+  stealRowsFromTransactions,
+} = require('./txn-steals');
 
 // Spread income / spread expense (api/_lib/week.js): an Income or Variable
 // Expense row's `Spread Weeks` = N spreads its amount over N budget weeks.
@@ -278,6 +284,8 @@ async function fetchTransactionRows() {
   // Inbox ID: the Import Inbox's ID, also the key split lines hang off
   // (api/_lib/splits.js).
   const inboxIdIdx = headerMap[INBOX_ID_COLUMN];
+  // Steal: paid by the hole, not the weekly budget (api/_lib/txn-steals.js).
+  const stealIdx = headerMap[STEAL_COLUMN];
 
   // Columns: Payee, Income/Expense, SOF, Date, Month, Cleared, Amount,
   // Expense, Income, Total, Notes. rowNumber (1-based sheet row, accounting
@@ -337,6 +345,7 @@ async function fetchTransactionRows() {
       storedCategoryRule: cell(categoryRuleIdx) || null,
       spreadWeeks: parseSpreadWeeks(spreadWeeksIdx !== undefined ? row[spreadWeeksIdx] : null),
       inboxId: cell(inboxIdIdx) || null,
+      steal: stealIdx !== undefined ? isTruthy(row[stealIdx]) : false,
     });
   });
 
@@ -576,6 +585,22 @@ async function writeTransactionSpread(sheets, rowNumber, weeks) {
     range: `transactions!${columnLetter(map[SPREAD_WEEKS_COLUMN])}${rowNumber}`,
     valueInputOption: 'RAW',
     requestBody: { values: [[n || '']] },
+  });
+  return map;
+}
+
+// Writes the Steal flag (api/_lib/txn-steals.js) on one transactions row:
+// TRUE, or blank to clear. Adds the column the first time a row is flagged.
+async function writeTransactionSteal(sheets, rowNumber, on) {
+  const spreadsheetId = process.env.SHEET_ID;
+  const fresh = await getHeaderMap(sheets, spreadsheetId, 'transactions');
+  if (!on && fresh[STEAL_COLUMN] === undefined) return fresh; // nothing to clear
+  const map = await ensureTransactionsColumns(sheets, fresh, [STEAL_COLUMN]);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId,
+    range: `transactions!${columnLetter(map[STEAL_COLUMN])}${rowNumber}`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[on ? true : '']] },
   });
   return map;
 }
@@ -835,6 +860,13 @@ async function fetchStealsRows(sheetsClient) {
   return log ? log.rows : null;
 }
 
+// Flagged transactions as Steals rows (api/_lib/txn-steals.js), for
+// readers that don't need the whole budget context (the /steals page).
+async function fetchTransactionSteals() {
+  const classified = await fetchClassifiedTransactionRowsWithSplits();
+  return stealRowsFromTransactions(expandSplitRows(classified.rows));
+}
+
 // The same, plus which optional columns the tab has:
 // { rows, columns: { source, fee, reason, notes, dueDate } (booleans) }.
 async function fetchStealsLog(sheetsClient) {
@@ -927,7 +959,8 @@ async function fetchEnvelopeTabs(sheetsClient) {
 // how much ended bills add to day-to-day (freed bills, envelopes.js).
 // Returns { settings, settingsWarnings, rows (budget view: split rows
 //           become one row per line), ledgerRows (one per transactions
-//           row), splitWarnings, envelopes (summary),
+//           row), stealRows (flagged items as Steals rows,
+//           txn-steals.js), splitWarnings, envelopes (summary),
 //           weekOptions (pass to computeWeek), dayToDayFor(month),
 //           billRows, isCardRow(row), billsFor(month),
 //           envelopesAsOf(asOf) -> applyEnvelopes() as of that date }.
@@ -945,7 +978,11 @@ async function fetchBudgetContext(options = {}) {
   // ledgerRows keeps one row per transactions row, for anything that
   // reads the ledger (card statements, bills paid).
   const ledgerRows = classified.rows;
-  const rows = expandSplitRows(ledgerRows);
+  const expanded = expandSplitRows(ledgerRows);
+  // Items flagged Steal are paid by the hole: out of the budget view, into
+  // stealRows (api/_lib/txn-steals.js).
+  const stealRows = stealRowsFromTransactions(expanded);
+  const rows = expanded.filter((r) => !isStealRow(r));
   const envelopeInputs = { settings: values, rows, billsFor, ...tabs };
   const applied = applyEnvelopes(envelopeInputs, { asOf: options.asOf });
   return {
@@ -953,6 +990,7 @@ async function fetchBudgetContext(options = {}) {
     settingsWarnings,
     rows,
     ledgerRows,
+    stealRows,
     splitWarnings: classified.splitWarnings,
     envelopes: applied.summary,
     weekOptions: applied.weekOptions,
@@ -973,6 +1011,7 @@ module.exports = {
   fetchBudgetContext,
   fetchStealsRows,
   fetchStealsLog,
+  fetchTransactionSteals,
   saveSetting,
   fetchSettings,
   fetchInstallmentRows,
@@ -992,7 +1031,9 @@ module.exports = {
   ensureTransactionsColumns,
   writeTransactionKind,
   writeTransactionSpread,
+  writeTransactionSteal,
   SPREAD_WEEKS_COLUMN,
+  STEAL_COLUMN,
   buildTransactionRow,
   fetchPayeeRows,
   findPayeeRow,

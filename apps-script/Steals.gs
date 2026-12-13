@@ -44,9 +44,21 @@
  *   that bill next month isn't a Payback (next month's income is paying
  *   for it), so it would never come off the total.
  *
- * This log stands on its own: it doesn't read or write `transactions`. The
- * cash advance or redemption itself still goes into `transactions` as
- * usual; logging it here as well is what puts it on the scoreboard.
+ * The log itself is typed by hand. The cash advance or redemption itself
+ * still goes into `transactions` as usual; logging it here as well is what
+ * puts it on the scoreboard.
+ *
+ * `Steals Tx` (formulas only, rebuilt by this menu item)
+ *   Spending marked "From the hole" in MNAB (api/_lib/txn-steals.js): a
+ *   ticked `Steal` cell on a transactions row (Income/Expense = Expense,
+ *   Kind = Variable, not split), or on a `Splits` line with a positive
+ *   Amount whose transaction is an Expense. One row per item: Date (the
+ *   transaction's, looked up live), Amount, Payee, transactions Row, and
+ *   the pay cycle. They count as steals of the first type
+ *   (STEALS_CONFIG.types[0], a reserve), with no source, in every column
+ *   of the summary. Amounts and dates follow the transactions. The
+ *   formulas name columns by letter: if a column of transactions or
+ *   Splits moves, run this menu item again.
  *
  * Uses headerIndexMap() and ensureColumn() from Reconcile.gs
  * (apps-script/Reconciliations.gs), so it must live in the same Apps Script
@@ -56,6 +68,12 @@
 const STEALS_CONFIG = {
   logSheet: 'Steals',
   summarySheet: 'Steals Summary',
+  // Flagged transactions (see `Steals Tx` above). Mirrors
+  // api/_lib/txn-steals.js: change both together.
+  txSheet: 'Steals Tx',
+  transactionsSheet: 'transactions',
+  splitsSheet: 'Splits',
+  stealColumn: 'Steal',
   directions: ['Steal', 'Payback'],
   types: [
     'Penarikan RD/Tbgn',
@@ -106,7 +124,8 @@ function setupSteals() {
   }
 
   const log = steals_setupLog_(ss);
-  summary = steals_setupSummary_(ss, log);
+  const tx = steals_setupTx_(ss);
+  summary = steals_setupSummary_(ss, log, tx);
 
   ui.alert('Steals from the Future',
     'Ready. Add one row per steal (or payback) in "' + STEALS_CONFIG.logSheet + '". "' +
@@ -167,8 +186,99 @@ function steals_setupLog_(ss) {
   return sheet;
 }
 
+/**
+ * Clears and rebuilds the `Steals Tx` tab (flagged transactions). Returns
+ * the tab, or null when there's no transactions tab.
+ */
+function steals_setupTx_(ss) {
+  const C = STEALS_CONFIG;
+  const t = ss.getSheetByName(C.transactionsSheet);
+  if (!t) return null;
+  ensureColumn(t, C.stealColumn);
+  ensureColumn(t, 'Inbox ID');
+  ensureColumn(t, 'Kind');
+  const tc = headerIndexMap(t);
+  const T = {
+    id: steals_colLetter_(tc['Inbox ID'] + 1),
+    kind: steals_colLetter_(tc['Kind'] + 1),
+    steal: steals_colLetter_(tc[C.stealColumn] + 1),
+  };
+  let S = null;
+  const sp = ss.getSheetByName(C.splitsSheet);
+  if (sp) {
+    const sc0 = headerIndexMap(sp);
+    if ('Inbox ID' in sc0 && 'Amount' in sc0) {
+      ensureColumn(sp, C.stealColumn);
+      const sc = headerIndexMap(sp);
+      S = {
+        id: steals_colLetter_(sc['Inbox ID'] + 1),
+        amount: steals_colLetter_(sc['Amount'] + 1),
+        steal: steals_colLetter_(sc[C.stealColumn] + 1),
+      };
+    }
+  }
+
+  let sheet = ss.getSheetByName(C.txSheet);
+  if (sheet) sheet.clear();
+  else sheet = ss.insertSheet(C.txSheet);
+  const f = steals_txFormulas_(T, S);
+  sheet.getRange('A1').setFormula(f.items);
+  sheet.getRange('E1').setFormula(f.month);
+  const rows = sheet.getMaxRows() - 1;
+  sheet.getRange(2, 1, rows, 1).setNumberFormat(C.dateFormat);
+  sheet.getRange(2, 2, rows, 1).setNumberFormat(C.moneyFormat);
+  sheet.getRange(2, 5, rows, 1).setNumberFormat(C.monthFormat);
+  sheet.getRange(1, 1, 1, 5).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  sheet.getRange('A1').setNote('Spending marked "From the hole" in MNAB. Formulas only: ' +
+    'tick or untick Steal on the transaction (or its split line) instead. Rebuilt by ' +
+    'Finances › Setup › Steals from the Future….');
+  return sheet;
+}
+
+/**
+ * Formulas for `Steals Tx`. `T` = transactions column letters for Inbox ID,
+ * Kind and Steal (Payee A, Income/Expense B, Date D and Amount G are fixed,
+ * as everywhere in MNAB); `S` = Splits letters for Inbox ID, Amount and
+ * Steal, or null. Pure, so it can be tested outside Apps Script.
+ */
+function steals_txFormulas_(T, S) {
+  const tq = "'" + STEALS_CONFIG.transactionsSheet + "'!";
+  const tr = function (c) { return tq + '$' + c + '$2:$' + c; };
+  const tA = tr('A'), tB = tr('B'), tD = tr('D'), tG = tr('G');
+  const tId = tr(T.id), tKind = tr(T.kind), tSteal = tr(T.steal);
+  // Ticked: a checkbox TRUE, or typed true / yes / y / 1 / x (as txn-steals.js).
+  const ticked = function (r) { return 'REGEXMATCH(LOWER(' + r + ' & ""), "^(true|yes|y|1|x)$")'; };
+  const blank4 = '{"", "", "", ""}';
+  let splitIds = null;
+  let lines = null;
+  if (S) {
+    const sq = "'" + STEALS_CONFIG.splitsSheet + "'!";
+    const sr = function (c) { return sq + '$' + c + '$2:$' + c; };
+    const sId = sr(S.id), sAmt = sr(S.amount), sSteal = sr(S.steal);
+    splitIds = sId;
+    const look = function (r) { return 'XLOOKUP(' + sId + ', ' + tId + ', ' + r + ', "")'; };
+    lines = 'IFERROR(FILTER(HSTACK(' + look(tD) + ', ' + sAmt + ', ' + look(tA) + ', ' + look('ROW(' + tD + ')') + '), ' +
+      ticked(sSteal) + ', ISNUMBER(' + sAmt + '), ' + sAmt + ' > 0, ' + look(tB) + ' = "Expense", ' +
+      'ISNUMBER(' + look(tD) + ')), ' + blank4 + ')';
+  }
+  // A split row's own Steal is ignored: its lines decide.
+  const notSplit = splitIds
+    ? '((' + tId + ' = "") + ISNA(MATCH(' + tId + ', ' + splitIds + ', 0)) > 0)'
+    : 'TRUE';
+  const whole = 'IFERROR(FILTER(HSTACK(' + tD + ', ' + tG + ', ' + tA + ', ROW(' + tD + ')), ' +
+    ticked(tSteal) + ', ' + tB + ' = "Expense", ' + tKind + ' = "Variable", ISNUMBER(' + tD + '), ' +
+    notSplit + '), ' + blank4 + ')';
+  const all = lines ? 'VSTACK(' + whole + ', ' + lines + ')' : whole;
+  return {
+    items: '={"Date", "Amount", "Payee", "Row"; ARRAYFORMULA(IFERROR(LET(a, ' + all + ', ' +
+      'SORT(FILTER(a, ISNUMBER(INDEX(a, 0, 1))), 1, FALSE)), ' + blank4 + '))}',
+    month: '={"Month"; ARRAYFORMULA(IF(ISNUMBER(A2:A), ' + steals_cycleOf_('A2:A') + ', ""))}',
+  };
+}
+
 /** Clears and rebuilds the summary tab. Returns the sheet. */
-function steals_setupSummary_(ss, log) {
+function steals_setupSummary_(ss, log, tx) {
   const C = STEALS_CONFIG;
   let sheet = ss.getSheetByName(C.summarySheet);
   if (sheet) {
@@ -180,7 +290,7 @@ function steals_setupSummary_(ss, log) {
   }
 
   const R = C.firstDataRow;
-  const f = steals_summaryFormulas_(steals_letters_(headerIndexMap(log)), R);
+  const f = steals_summaryFormulas_(steals_letters_(headerIndexMap(log)), R, !!tx);
   const typeCount = C.types.length;
   const lastCol = 8 + typeCount;
   const need = Math.max(lastCol, 6);
@@ -248,10 +358,11 @@ function steals_setupSummary_(ss, log) {
 
 /**
  * Builds every summary formula. `L` maps log header -> column letter; `R` is
- * the first data row of the cycle table. Pure (no Sheet calls), so it can
- * be tested outside Apps Script.
+ * the first data row of the cycle table; `withTx` adds the flagged
+ * transactions on `Steals Tx` (steals of types[0]). Pure (no Sheet calls),
+ * so it can be tested outside Apps Script.
  */
-function steals_summaryFormulas_(L, R) {
+function steals_summaryFormulas_(L, R, withTx) {
   const log = "'" + STEALS_CONFIG.logSheet + "'!";
   const rng = function (h) { return log + '$' + L[h] + '$2:$' + L[h]; };
   const amt = rng('Amount'), dir = rng('Direction'), mon = rng('Month'),
@@ -267,12 +378,18 @@ function steals_summaryFormulas_(L, R) {
     return 'SUM(SUMIFS(' + amt + (m ? ', ' + mon + ', "<=" & ' + m : '') + ', ' +
       dir + ', "' + direction + '", ' + typ + ', ' + reserves + '))';
   };
-  const stealsIn = function (m) { return 'SUMIFS(' + amt + ', ' + mon + ', ' + m + ', ' + dir + ', "Steal")'; };
+  const tx = "'" + STEALS_CONFIG.txSheet + "'!";
+  const xAmt = tx + '$B$2:$B', xMon = tx + '$E$2:$E';
+  const txType = STEALS_CONFIG.types[0].replace(/"/g, '""');
+  // Flagged transactions in cycle m (or up to it with "<=" & m); 0 without the tab.
+  const txIn = function (m) { return withTx ? ' + SUMIFS(' + xAmt + ', ' + xMon + ', ' + m + ')' : ''; };
+  const stealsIn = function (m) { return 'SUMIFS(' + amt + ', ' + mon + ', ' + m + ', ' + dir + ', "Steal")' + txIn(m); };
+  const months = withTx ? 'VSTACK(' + mon + ', ' + xMon + ')' : mon;
 
   return {
     // Every cycle from the first logged one to the later of now and the last logged one.
     month:
-      '=IFERROR(LET(m, FILTER(' + mon + ', ISNUMBER(' + mon + ')), s, MIN(m), ' +
+      '=IFERROR(LET(all, ' + months + ', m, FILTER(all, ISNUMBER(all)), s, MIN(m), ' +
       'e, MAX(MAX(m), ' + thisCycle + '), ' +
       'n, (YEAR(e) - YEAR(s)) * 12 + MONTH(e) - MONTH(s) + 1, ' +
       // DATE() only works through a list inside ARRAYFORMULA; without it only
@@ -292,11 +409,13 @@ function steals_summaryFormulas_(L, R) {
     net: '=MAP(' + A + ', ' + B + ', ' + E + ', LAMBDA(m, b, p, IF(m = "", "", b - p)))',
     owed:
       '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", ' +
-      reserveSum('Steal', 'm') + ' - ' + reserveSum('Payback', 'm') + ')))',
+      reserveSum('Steal', 'm') + txIn('"<=" & m') + ' - ' + reserveSum('Payback', 'm') + ')))',
     fees: '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + fee + ', ' + mon + ', m))))',
     byType: function (c) {
       return '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + amt + ', ' + mon + ', m, ' +
-        dir + ', "Steal", ' + typ + ', ' + c + '$' + (R - 1) + '))))';
+        dir + ', "Steal", ' + typ + ', ' + c + '$' + (R - 1) + ')' +
+        (withTx ? ' + IF(' + c + '$' + (R - 1) + ' = "' + txType + '", SUMIFS(' + xAmt + ', ' + xMon + ', m), 0)' : '') +
+        ')))';
     },
 
     kpiThis: '=' + stealsIn(thisCycle),
@@ -306,7 +425,7 @@ function steals_summaryFormulas_(L, R) {
     kpiStreak:
       '=IFERROR(LET(t, FILTER(' + D + ', ISNUMBER(' + A + '), ' + A + ' < ' + thisCycle + '), ' +
       'n, ROWS(t), IFERROR(n - MAX(FILTER(SEQUENCE(n), LEFT(t, 1) <> "✓")), n)), 0)',
-    kpiOwed: '=' + reserveSum('Steal') + ' - ' + reserveSum('Payback'),
+    kpiOwed: '=' + reserveSum('Steal') + (withTx ? ' + SUM(' + xAmt + ')' : '') + ' - ' + reserveSum('Payback'),
     kpiSpark:
       '=IFERROR(SPARKLINE(FILTER(' + B + ', ISNUMBER(' + A + ')), ' +
       '{"charttype", "column"; "color", "#c5221f"}), "")',

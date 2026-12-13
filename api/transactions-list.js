@@ -5,8 +5,8 @@ const { fetchClassifiedTransactionRowsWithSplits } = require('./_lib/sheets');
 function splitOut(r) {
   if (!r.split) return null;
   const lines = r.split.error
-    ? r.split.raw.map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo }))
-    : r.split.lines.map((l) => ({ category: l.category, group: l.group, amount: l.amount, role: l.role, spreadWeeks: l.spreadWeeks, memo: l.memo }));
+    ? r.split.raw.map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }))
+    : r.split.lines.map((l) => ({ category: l.category, group: l.group, amount: l.amount, role: l.role, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }));
   return { lines, error: r.split.error };
 }
 
@@ -55,6 +55,7 @@ module.exports = async (req, res) => {
         // Spread income / spread expense (api/_lib/week.js): weeks this row
         // is spread over, or null.
         spreadWeeks: r.spreadWeeks,
+        steal: !!r.steal,
         // Split transactions: the category lines, or null.
         split: splitOut(r),
       })),
