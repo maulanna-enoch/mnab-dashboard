@@ -625,6 +625,15 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
   background: var(--bg); color: var(--muted); border: 1px solid var(--line); border-radius: 8px;
   padding: 4px 6px; font: inherit; font-size: 12px;
 }
+.txf-split-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.txf-split-hole {
+  background: none; color: var(--muted); border: 1px solid var(--line); border-radius: 8px;
+  padding: 4px 8px; font: inherit; font-size: 12px; cursor: pointer;
+}
+.txf-split-hole.on { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
+.txf-split-hole:focus-visible { outline: 2px solid var(--accent, #22c55e); outline-offset: 2px; }
+.txf-steal-group { margin-bottom: 12px; }
+#txf-steal-hint { margin-left: 24px; }
 .txf-split-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }
 .txf-split-left { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .txf-split-left.txf-split-off { color: var(--yellow-strong, #eab308); }

@@ -13,6 +13,7 @@ const {
   fetchCategoryContext,
   writeTransactionCategory,
   writeTransactionSpread,
+  writeTransactionSteal,
   fetchSplitRows,
 } = require('./_lib/sheets');
 const { saveSplit, SplitError } = require('./_lib/split-store');
@@ -688,6 +689,18 @@ module.exports = async (req, res) => {
       }
     }
 
+    // Steal (api/_lib/txn-steals.js): same rule, only when sent.
+    let stealResult;
+    if (Object.prototype.hasOwnProperty.call(body, 'steal')) {
+      try {
+        const on = body.steal === true && row[1] === 'Expense';
+        await writeTransactionSteal(sheets, rowNumber, on);
+        stealResult = on;
+      } catch (stealErr) {
+        console.error('Steal write failed (non-fatal):', stealErr);
+      }
+    }
+
     res.status(200).json({
       ok: true,
       kind: kindResult && kindResult.kind,
@@ -695,6 +708,7 @@ module.exports = async (req, res) => {
       category: categoryResult && categoryResult.category,
       categoryRule: categoryResult && categoryResult.rule,
       spreadWeeks: spreadResult,
+      steal: stealResult,
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {

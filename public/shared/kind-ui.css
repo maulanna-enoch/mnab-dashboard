@@ -72,4 +72,5 @@
   color: var(--accent, #22c55e); white-space: nowrap; vertical-align: middle;
 }
 .knd-cell .knd-spread { font-size: 0.68rem; line-height: 1; padding: 3px 6px; }
+.knd-spread.knd-hole { border-color: var(--bad-border); color: var(--bad-text); background: var(--bad-bg); }
 .knd-spread.knd-spread-out { border-color: rgba(156,163,175,0.6); color: var(--muted, #9ca3af); }

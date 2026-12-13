@@ -190,6 +190,14 @@
                 <div class="txf-kind-hint" id="txf-kind-hint"></div>
               </div>
 
+              <div class="txf-steal-group" id="txf-steal-group" style="display:none;">
+                <label class="txf-spread-toggle">
+                  <input type="checkbox" id="txf-steal-cb" />
+                  <span>From the hole</span>
+                </label>
+                <div class="txf-kind-hint" id="txf-steal-hint"></div>
+              </div>
+
               <div class="txf-spread-group" id="txf-spread-group" style="display:none;">
                 <label class="txf-spread-toggle">
                   <input type="checkbox" id="txf-spread-cb" />
@@ -897,7 +905,8 @@
   function renderSpread() {
     if (!state || !state.spreadGroup) return;
     const income = isPlainIncome();
-    const show = (income || isSpreadableExpense()) && !splitActive();
+    renderSteal();
+    const show = (income || isSpreadableExpense()) && !splitActive() && !stealActive();
     state.spreadGroup.style.display = show ? '' : 'none';
     if (!show) return;
     loadSpreadWeekStart();
@@ -939,12 +948,42 @@
     renderSpread();
   }
 
+  // ── From the hole (api/_lib/txn-steals.js) ────────────────────────────
+  // A Variable expense can be paid by the hole: it leaves the weekly budget
+  // and adds to the hole, whole (no spread). While split, each spending line
+  // has its own switch instead.
+  function stealActive() {
+    return !!(state && state.stealOn && isSpreadableExpense() && !splitActive());
+  }
+  function renderSteal() {
+    if (!state || !state.stealGroup) return;
+    const show = isSpreadableExpense() && !splitActive();
+    state.stealGroup.style.display = show ? '' : 'none';
+    if (!show) return;
+    state.stealCb.checked = state.stealOn;
+    const amount = rowAmount();
+    setHtml(state.stealHintEl, state.stealOn && amount ? `+${escapeHtml(Money.full(amount, { reveal: true }))} to the hole` : '');
+  }
+  function onStealToggle() {
+    state.stealOn = state.stealCb.checked;
+    renderKind();
+  }
+  // Add: steal only when on. Edit: only when it changed.
+  function addStealToPayload(payload, isEdit) {
+    const want = payload.type === 'Expense' && stealActive();
+    if (!isEdit) {
+      if (want) payload.steal = true;
+      return;
+    }
+    if (want !== state.stealOriginal) payload.steal = want;
+  }
+
   // Adds spreadWeeks to a save payload. Add: only when on (plain Income or
   // a Variable Expense). Edit: only when it changed -- a number, or null to
   // clear (also when the row stopped being either).
   function addSpreadToPayload(payload, isEdit) {
     // While split, each line has its own spread; the row's own is cleared.
-    const want = (payload.type === 'Income' || payload.type === 'Expense') && canSpread() && state.spreadOn && !splitActive() ? state.spreadN : null;
+    const want = (payload.type === 'Income' || payload.type === 'Expense') && canSpread() && state.spreadOn && !splitActive() && !stealActive() ? state.spreadN : null;
     if (!isEdit) {
       if (want) payload.spreadWeeks = want;
       return;
@@ -994,7 +1033,9 @@
       state.billSuggestEl.style.display = 'none';
     }
 
-    const counts = eff.kind === 'Variable' ? 'Counts toward the weekly allowance.' : 'Not counted in the weekly allowance.';
+    const counts = eff.kind === 'Variable'
+      ? (stealActive() ? 'From the hole, not the weekly allowance.' : 'Counts toward the weekly allowance.')
+      : 'Not counted in the weekly allowance.';
     const why = {
       manual: 'Set by you.',
       bill: 'Fixed because it’s linked to a bill.',
@@ -1238,6 +1279,7 @@
       amount: formatAmountDisplay(digitsOnly(String(Math.abs(Math.round(Number(l.amount) || 0))))),
       spreadWeeks: Number.isInteger(l.spreadWeeks) && l.spreadWeeks >= 1 ? l.spreadWeeks : null,
       memo: l.memo || '',
+      steal: !!l.steal,
     }));
   }
   // The lines as the server takes them.
@@ -1245,12 +1287,13 @@
     return state.splitLines.map((l) => ({
       category: l.category,
       amount: splitAmount(l),
-      spreadWeeks: splitLineIsRefund(l) ? null : (l.spreadWeeks || null),
+      spreadWeeks: splitLineIsRefund(l) || splitLineSteal(l) ? null : (l.spreadWeeks || null),
       memo: l.memo || '',
+      steal: splitLineSteal(l),
     }));
   }
   function splitKey(lines) {
-    return JSON.stringify((lines || []).map((l) => [String(l.category).toLowerCase(), l.amount, l.spreadWeeks || null, l.memo || '']));
+    return JSON.stringify((lines || []).map((l) => [String(l.category).toLowerCase(), l.amount, l.spreadWeeks || null, l.memo || '', !!l.steal]));
   }
   // Why the lines can't be saved yet, or ''.
   function splitProblem() {
@@ -1278,6 +1321,13 @@
       opts.map((n) => `<option value="${n}"${l.spreadWeeks === n ? ' selected' : ''}>${label(n)}</option>`).join('') +
       '</select>';
   }
+  // A spending line (not a refund, not income) can be paid by the hole.
+  function splitLineCanSteal(l) {
+    return getToggle('txf-type-toggle', 'type') === 'Expense' && !!l.category && !splitLineIsRefund(l) && !splitLineIsIncome(l);
+  }
+  function splitLineSteal(l) {
+    return !!l.steal && splitLineCanSteal(l);
+  }
   function splitLineIsIncome(l) {
     const c = l.category && global.CategoryUI ? global.CategoryUI.lookup(l.category) : null;
     return !!(c && c.group === 'Income');
@@ -1294,18 +1344,23 @@
     const CUI = global.CategoryUI;
     const html = state.splitLines.map((l, i) => {
       const chip = l.category && CUI ? CUI.nameChip(l.category) : '<span class="txf-cat-none">Pick</span>';
-      const weeks = splitLineIsRefund(l) ? '' : splitWeeksSelect(l, i);
+      const stolen = splitLineSteal(l);
+      const weeks = splitLineIsRefund(l) || stolen ? '' : splitWeeksSelect(l, i);
+      const hole = splitLineCanSteal(l)
+        ? `<button type="button" class="txf-split-hole${stolen ? ' on' : ''}" data-split-act="steal" data-i="${i}" aria-pressed="${stolen}">From the hole</button>`
+        : '';
+      const meta = weeks + hole;
       return `<div class="txf-split-line">
         <button type="button" class="txf-split-cat" data-split-act="cat" data-i="${i}" aria-haspopup="dialog" aria-label="Category for line ${i + 1}">${chip}</button>
         <span class="txf-split-rp">Rp</span>
         <input class="txf-split-amt" type="text" inputmode="numeric" placeholder="0" data-split-field="amount" data-i="${i}" value="${escapeHtml(l.amount || '')}" aria-label="Amount for line ${i + 1}" />
         <button type="button" class="txf-split-x" data-split-act="remove" data-i="${i}" aria-label="Remove line ${i + 1}">&times;</button>
-        ${weeks ? `<div class="txf-split-meta">${weeks}</div>` : ''}
+        ${meta ? `<div class="txf-split-meta">${meta}</div>` : ''}
       </div>`;
     }).join('');
     // Rebuilding the inputs would drop focus mid-typing: only when the set
     // of lines (not just an amount) changed.
-    const shape = JSON.stringify(state.splitLines.map((l) => [l.category, l.spreadWeeks, splitLineIsRefund(l), !!(CUI && CUI.lookup(l.category))]));
+    const shape = JSON.stringify(state.splitLines.map((l) => [l.category, l.spreadWeeks, splitLineIsRefund(l), !!(CUI && CUI.lookup(l.category)), splitLineSteal(l)]));
     if (state.splitLinesEl.dataset.shape !== shape || state.splitLinesEl.childElementCount !== state.splitLines.length) {
       state.splitLinesEl.innerHTML = html;
       state.splitLinesEl.dataset.shape = shape;
@@ -1354,6 +1409,11 @@
     if (!line) return;
     if (btn.dataset.splitAct === 'remove') {
       state.splitLines.splice(i, 1);
+      renderSplit();
+      return;
+    }
+    if (btn.dataset.splitAct === 'steal') {
+      line.steal = !line.steal;
       renderSplit();
       return;
     }
@@ -1820,9 +1880,11 @@
     state.spreadOriginal = isEditOpen && Number.isInteger(txn.spreadWeeks) && txn.spreadWeeks > 0 ? txn.spreadWeeks : null;
     state.spreadOn = !!state.spreadOriginal;
     state.spreadN = state.spreadOriginal || SPREAD_DEFAULT;
+    state.stealOriginal = !!(isEditOpen && txn.steal);
+    state.stealOn = state.stealOriginal;
     state.splitLines = isEditOpen ? splitLinesFromTxn(txn) : [];
     state.splitOn = state.splitLines.length > 0;
-    state.splitOriginal = splitKey(isEditOpen && txn.split && !txn.split.error ? state.splitLines.map((l) => ({ category: l.category, amount: splitAmount(l), spreadWeeks: l.spreadWeeks, memo: l.memo })) : []);
+    state.splitOriginal = splitKey(isEditOpen && txn.split && !txn.split.error ? state.splitLines.map((l) => ({ category: l.category, amount: splitAmount(l), spreadWeeks: l.spreadWeeks, memo: l.memo, steal: l.steal })) : []);
     if (isEditOpen && txn.split && txn.split.error) state.splitOriginal = 'error'; // always resave a broken split
     candidatesToken++;
     clearTimeout(candidatesTimer);
@@ -2139,6 +2201,7 @@
     }
     parts.push(getToggle('txf-status-toggle', 'status') || 'Uncleared');
     if (state.spreadGroup.style.display !== 'none' && state.spreadOn) parts.push(`${state.spreadN} wk`);
+    if (stealActive()) parts.push('Hole');
     if (state.notesEl.value.trim()) parts.push('Note');
     setChip(more, 'More', parts.join(' · '));
     if (state.panel === 'category') renderCatGrid();
@@ -2391,6 +2454,7 @@
     addKindToPayload(payload);
     addCategoryToPayload(payload);
     addSpreadToPayload(payload, isEdit);
+    addStealToPayload(payload, isEdit);
 
     if (!payload.payee || !payload.sof || !payload.amount || !payload.date || !payload.month) {
       state.formError.textContent = 'Payee, account, amount, date, and month are required.';
@@ -2691,6 +2755,11 @@
       billId: '',
       billIdOriginal: '',
       billDismissed: new Set(),
+      stealGroup: rootEl.querySelector('#txf-steal-group'),
+      stealCb: rootEl.querySelector('#txf-steal-cb'),
+      stealHintEl: rootEl.querySelector('#txf-steal-hint'),
+      stealOn: false,
+      stealOriginal: false,
       spreadGroup: rootEl.querySelector('#txf-spread-group'),
       spreadCb: rootEl.querySelector('#txf-spread-cb'),
       spreadRow: rootEl.querySelector('#txf-spread-row'),
@@ -2799,8 +2868,9 @@
     state.splitLinesEl.addEventListener('click', onSplitClick);
     state.splitLinesEl.addEventListener('input', onSplitInput);
     state.splitLinesEl.addEventListener('change', onSplitInput);
-    state.amountInput.addEventListener('input', () => { if (splitActive()) renderSplitLeft(); });
+    state.amountInput.addEventListener('input', () => { if (splitActive()) renderSplitLeft(); else renderSteal(); });
     state.spreadCb.addEventListener('change', onSpreadToggle);
+    state.stealCb.addEventListener('change', onStealToggle);
     state.spreadRow.addEventListener('click', onSpreadStep);
     state.dateInput.addEventListener('change', renderSpread);
     state.dateInput.addEventListener('input', renderSpread);

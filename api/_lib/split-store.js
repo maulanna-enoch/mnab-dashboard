@@ -108,6 +108,14 @@ async function deleteSplitLines(sheets, id, props) {
   return rows.length;
 }
 
+// 0-based column index -> letter(s).
+function columnLetterOf(i) {
+  let n = i + 1;
+  let out = '';
+  while (n > 0) { const m = (n - 1) % 26; out = String.fromCharCode(65 + m) + out; n = Math.floor((n - 1) / 26); }
+  return out;
+}
+
 function isoOf(date) {
   if (!date) return '';
   const d = date instanceof Date ? date : new Date(date);
@@ -168,6 +176,17 @@ async function saveSplit(sheets, input) {
   if (resolved.length) {
     // Write by the tab's own header order (someone may have moved columns).
     const header = ((await readSplitsTab(sheets))[0] || SPLIT_HEADERS).map(key);
+    // Tabs made before the Steal column: add it after the last header the
+    // first time a line is flagged.
+    if (header.indexOf(key('Steal')) < 0 && resolved.some((l) => l.steal)) {
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: process.env.SHEET_ID,
+        range: `${SPLITS_TAB}!${columnLetterOf(header.length)}1`,
+        valueInputOption: 'RAW',
+        requestBody: { values: [['Steal']] },
+      });
+      header.push(key('Steal'));
+    }
     const width = Math.max(header.length, 1);
     const at = (name) => header.indexOf(key(name));
     const date = isoOf(parent.date);
@@ -181,6 +200,7 @@ async function saveSplit(sheets, input) {
       put('Memo', l.memo || '');
       put('Payee', parent.payee || '');
       put('Date', date);
+      put('Steal', l.steal ? true : '');
       return row;
     });
     await sheets.spreadsheets.values.append({

@@ -102,6 +102,7 @@ const {
   fetchClassifiedTransactionRows,
   fetchStealsRows,
   fetchStealsLog,
+  fetchTransactionSteals,
   fetchBudgetContext,
   saveSetting,
   getWriteSheetsClient,
@@ -114,6 +115,7 @@ const { computeAverages } = require('./_lib/averages');
 const { computeAllowance, MAX_BACK: ALLOWANCE_MAX_BACK } = require('./_lib/allowance');
 const manage = require('./_lib/manage');
 const steals = require('./_lib/steals');
+const { withTransactionSteals } = require('./_lib/txn-steals');
 const widget = require('./_lib/widget');
 
 async function actionSettings(req, res) {
@@ -161,7 +163,10 @@ async function actionSteals(req, res) {
     return;
   }
   const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
-  const [log, { values }] = await Promise.all([fetchStealsLog(), fetchSettings()]);
+  const [stealLog, { values }, txSteals] = await Promise.all([fetchStealsLog(), fetchSettings(), fetchTransactionSteals()]);
+  // Flagged transactions (api/_lib/txn-steals.js) join the log as steals.
+  const log = stealLog || (txSteals.length ? { rows: [], columns: {} } : null);
+  if (log) log.rows = log.rows.concat(txSteals);
   res.setHeader('Cache-Control', 'no-store');
   const base = {
     today,
@@ -327,10 +332,12 @@ async function actionDebt(req, res) {
     return;
   }
   const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
-  const [ctx, stealsRows] = await Promise.all([
+  const [ctx, logRows] = await Promise.all([
     fetchBudgetContext({ asOf: today }),
     fetchStealsRows(),
   ]);
+  // Flagged transactions are steals too (api/_lib/txn-steals.js).
+  const stealsRows = withTransactionSteals(logRows, ctx.stealRows);
   const { settings: values, settingsWarnings, rows: txRows, billRows, isCardRow, dayToDayFor } = ctx;
 
   let week = null;

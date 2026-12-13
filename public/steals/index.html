@@ -19,6 +19,8 @@
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <link rel="stylesheet" href="/shared/page-kit.css" />
+<link rel="stylesheet" href="/shared/transaction-form.css" />
+<link rel="stylesheet" href="/shared/category-ui.css" />
 <!--
   Steals from the Future, opened from Home's "Owed to the future" card.
   Two tabs (?tab=registry):
@@ -26,7 +28,9 @@
               last, streak, cycle by cycle (api/_lib/steals.js; 25th -> 24th,
               named after the month it starts in) and the payoff plan.
     Registry  the Steals log with add / edit / delete
-              (POST ?action=steal-save / steal-delete).
+              (POST ?action=steal-save / steal-delete), plus transactions
+              flagged "From the hole" (api/_lib/txn-steals.js): those open
+              the transaction form, since the amount lives on the row.
 -->
 <style>
   .sl-hero { text-align: center; }
@@ -58,7 +62,10 @@
 <body>
 <div class="pk-wrap" id="sl-app"><div class="pk-loading">Loading…</div></div>
 <div id="bnv-root"></div>
+<div id="txf-root"></div>
 <script src="/shared/modal-a11y.js"></script>
+<script src="/shared/category-ui.js"></script>
+<script src="/shared/transaction-form.js"></script>
 <script src="/shared/page-kit.js"></script>
 <script src="/shared/bottom-nav.js"></script>
 <script src="/shared/keyboard-nav.js"></script>
@@ -119,6 +126,29 @@
     }));
     app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => stealForm(null)));
     app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => stealForm(st.rows.find((r) => String(r.rowNumber) === b.dataset.row))));
+    app.querySelectorAll('[data-txrow]').forEach((b) => b.addEventListener('click', () => openTxn(b)));
+  }
+
+  // Flagged transactions open the transaction itself (amount, date and the
+  // flag live on the row). The form needs the whole row.
+  let txnCache = null;
+  async function openTxn(btn) {
+    const row = Number(btn.dataset.txrow);
+    if (!Number.isInteger(row)) return;
+    btn.disabled = true;
+    try {
+      if (!txnCache) {
+        txnCache = getJson('/api/transactions-list').then((d) => d.transactions || []);
+        txnCache.catch(() => { txnCache = null; });
+      }
+      const txn = (await txnCache).find((t) => t.rowNumber === row);
+      if (!txn) throw new Error('That transaction is gone. Refresh to see the latest.');
+      TransactionForm.open(txn);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // ---- Summary tab -------------------------------------------------------
@@ -205,11 +235,25 @@
   // ---- Registry tab ------------------------------------------------------
   function registryHtml() {
     let lastMonth = null;
-    const body = (st.rows || []).map((r) => {
+    const rows = (st.rows || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const body = rows.map((r) => {
       const month = r.cycle || '';
       const header = month !== lastMonth ? `<div class="sl-group-h">${esc(month ? `${monthLabel(month, true)} · ${range(cycleRange(month))}` : 'No date')}</div>` : '';
       lastMonth = month;
       const dir = keyOf(r.direction);
+      if (r.fromTransaction) {
+        const tmeta = [
+          `<span>${esc(dmy(r.date) || 'no date')}</span>`,
+          tag('Transaction', 'bad'),
+          r.inHole ? tag('in the hole', 'warn') : '',
+          `<span>${esc(r.sof)}</span>`,
+          r.splitLine ? `<span>line ${r.splitLine} of ${r.splitCount}</span>` : '',
+        ].join('');
+        return `${header}<button class="pk-row" data-txrow="${r.txRow}">
+            <div class="pk-main"><div class="pk-name">${esc(r.payee || '(no payee)')}${r.category ? `<span style="color:var(--muted);font-weight:400"> · ${esc(r.category)}</span>` : ''}</div><div class="pk-meta">${tmeta}</div></div>
+            <div class="pk-amt pk-bad">${esc(rp(r.amount))}</div>${icon.chev}
+          </button>`;
+      }
       const meta = [
         `<span>${esc(dmy(r.date) || 'no date')}</span>`,
         dir === 'steal' ? tag('Steal', 'bad') : (dir === 'payback' ? tag('Payback', 'good') : tag(r.direction || '?')),
@@ -223,7 +267,7 @@
     }).join('');
     return `<div class="pk-h2"><span>Steals log</span><button class="pk-pill" data-add>+ Add</button></div>
       <section class="pk-panel list" aria-label="Steals log">${body || '<div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div>'}</section>
-      <p class="pk-note">These are the rows of the Steals tab in your sheet. "In the hole" rows count toward Owed to the future.</p>`;
+      <p class="pk-note">The Steals tab's rows, plus transactions marked From the hole. "In the hole" rows count toward Owed to the future.</p>`;
   }
 
   function stealForm(r) {
@@ -298,6 +342,12 @@
     });
   }
 
+  TransactionForm.mount(document.getElementById('txf-root'), {
+    supportEditDelete: true,
+    showFab: false,
+    onSaved: () => { txnCache = null; load(); },
+    onDeleted: () => { txnCache = null; load(); },
+  });
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
   KeyboardNav.mount();
   load();

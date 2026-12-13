@@ -16,6 +16,10 @@
 //                 parent's Amount.
 //   Spread Weeks  optional, same meaning as on transactions (1..52)
 //   Memo          optional
+//   Steal         optional checkbox: this line is paid by the hole, not the
+//                 weekly budget (api/_lib/txn-steals.js). Spending lines of
+//                 an expense only; ignored anywhere else. A split row's own
+//                 Steal cell is ignored: its lines decide.
 //   Payee, Date   copied from the parent when the dashboard saves, so the
 //                 tab is readable on its own. Never read back.
 // The dashboard creates the tab on the first split it saves.
@@ -49,12 +53,13 @@ const { INCOME_GROUP } = require('./categories');
 
 const SPLITS_TAB = 'Splits';
 const SPLITS_RANGE = `${SPLITS_TAB}!A1:Z`;
-const SPLIT_HEADERS = ['Inbox ID', 'Category', 'Amount', 'Spread Weeks', 'Memo', 'Payee', 'Date'];
+const SPLIT_HEADERS = ['Inbox ID', 'Category', 'Amount', 'Spread Weeks', 'Memo', 'Payee', 'Date', 'Steal'];
 const INBOX_ID_COLUMN = 'Inbox ID';
 const SPLIT_ID_PREFIX = 'SPL-';
 const MAX_SPREAD_WEEKS = 52;
 const MAX_LINES = 20;
 
+const truthy = (v) => v === true || /^(true|yes|y|1|x)$/i.test(String(v == null ? '' : v).trim());
 const key = (s) => String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase();
 const idKey = (s) => String(s == null ? '' : s).trim().toUpperCase();
 
@@ -92,6 +97,7 @@ function parseSplitRows(values) {
   const cAmt = col('Amount');
   const cWeeks = col('Spread Weeks');
   const cMemo = col('Memo');
+  const cSteal = col('Steal');
   if (cId < 0 || cCat < 0 || cAmt < 0) {
     warnings.push(`The ${SPLITS_TAB} tab needs Inbox ID, Category and Amount headers in row 1.`);
     return { byId, warnings };
@@ -108,6 +114,7 @@ function parseSplitRows(values) {
       spreadWeeks: cWeeks >= 0 ? parseWeeks(row[cWeeks]) : null,
       spreadRaw: cWeeks >= 0 ? row[cWeeks] : null,
       memo: cMemo >= 0 ? String(row[cMemo] == null ? '' : row[cMemo]).trim() : '',
+      steal: cSteal >= 0 ? truthy(row[cSteal]) : false,
     });
     byId.set(id, list);
   }
@@ -160,6 +167,9 @@ function resolveSplit(parent, rawLines, ctx) {
       role,
       spreadWeeks,
       memo: String(l.memo == null ? '' : l.memo).trim(),
+      // Only spending lines of an expense can be paid by the hole
+      // (api/_lib/txn-steals.js; Steals.gs reads the same rule).
+      steal: role === 'spend' && parentOut && truthy(l.steal),
     });
   }
   const total = lines.reduce((a, l) => a + l.amount, 0);
@@ -187,7 +197,7 @@ function attachSplits(rows, byId, ctx) {
     if (!id || !byId || !byId.has(id)) return;
     seen.add(id);
     const res = resolveSplit(r, byId.get(id), ctx);
-    const raw = byId.get(id).map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo || '' }));
+    const raw = byId.get(id).map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo || '', steal: !!l.steal }));
     r.split = { id, lines: res.lines, error: res.error, raw };
   });
   const orphans = byId ? [...byId.keys()].filter((id) => !seen.has(id)) : [];
@@ -222,6 +232,8 @@ function expandSplitRows(rows) {
         splitLine: i + 1,
         splitCount: count,
         splitMemo: l.memo || '',
+        // A split row: each line's own flag (the row's own is ignored).
+        steal: !!l.steal,
       });
     });
   });
