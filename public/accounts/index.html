@@ -532,10 +532,11 @@
     .dtx-filter-clear:hover { color: var(--text); border-color: var(--border-hover); }
 
     .dtx-table-wrap { display: block; overflow-x: auto; }
-    /* table-layout: fixed + the <colgroup> widths below are the same
-       one-line-by-default convention as .txt-table: Date/Amount get a
-       fixed px width, Payee gets a fixed default width, and Notes (no
-       width set) soaks up whatever's left. */
+    /* Same columns, widths and padding as the Transactions page's
+       .txt-table (public/transactions/index.html): table-layout: fixed +
+       the <colgroup> widths below, Notes (no width set) soaks up whatever's
+       left, and dtxFitColumnsToWidth() shrinks resizable columns if saved
+       widths would overflow. Keep the two tables in step. */
     .dtx-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.85rem; }
     .dtx-table th {
       text-align: left;
@@ -544,7 +545,7 @@
       font-size: 0.75rem;
       text-transform: uppercase;
       letter-spacing: 0.04em;
-      padding: 8px 10px;
+      padding: 4px 5px;
       cursor: pointer;
       user-select: none;
       white-space: nowrap;
@@ -553,14 +554,14 @@
     .dtx-table th:hover { color: var(--text); }
     .dtx-table th .dtx-sort-arrow { margin-left: 3px; opacity: 0.6; }
     .dtx-table th.dtx-sorted .dtx-sort-arrow { opacity: 1; }
-    .dtx-table td { padding: 8px 10px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
+    .dtx-table td { padding: 4px 5px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
     .dtx-table td.dtx-amount { text-align: right; }
     .dtx-table td.dtx-truncate,
     .dtx-table th.dtx-truncate { overflow: hidden; text-overflow: ellipsis; }
     .dtx-table td.dtx-status-col,
     .dtx-table th.dtx-status-col,
     .dtx-table td.dtx-select-col,
-    .dtx-table th.dtx-select-col { text-align: center; padding-left: 4px; padding-right: 4px; }
+    .dtx-table th.dtx-select-col { text-align: center; padding-left: 2px; padding-right: 2px; }
     .dtx-table tbody tr { cursor: default; }
     .dtx-table tbody tr:hover { background: var(--card); }
     .dtx-table .dtx-amount.income { color: var(--accent); }
@@ -569,7 +570,7 @@
        row that's both, same convention as the mobile card CSS above. */
     .dtx-table .dtx-pending-row td { background: rgba(167,139,250,0.08); }
     .dtx-table .dtx-pending-row:hover td { background: rgba(167,139,250,0.14); }
-    .dtx-table td.dtx-pending-col { text-align: center; padding-left: 4px; padding-right: 4px; }
+    .dtx-table td.dtx-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; }
     /* Reconciled rows: same dimmed treatment as .txn-row.reconciled on the
        mobile card list -- still editable (only a transfer/payment row
        blocks inline editing, see .dtx-transfer-row below). */
@@ -580,7 +581,7 @@
        of the full edit sheet for these rows -- see the script section. */
     .dtx-table .dtx-transfer-row td.dtx-editable { cursor: default; }
     .dtx-table .dtx-transfer-row td.dtx-editable:hover { background: none; }
-    .dtx-empty-row td { color: var(--muted); text-align: center; padding: 20px 10px; white-space: normal; }
+    .dtx-empty-row td { color: var(--muted); text-align: center; padding: 10px 5px; white-space: normal; }
 
     /* -- inline cell editing (issue #77-style, single-cell) -- click a cell
        to edit it in place; the trailing pencil button (.dtx-open-btn) opens
@@ -602,9 +603,9 @@
     .dtx-table td.dtx-editable { cursor: text; }
     .dtx-table td.dtx-editable:hover { background: rgba(var(--ov), 0.06); }
     .dtx-table td.dtx-status-col { cursor: pointer; }
-    .dtx-table td.dtx-editing { padding: 4px 6px; }
+    .dtx-table td.dtx-editing { padding: 2px 3px; }
     .dtx-table td.dtx-cell-saving { opacity: 0.5; pointer-events: none; }
-    .dtx-table td.dtx-open-col { text-align: center; padding-left: 2px; padding-right: 2px; }
+    .dtx-table td.dtx-open-col { text-align: center; padding-left: 1px; padding-right: 1px; }
     .dtx-table tbody tr.dtx-kbd-highlight { outline: 2px solid var(--accent); outline-offset: -2px; }
     .dtx-table tbody tr.dtx-kbd-row-saving { opacity: 0.6; }
     .dtx-cell-checkbox { width: 16px; height: 16px; cursor: pointer; }
@@ -847,15 +848,18 @@
   <div class="dtx-table-wrap">
     <table class="dtx-table" id="dtx-table">
       <colgroup id="dtx-colgroup">
-        <col data-col="select" style="width: 30px" /> <!-- Row select (issue #78) -->
-        <col data-col="date" style="width: 90px" />    <!-- Date -->
-        <col data-col="payee" style="width: 300px" />  <!-- Payee -->
+        <!-- Same columns and default widths as the Transactions table (#txt-colgroup),
+             minus Account: every row here is this account. -->
+        <col data-col="select" style="width: 24px" />  <!-- Row select (issue #78) -->
+        <col data-col="date" style="width: 88px" />    <!-- Date -->
+        <col data-col="payee" style="width: 220px" />  <!-- Payee -->
         <col data-col="amount" style="width: 110px" /> <!-- Amount -->
-        <col data-col="kind" style="width: 92px" />    <!-- Kind (Variable / Fixed / Transfer / Income) -->
-        <col data-col="cleared" style="width: 34px" /> <!-- Status (C) -->
-        <col data-col="pending" style="width: 78px" /> <!-- Pending / Confirm (issue #49) -- not part of the show/hide+resize picker, see DTX_COLUMNS comment below -->
+        <col data-col="kind" style="width: 76px" />    <!-- Kind (Variable / Fixed / Transfer / Income) -->
+        <col data-col="category" style="width: 110px" /> <!-- Category: tap to change -->
+        <col data-col="cleared" style="width: 28px" /> <!-- Status (C) -->
+        <col data-col="pending" style="width: 64px" /> <!-- Pending / Confirm (issue #49) -- not part of the show/hide+resize picker, see DTX_COLUMNS comment below -->
         <col data-col="notes" />                       <!-- Notes: takes the rest -->
-        <col data-col="open" style="width: 28px" />    <!-- Open full sheet / undo-payment menu -->
+        <col data-col="open" style="width: 24px" />    <!-- Open full sheet / undo-payment menu -->
       </colgroup>
       <thead>
         <tr>
@@ -864,8 +868,9 @@
           <th data-sort="payee" data-col="payee" class="dtx-truncate">Payee <span class="dtx-sort-arrow"></span></th>
           <th data-sort="amount" data-col="amount">Amount <span class="dtx-sort-arrow"></span></th>
           <th data-sort="kind" data-col="kind">Kind <span class="dtx-sort-arrow"></span></th>
+          <th data-sort="category" data-col="category">Category <span class="dtx-sort-arrow"></span></th>
           <th data-sort="cleared" data-col="cleared" class="dtx-status-col" title="Cleared">C <span class="dtx-sort-arrow"></span></th>
-          <th data-col="pending" class="dtx-pending-col" title="Pending">Pending</th>
+          <th data-sort="pending" data-col="pending" class="dtx-pending-col" title="Pending">Pending <span class="dtx-sort-arrow"></span></th>
           <th data-col="notes" class="dtx-truncate">Notes</th>
           <th data-col="open"></th>
         </tr>
@@ -1559,14 +1564,22 @@
   // as the Transactions page's own COLUMNS: Cleared stays fixed-width
   // (icon-sized status column), Notes is hideable but not resizable since
   // it's the one column with no default width (soaks up whatever's left).
+  // Same columns, order and default widths as the Transactions page's
+  // COLUMNS (public/transactions/index.html) minus Account (every row here
+  // is this account) -- keep the two in step.
   const DTX_COLUMNS = [
-    { key: 'date', label: 'Date', defaultWidth: 90, minWidth: 70, resizable: true },
-    { key: 'payee', label: 'Payee', defaultWidth: 300, minWidth: 100, resizable: true },
+    { key: 'date', label: 'Date', defaultWidth: 88, minWidth: 70, resizable: true },
+    { key: 'payee', label: 'Payee', defaultWidth: 220, minWidth: 100, resizable: true },
     { key: 'amount', label: 'Amount', defaultWidth: 110, minWidth: 70, resizable: true },
-    { key: 'kind', label: 'Kind', defaultWidth: 92, minWidth: 70, resizable: true },
-    { key: 'cleared', label: 'Cleared', defaultWidth: 34, minWidth: 34, resizable: false },
+    { key: 'kind', label: 'Kind', defaultWidth: 76, minWidth: 60, resizable: true },
+    { key: 'category', label: 'Category', defaultWidth: 110, minWidth: 70, resizable: true },
+    { key: 'cleared', label: 'Cleared', defaultWidth: 28, minWidth: 28, resizable: false },
     { key: 'notes', label: 'Notes', defaultWidth: null, minWidth: 80, resizable: false },
   ];
+  // Defaults before this table matched Transactions' columns. Showing or
+  // hiding a column saves every width, so a saved width equal to one of
+  // these was never dragged by hand: follow the new default instead.
+  const DTX_LEGACY_DEFAULT_WIDTHS = { date: 90, payee: 300, kind: 92 };
   const DTX_COLUMN_LAYOUT_KEY = 'mnab-dtx-column-layout-v1'; // separate key from the Transactions page's own layout
 
   function dtxDefaultColumnLayout() {
@@ -1586,7 +1599,8 @@
           if (saved.visible && typeof saved.visible[c.key] === 'boolean') {
             layout.visible[c.key] = saved.visible[c.key];
           }
-          if (c.resizable && saved.widths && Number.isFinite(saved.widths[c.key])) {
+          if (c.resizable && saved.widths && Number.isFinite(saved.widths[c.key])
+              && saved.widths[c.key] !== DTX_LEGACY_DEFAULT_WIDTHS[c.key]) {
             layout.widths[c.key] = Math.max(c.minWidth, saved.widths[c.key]);
           }
         });
@@ -1620,7 +1634,45 @@
         col.style.width = w + 'px';
       }
     });
+    dtxFitColumnsToWidth();
   }
+
+  // Same as the Transactions page's txtFitColumnsToWidth(): if the visible
+  // fixed-width columns plus Notes' minimum would overflow the table,
+  // shrink the resizable ones (never below minWidth) in proportion to their
+  // room. Display-only -- the saved layout keeps the user's own widths.
+  function dtxFitColumnsToWidth() {
+    const wrap = document.querySelector('.dtx-table-wrap');
+    if (!wrap || !wrap.clientWidth) return;
+    const cols = [...document.querySelectorAll('#dtx-colgroup col')];
+    const byKey = Object.fromEntries(DTX_COLUMNS.map((c) => [c.key, c]));
+    let fixed = 0;
+    const shrinkable = [];
+    cols.forEach((col) => {
+      const key = col.dataset.col;
+      const meta = byKey[key];
+      if (meta && !dtxColumnLayout.visible[key]) return;
+      if (key === 'notes') { fixed += meta.minWidth; return; }
+      const w = meta && meta.resizable
+        ? (dtxColumnLayout.widths[key] || meta.defaultWidth)
+        : parseInt(col.style.width, 10) || 0;
+      if (meta && meta.resizable) {
+        col.style.width = w + 'px';
+        shrinkable.push({ col, w, min: meta.minWidth });
+      }
+      fixed += w;
+    });
+    const over = fixed - wrap.clientWidth;
+    if (over <= 0) return;
+    const room = shrinkable.reduce((sum, x) => sum + Math.max(0, x.w - x.min), 0);
+    if (room <= 0) return;
+    const ratio = Math.min(1, over / room);
+    shrinkable.forEach((x) => {
+      const next = Math.floor(x.w - Math.max(0, x.w - x.min) * ratio);
+      x.col.style.width = Math.max(x.min, next) + 'px';
+    });
+  }
+  window.addEventListener('resize', () => dtxFitColumnsToWidth());
 
   function dtxVisibleColumnCount() {
     // +3 for the always-visible row-select (issue #78), Pending, and
@@ -1645,6 +1697,7 @@
     { key: 'payee', label: 'Payee' },
     { key: 'amount', label: 'Amount' },
     { key: 'kind', label: 'Kind' },
+    { key: 'category', label: 'Category' },
     { key: 'cleared', label: 'Cleared' },
   ];
 
@@ -1812,9 +1865,8 @@
 
   // -- keyboard-driven row editing (issue #86 keyboard follow-up) --
   // Mirrors the Transactions page's txtKbd* system (public/transactions/
-  // index.html) almost exactly, scoped to `dtxKbd` and with no sof/type
-  // fields (this table has no Account column -- every row already belongs
-  // to the current account). Down/Up arrow highlights a row and cycles
+  // index.html) almost exactly, scoped to `dtxKbd`, with no Account field
+  // (every row here belongs to the current account). Down/Up arrow highlights a row and cycles
   // through the visible rows; Enter opens every editable cell of the
   // highlighted row at once (leftmost column first), Tab/Shift-Tab moves
   // between them (wrapping around), and only Enter (save, whole row in one
@@ -2044,8 +2096,7 @@
   // committed the field under the cursor into the draft already (see
   // dtxKbdInputKeydown), so this just validates and sends the full row,
   // same shape/convention as saveDtxCellEdit() above. `sof` is always this
-  // account, same as saveDtxCellEdit() -- there's no Account column/field
-  // to edit here.
+  // account -- there's no Account column/field to edit here.
   async function dtxKbdSaveEdit(focusFieldOnError) {
     if (dtxKbdEditRowNumber === null || dtxKbdSaving) return;
     const draft = dtxKbdEditDraft;
@@ -2341,8 +2392,7 @@
   }
 
   // Sends the whole row back -- transactions-update rewrites the full
-  // row. `sof` is always this
-  // account (there's no Account column/field to edit here).
+  // row. `sof` is always this account (there's no Account column here).
   async function saveDtxCellEdit(txn, field, newValue) {
     const payload = {
       rowNumber: txn.rowNumber,
@@ -2372,6 +2422,36 @@
     if (data.error) throw new Error(data.error);
   }
 
+  // One row's (or a few rows') category from the table's Category cell --
+  // same picker and request as the Transactions page's setCategoryForRows().
+  async function setDetailCategoryForRows(rows) {
+    const live = rows.filter((t) => !t.transfer);
+    if (!live.length) { TransactionForm.toast('Transfers have no category.', 2500); return; }
+    const current = live.length === 1 && live[0].categoryRule === 'manual' ? live[0].category : null;
+    let choice;
+    try {
+      choice = await CategoryUI.pick({
+        title: live.length === 1 ? `Category · ${Money.payee(live[0].payee)}` : `Category for ${live.length} transactions`,
+        current: current || (live.length === 1 ? live[0].category : null),
+        type: CategoryUI.typeFor(live),
+        allowAuto: true,
+        autoLabel: 'Automatic (drop what you set)',
+      });
+    } catch (err) {
+      alert('Couldn’t load categories: ' + err.message);
+      return;
+    }
+    if (!choice) return;
+    try {
+      const result = await CategoryUI.applyBulk(live.map((t) => t.rowNumber), choice);
+      await fetchAndRenderAccountDetail(currentAccount);
+      const note = CategoryUI.bulkSummary(result);
+      if (note) TransactionForm.toast(note, 3500);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
   function renderDetailTable(sourceList) {
     dtxLastVisible = sourceList;
     // Rows are rebuilt from scratch below, so any previous highlight/edit
@@ -2379,6 +2459,7 @@
     // keyboard row-edit save/cancel paths) restore it by rowNumber right
     // after calling this, via dtxRestoreHighlightByRowNumber().
     dtxKbdHighlightIndex = -1;
+    dtxFitColumnsToWidth(); // the table may have been hidden when the layout was applied
     const todayStr = TransactionForm.todayISO();
     const rows = dtxSortRows(sourceList.filter(dtxMatchesFilters));
     dtxUpdateSortIndicators();
@@ -2430,6 +2511,7 @@
           <td class="dtx-truncate${editableCls}" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
           <td class="dtx-amount${editableCls} ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
           <td class="knd-cell" data-field="kind">${KindUI.cellBadge(t)}</td>
+          <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
           <td class="dtx-status-col clr-cell" data-field="cleared">${statusHtml}</td>
           <td class="dtx-pending-col">${pendingHtml}</td>
           <td class="dtx-truncate${editableCls}" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
@@ -2467,6 +2549,14 @@
         e.stopPropagation();
         if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
         else TransactionForm.open(txn);
+      });
+
+      // Category: tap the cell to pick one for just this row, as on
+      // Transactions. A split row opens the form, where its lines are.
+      row.querySelector('td.ctg-cell').addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (txn.split) TransactionForm.open(txn);
+        else setDetailCategoryForRows([txn]);
       });
 
       const confirmBtn = row.querySelector('.txn-confirm-btn');
@@ -4316,6 +4406,14 @@
       for (const txn of rows) {
         await bulkUpdateDetailRow(txn, { month: inputValue });
       }
+    } else if (key === 'setCategory') {
+      // One request for the whole selection (only Category / Category
+      // Rule change), as on Transactions.
+      const result = await CategoryUI.applyBulk(rows.map((t) => t.rowNumber), inputValue);
+      await fetchAndRenderAccountDetail(currentAccount);
+      const note = CategoryUI.bulkSummary(result);
+      if (note) TransactionForm.toast(note, 3500);
+      return;
     } else if (key === 'setKind') {
       // One request for the whole selection; Income rows are skipped
       // server-side (transfer legs can't be selected on this page).
@@ -4358,6 +4456,7 @@
       { key: 'changeDate', label: 'Change date', input: 'date', hotkey: 'h' },
       { key: 'changeBillingMonth', label: 'Change month', input: 'month', hotkey: 'm' },
       KindUI.bulkAction,
+      CategoryUI.bulkAction,
       TxnMatch.bulkAction(formatIDR),
     ],
     onAction: bulkOnDetailAction,

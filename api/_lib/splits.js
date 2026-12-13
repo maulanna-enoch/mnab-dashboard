@@ -204,6 +204,17 @@ function attachSplits(rows, byId, ctx) {
   return { rows, orphans };
 }
 
+// A row's split as the list endpoints send it: the lines that count, or --
+// when they don't add up -- the lines as typed plus the error. null when
+// the row has no split. Used by transactions-list and Account detail.
+function splitForList(r) {
+  if (!r || !r.split) return null;
+  const lines = r.split.error
+    ? r.split.raw.map((l) => ({ category: l.category, amount: l.amount, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }))
+    : r.split.lines.map((l) => ({ category: l.category, group: l.group, amount: l.amount, role: l.role, spreadWeeks: l.spreadWeeks, memo: l.memo, steal: !!l.steal }));
+  return { lines, error: r.split.error };
+}
+
 // Budget view: every row with a valid split replaced by one row per line,
 // each a copy of the parent with the line's type, amount, category, Kind
 // and Spread Weeks. Rows without a valid split pass through untouched.
@@ -263,6 +274,7 @@ module.exports = {
   splitBlocker,
   resolveSplit,
   attachSplits,
+  splitForList,
   expandSplitRows,
   newSplitId,
 };

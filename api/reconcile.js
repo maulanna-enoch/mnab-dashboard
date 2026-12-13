@@ -43,7 +43,9 @@ const {
 const { statementsFor, isCreditCardType, STATUS_PAID, STATUS_BILLED, shiftMonthKey } = require('./_lib/statements');
 const {
   monthKey, fetchPayeeRows, fetchCategoryRows, fetchInstallmentRows, billCategoryMap, classifyTransactionCategory,
+  fetchSplitRows,
 } = require('./_lib/sheets');
+const { attachSplits, splitForList } = require('./_lib/splits');
 const { buildCategoryContext, DEFAULT_CATEGORIES } = require('./_lib/categories');
 const { classifyKind, payeeKindMap } = require('./_lib/kinds');
 
@@ -875,7 +877,7 @@ async function actionDetail(query, res) {
     return;
   }
 
-  const [{ rows: txnRows }, payeeRows, catRows, billRows] = await Promise.all([
+  const [{ rows: txnRows }, payeeRows, catRows, billRows, splitRows] = await Promise.all([
     fetchTransactionsForReconcile(sheets),
     // Kind is best-effort here: a Payees read failure just drops payee
     // overrides from the classification instead of failing the page.
@@ -884,6 +886,8 @@ async function actionDetail(query, res) {
     // built-in categories / no bill categories rather than failing the page.
     fetchCategoryRows(sheets).catch(() => ({ categories: DEFAULT_CATEGORIES })),
     fetchInstallmentRows().catch(() => []),
+    // Split lines, best-effort too: without them a split row shows whole.
+    fetchSplitRows(sheets).catch(() => null),
   ]);
   const payeeKinds = payeeKindMap(payeeRows);
   const categoryCtx = buildCategoryContext(catRows.categories, payeeRows, billCategoryMap(billRows));
@@ -895,6 +899,16 @@ async function actionDetail(query, res) {
       if (!b.date) return -1;
       return b.date - a.date;
     });
+
+  // Kind / Category per row, then each split row's lines, the same way
+  // /api/transactions-list does (resolveSplit wants the positive amount
+  // and the effective Kind).
+  const classified = rows.map((r) => {
+    const kf = kindFields(r, payeeKinds, categoryCtx);
+    const cf = categoryFields(r, categoryCtx);
+    return { ...r, amount: r.displayAmount, kind: kf.kind, kf, cf };
+  });
+  if (splitRows) attachSplits(classified, splitRows.byId, categoryCtx);
 
   // Running balance = only transactions through today, same cutoff the
   // detail screen's own "Upcoming" toggle uses for what it shows by default
@@ -924,7 +938,7 @@ async function actionDetail(query, res) {
       lastReconciledThrough: account.lastReconciledThrough ? formatISODate(account.lastReconciledThrough) : null,
       lastReconciledStatement: account.lastReconciledStatement,
     },
-    transactions: rows.map((r) => ({
+    transactions: rows.map((r, i) => ({
       rowNumber: r.rowNumber,
       payee: r.payee,
       type: r.type,
@@ -944,10 +958,13 @@ async function actionDetail(query, res) {
       matchId: r.matchId,
       matchStatus: r.matchStatus,
       // Same effective Kind as /api/transactions-list (see api/_lib/kinds.js).
-      ...kindFields(r, payeeKinds, categoryCtx),
+      ...classified[i].kf,
       // Same effective Category as /api/transactions-list.
-      ...categoryFields(r, categoryCtx),
+      ...classified[i].cf,
       spreadWeeks: r.spreadWeeks,
+      steal: !!r.steal,
+      // Split lines, same shape as /api/transactions-list, or null.
+      split: splitForList(classified[i]),
     })),
     stats: {
       clearedTotal: Math.round(clearedTotal * 100) / 100,
