@@ -323,11 +323,15 @@
       byCycle.get(k).forEach((r) => { const d = keyOf(r.direction); if (d === 'steal') t.steals += r.amount || 0; else if (d === 'payback') t.paybacks += r.amount || 0; });
       return t;
     };
-    const max = Math.max(1, ...keys.map((k) => totals(k).steals));
+    // Under a filter the headline and bar are the matching rows' sum.
+    const sumOf = (list) => list.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+    const headline = (k) => (filter === 'all' ? totals(k).steals : sumOf(byCycle.get(k).filter(passes)));
+    const max = Math.max(1, ...keys.map(headline));
     const cards = keys.map((k, i) => {
       const list = byCycle.get(k).filter(passes);
       if (!list.length && filter !== 'all') return '';
       const t = totals(k);
+      const head = headline(k);
       const tone = TREND[t.trend] ? TREND[t.trend][1] : '';
       const open = cycleOpen.has(k) ? cycleOpen.get(k) : i < 2;
       const n = byCycle.get(k).length;
@@ -336,8 +340,10 @@
           <summary class="pk-focus"><div class="sl-ch">
             <div class="t"><div class="n">${esc(title)}${t.current ? tag('this cycle') : ''}${TREND[t.trend] && t.trend !== 'first' ? trendTag(t.trend) : ''}</div>
               <div class="c">${esc([k ? range(cycleRange(k)) : '', `${list.length < n ? `${list.length} of ` : ''}${n} entr${n === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' · '))}</div></div>
-            <div class="v pk-bad">${esc(rp(t.steals))}${t.paybacks ? `<small class="pk-good">+${esc(rp(t.paybacks))} back</small>` : ''}</div>${icon.chev}
-          </div>${k ? `<div class="sl-bar" aria-hidden="true"><i style="width:${((t.steals / max) * 100).toFixed(1)}%"></i></div>` : ''}</summary>
+            ${filter === 'all'
+              ? `<div class="v pk-bad">${esc(rp(t.steals))}${t.paybacks ? `<small class="pk-good">+${esc(rp(t.paybacks))} back</small>` : ''}</div>`
+              : `<div class="v ${filter === 'payback' ? 'pk-good' : 'pk-bad'}">${filter === 'payback' ? '+' : ''}${esc(rp(head))}</div>`}${icon.chev}
+          </div>${k ? `<div class="sl-bar" aria-hidden="true"><i style="width:${((head / max) * 100).toFixed(1)}%"></i></div>` : ''}</summary>
           ${list.map(entryHtml).join('')}
         </details>`;
     }).join('');
