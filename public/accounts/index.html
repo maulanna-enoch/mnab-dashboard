@@ -1060,6 +1060,7 @@
 <script src="/shared/category-ui.js"></script>
 <script src="/shared/transaction-form.js"></script>
 <script src="/shared/swipe-actions.js"></script>
+<script src="/shared/row-batches.js"></script>
 <script src="/shared/cleared-toggle.js"></script>
 <script src="/shared/bulk-actions.js"></script>
 <script src="/shared/txn-match.js"></script>
@@ -1910,6 +1911,7 @@
   }
 
   function setDtxHighlight(index) {
+    dtxBatches.ensure(Math.min(index, dtxBatches.total() - 1)); // draw down to it first
     const rows = dtxRowEls();
     rows.forEach((r) => r.classList.remove('dtx-kbd-highlight'));
     if (!rows.length) { dtxKbdHighlightIndex = -1; return; }
@@ -1933,6 +1935,7 @@
   // dropping the highlight.
   function dtxRestoreHighlightByRowNumber(rowNumber) {
     if (rowNumber == null) return;
+    dtxBatches.ensureKey(rowNumber);
     const idx = dtxRowEls().findIndex((r) => parseInt(r.dataset.row, 10) === rowNumber);
     if (idx !== -1) setDtxHighlight(idx);
   }
@@ -2452,6 +2455,21 @@
     }
   }
 
+  // Only the view on screen is built (cards below 1024px, the table from
+  // 1024px: the same breakpoint the CSS switches at), and its rows are drawn
+  // a batch at a time as you scroll (shared/row-batches.js), as on
+  // Transactions. Data-level work (filters, select-all row lists) still
+  // covers every row.
+  const DTX_WIDE = window.matchMedia('(min-width: 1024px)');
+  let dtxTodayStr = '';
+  let dtxTxnByRow = new Map();
+  const dtxBatches = RowBatches.create({
+    container: dtxTableBodyEl,
+    html: (t) => dtxRowHTML(t),
+    wire: (els) => dtxWireRows(els),
+    key: (t) => t.rowNumber,
+  });
+
   function renderDetailTable(sourceList) {
     dtxLastVisible = sourceList;
     // Rows are rebuilt from scratch below, so any previous highlight/edit
@@ -2470,12 +2488,26 @@
     dtxVisibleRowNumbers = rows.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
     dtxUpdateSelectAllCheckbox();
 
+    if (!DTX_WIDE.matches) {
+      dtxBatches.reset();
+      dtxTableBodyEl.innerHTML = '';
+      return;
+    }
+
     if (!rows.length) {
+      dtxBatches.reset();
       dtxTableBodyEl.innerHTML = `<tr class="dtx-empty-row"><td colspan="${dtxVisibleColumnCount()}">No transactions match.</td></tr>`;
       return;
     }
 
-    dtxTableBodyEl.innerHTML = rows.map((t) => {
+    dtxTodayStr = todayStr;
+    dtxTxnByRow = new Map(dtxLastVisible.map((t) => [t.rowNumber, t]));
+    dtxBatches.render(rows);
+  }
+
+  // One table row's markup; dtxBatches draws them a batch at a time.
+  function dtxRowHTML(t) {
+      const todayStr = dtxTodayStr;
       const isIncome = t.type === 'Income';
       const isUpcoming = !!(t.date && t.date > todayStr);
       const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
@@ -2518,10 +2550,12 @@
           <td class="dtx-open-col"><button type="button" class="dtx-open-btn" title="${isTransfer ? (SwipeActions.describePayment(t).cardPayment ? 'Card payment options' : 'Transfer options') : 'Open full editor'}">&#9998;</button></td>
         </tr>
       `;
-    }).join('');
+  }
 
-    const txnByRow = new Map(dtxLastVisible.map((t) => [t.rowNumber, t]));
-    dtxTableBodyEl.querySelectorAll('tr[data-row]').forEach((row) => {
+  // Listeners for table rows just drawn (`els`: their <tr>s).
+  function dtxWireRows(els) {
+    const txnByRow = dtxTxnByRow;
+    RowBatches.within(els, 'tr[data-row]').forEach((row) => {
       const rowNumber = parseInt(row.dataset.row, 10);
       const txn = txnByRow.get(rowNumber);
       if (!txn) return;
@@ -2747,6 +2781,108 @@
     detailUpdateSelectAllLink();
   }
 
+  let detailTodayStr = '';
+  let detailRowsAll = [];
+  const detailBatches = RowBatches.create({
+    container: document.getElementById('detail-txn-list'),
+    html: (t, i, items) => detailRowHTML(t, i, items),
+    wire: (els) => detailWireRows(els),
+    key: (t) => t.rowNumber,
+  });
+
+  // Crossing 1024px swaps which view is on screen; build the new one.
+  DTX_WIDE.addEventListener('change', () => {
+    if (currentAccountTxns && currentAccountTxns.length) renderDetailTxnList(currentAccountTxns);
+  });
+
+  // One card's markup, with a date header above it when the date changes.
+  // detailBatches draws them a batch at a time.
+  function detailRowHTML(t, i, items) {
+      const isUpcoming = !!(t.date && t.date > detailTodayStr);
+      const label = t.date || '(no date)';
+      let html = '';
+      if (i === 0 || (items[i - 1].date || '(no date)') !== label) {
+        html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
+      }
+      const isIncome = t.type === 'Income';
+      const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
+      // Issue #49: lightweight Confirm action, same as the Transactions page.
+      const confirmHtml = t.pending
+        ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
+        : '';
+      // Row select (issue #78) -- disabled (not omitted) for a transfer leg,
+      // same reasoning as the wide-viewport table's own selectCellHtml.
+      const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
+      const checkHtml = isLinkedLeg(t)
+        ? `<input type="checkbox" class="blk-check" disabled title="Card payment legs can't be bulk-edited -- use this row's own undo option" />`
+        : `<input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
+      const rowInner = `
+          <label class="blk-row-check-wrap">${checkHtml}</label>
+          <div class="txn-row-main">
+            <div>
+              <div class="txn-name">${Money.payee(t.payee)}</div>
+              <div class="txn-meta">${detailMetaHTML(t, isUpcoming)}</div>
+            </div>
+            <div class="txn-amount-block">
+              <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
+              ${confirmHtml}
+            </div>
+          </div>
+      `;
+      html += SwipeActions.rowHTML(t.rowNumber, `txn-row ${t.reconciled ? 'reconciled' : ''} ${isUpcoming ? 'upcoming' : ''} ${t.pending ? 'pending' : ''}`, rowInner, t.isCleared, isLinkedLeg(t));
+      return html;
+  }
+
+  // Listeners for cards just drawn (`els`: their top-level elements).
+  function detailWireRows(els) {
+    RowBatches.within(els, '.txn-row').forEach((row) => {
+      row.addEventListener('click', () => {
+        const rowNumber = parseInt(row.closest('.swx-wrap').dataset.row, 10);
+        const txn = detailRowsAll.find((t) => t.rowNumber === rowNumber);
+        if (!txn) return;
+        if (isLinkedLeg(txn)) {
+          openUndoPaymentMenu(txn);
+        } else {
+          TransactionForm.open(txn);
+        }
+      });
+    });
+
+    // Row select (issue #78) -- stopPropagation keeps a checkbox tap from
+    // also bubbling to the row's own click listener above (which would open
+    // the edit sheet or the undo-payment menu), same convention as
+    // .txn-confirm-btn below. Only non-transfer rows get the live
+    // `.txn-row-check` class (a transfer row's checkbox above is rendered
+    // disabled with no data-row), so this only ever binds real ones.
+    RowBatches.within(els, '.txn-row-check').forEach((cb) => {
+      cb.addEventListener('click', (e) => e.stopPropagation());
+      cb.addEventListener('change', () => {
+        toggleDetailRowSelection(parseInt(cb.dataset.row, 10));
+      });
+    });
+
+    // Issue #49: stopPropagation keeps this from bubbling up to the row's
+    // own click listener above (which would open the edit sheet, or the
+    // undo-payment menu for a transfer leg).
+    RowBatches.within(els, '.txn-confirm-btn').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const rowNumber = parseInt(btn.dataset.row, 10);
+        const txn = detailRowsAll.find((t) => t.rowNumber === rowNumber);
+        if (!txn) return;
+        btn.disabled = true;
+        btn.textContent = 'Confirming…';
+        try {
+          await confirmDetailTxnPending(txn);
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+          btn.textContent = 'Confirm';
+        }
+      });
+    });
+  }
+
   function renderDetailTxnList(rows) {
     txnHighlightIndex = -1;
     const listEl = document.getElementById('detail-txn-list');
@@ -2797,96 +2933,22 @@
     detailVisibleRowNumbers = visible.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
     detailUpdateSelectAllLink();
 
+    detailRowsAll = rows;
+    if (DTX_WIDE.matches) {
+      detailBatches.reset();
+      listEl.innerHTML = '';
+      return;
+    }
+
     if (!visible.length) {
+      detailBatches.reset();
       listEl.innerHTML = (detailListFilterState.uncat || detailListFilterState.month)
         ? '<div class="sub">No transactions match these filters.</div>'
         : '<div class="sub">No transactions for this account yet.</div>';
       return;
     }
-    let html = '';
-    let lastLabel = null;
-    visible.forEach((t) => {
-      const isUpcoming = !!(t.date && t.date > todayStr);
-      const label = t.date || '(no date)';
-      if (label !== lastLabel) {
-        html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
-        lastLabel = label;
-      }
-      const isIncome = t.type === 'Income';
-      const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-      // Issue #49: lightweight Confirm action, same as the Transactions page.
-      const confirmHtml = t.pending
-        ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
-        : '';
-      // Row select (issue #78) -- disabled (not omitted) for a transfer leg,
-      // same reasoning as the wide-viewport table's own selectCellHtml.
-      const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
-      const checkHtml = isLinkedLeg(t)
-        ? `<input type="checkbox" class="blk-check" disabled title="Card payment legs can't be bulk-edited -- use this row's own undo option" />`
-        : `<input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
-      const rowInner = `
-          <label class="blk-row-check-wrap">${checkHtml}</label>
-          <div class="txn-row-main">
-            <div>
-              <div class="txn-name">${Money.payee(t.payee)}</div>
-              <div class="txn-meta">${detailMetaHTML(t, isUpcoming)}</div>
-            </div>
-            <div class="txn-amount-block">
-              <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
-              ${confirmHtml}
-            </div>
-          </div>
-      `;
-      html += SwipeActions.rowHTML(t.rowNumber, `txn-row ${t.reconciled ? 'reconciled' : ''} ${isUpcoming ? 'upcoming' : ''} ${t.pending ? 'pending' : ''}`, rowInner, t.isCleared, isLinkedLeg(t));
-    });
-    listEl.innerHTML = html;
-
-    listEl.querySelectorAll('.txn-row').forEach((row) => {
-      row.addEventListener('click', () => {
-        const rowNumber = parseInt(row.closest('.swx-wrap').dataset.row, 10);
-        const txn = rows.find((t) => t.rowNumber === rowNumber);
-        if (!txn) return;
-        if (isLinkedLeg(txn)) {
-          openUndoPaymentMenu(txn);
-        } else {
-          TransactionForm.open(txn);
-        }
-      });
-    });
-
-    // Row select (issue #78) -- stopPropagation keeps a checkbox tap from
-    // also bubbling to the row's own click listener above (which would open
-    // the edit sheet or the undo-payment menu), same convention as
-    // .txn-confirm-btn below. Only non-transfer rows get the live
-    // `.txn-row-check` class (a transfer row's checkbox above is rendered
-    // disabled with no data-row), so this only ever binds real ones.
-    listEl.querySelectorAll('.txn-row-check').forEach((cb) => {
-      cb.addEventListener('click', (e) => e.stopPropagation());
-      cb.addEventListener('change', () => {
-        toggleDetailRowSelection(parseInt(cb.dataset.row, 10));
-      });
-    });
-
-    // Issue #49: stopPropagation keeps this from bubbling up to the row's
-    // own click listener above (which would open the edit sheet, or the
-    // undo-payment menu for a transfer leg).
-    listEl.querySelectorAll('.txn-confirm-btn').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const rowNumber = parseInt(btn.dataset.row, 10);
-        const txn = rows.find((t) => t.rowNumber === rowNumber);
-        if (!txn) return;
-        btn.disabled = true;
-        btn.textContent = 'Confirming…';
-        try {
-          await confirmDetailTxnPending(txn);
-        } catch (err) {
-          alert(err.message);
-          btn.disabled = false;
-          btn.textContent = 'Confirm';
-        }
-      });
-    });
+    detailTodayStr = todayStr;
+    detailBatches.render(visible);
 
     SwipeActions.init(listEl, {
       getRow: (rowNumber) => rows.find((t) => t.rowNumber === rowNumber),
@@ -4061,6 +4123,7 @@
   }
 
   function setTxnHighlight(index) {
+    detailBatches.ensure(Math.min(index, detailBatches.total() - 1)); // draw down to it first
     const rows = txnRowEls();
     rows.forEach((r) => r.classList.remove('kbd-focus'));
     if (!rows.length) { txnHighlightIndex = -1; return; }
@@ -4088,6 +4151,7 @@
   // renderDetailTxnList() rebuild by rowNumber; the S select-toggle does.
   function restoreTxnHighlightByRowNumber(rowNumber) {
     if (rowNumber == null) return;
+    detailBatches.ensureKey(rowNumber);
     const idx = txnRowEls().findIndex((r) => {
       const wrap = r.closest('.swx-wrap');
       return wrap && parseInt(wrap.dataset.row, 10) === rowNumber;
