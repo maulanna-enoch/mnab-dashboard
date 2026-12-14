@@ -300,7 +300,16 @@
     }
     .txt-open-btn:hover { color: var(--text); }
     .txt-open-btn:disabled { opacity: 0.3; cursor: default; }
-    .txt-table .txt-confirm-btn { padding: 2px 7px; font-size: 0.68rem; }
+    /* Pending: a small round ✓ in a 28px column, first after the row
+       checkbox. */
+    .txt-table .txt-confirm-btn {
+      width: 22px; height: 22px; padding: 0; border-radius: 50%;
+      font-size: 0.75rem; line-height: 20px; text-align: center; font-family: inherit; cursor: pointer;
+      color: var(--pending); background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.45);
+    }
+    .txt-table .txt-confirm-btn:hover { background: rgba(167,139,250,0.25); }
+    .txt-table .txt-confirm-btn:focus-visible { outline: 2px solid var(--pending); outline-offset: 1px; }
+    .txt-table th.txt-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; color: var(--pending); }
     .txt-cell-input {
       width: 100%;
       box-sizing: border-box;
@@ -583,6 +592,14 @@
   .tfl-active { display: flex; flex-wrap: wrap; gap: 6px; }
   .tfl-active .tfl-chip { padding: 4px 9px; }
 
+  /* Card-list sort, same look as Home's Date | Amount switch. */
+  #list-select-all-row { justify-content: space-between; align-items: center; margin: 0 0 10px; }
+  .lst-sort { display: inline-flex; gap: 2px; background: var(--line); border-radius: 999px; padding: 2px; }
+  .lst-sort button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.75rem; padding: 4px 10px; min-height: 28px; border-radius: 999px; cursor: pointer; }
+  .lst-sort button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; }
+  @media (min-width: 1024px) { .lst-sort { visibility: hidden; } }
+  .txn-meta .lst-date { color: var(--text); }
+
   /* Drawer contents (the drawer itself: shared/filter-drawer.css). */
   .tfl-sec { padding: 6px 0 4px; border-top: 1px solid var(--line); }
   .tfl-sec:first-child { border-top: 0; }
@@ -765,6 +782,12 @@
          Both scope "select all" to whatever's currently visible in THEIR
          OWN view -- see shared/bulk-actions.js's file-level comment. -->
     <div class="blk-select-all-row" id="list-select-all-row" style="display:none;">
+      <!-- Card-list sort (below 1024px; the table sorts by its headers):
+           newest first, or biggest amount first. Per device. -->
+      <div class="lst-sort" id="lst-sort" role="group" aria-label="Sort by">
+        <button type="button" data-lst-sort="date" aria-pressed="true">Date</button>
+        <button type="button" data-lst-sort="amount" aria-pressed="false">Amount</button>
+      </div>
       <button type="button" class="blk-select-all-link" id="list-select-all-link"></button>
     </div>
 
@@ -774,6 +797,7 @@
       <table class="txt-table" id="txt-table">
         <colgroup id="txt-colgroup">
           <col data-col="select" style="width: 24px" /> <!-- Row select (issue #78) -->
+          <col data-col="pending" style="width: 28px" />  <!-- Pending: a ✓ to confirm (issue #49); hideable from Columns -->
           <col data-col="date" style="width: 88px" />   <!-- Date -->
           <col data-col="payee" style="width: 220px" />  <!-- Payee -->
           <col data-col="sof" style="width: 110px" />  <!-- Account -->
@@ -781,13 +805,13 @@
           <col data-col="kind" style="width: 76px" />  <!-- Kind (Variable / Fixed / Transfer / Income) -->
           <col data-col="category" style="width: 110px" />  <!-- Category (C3): tap to change -->
           <col data-col="cleared" style="width: 28px" />   <!-- Status (C) -->
-          <col data-col="pending" style="width: 64px" />  <!-- Pending / Confirm (issue #49) -- not part of the issue #79 show/hide+resize picker: see COLUMNS comment below -->
           <col data-col="notes" />                        <!-- Notes: takes the rest -->
           <col data-col="open" style="width: 24px" />   <!-- Open full sheet (issue #77) -->
         </colgroup>
         <thead>
           <tr>
             <th data-col="select" class="txt-select-col"><input type="checkbox" class="blk-check" id="txt-select-all" title="Select all shown" /></th>
+            <th data-sort="pending" data-col="pending" class="txt-pending-col" title="Pending">P<span class="txt-sort-arrow"></span></th>
             <th data-sort="date" data-col="date">Date <span class="txt-sort-arrow"></span></th>
             <th data-sort="payee" data-col="payee" class="txt-truncate">Payee <span class="txt-sort-arrow"></span></th>
             <th data-sort="sof" data-col="sof">Account <span class="txt-sort-arrow"></span></th>
@@ -795,7 +819,6 @@
             <th data-sort="kind" data-col="kind">Kind <span class="txt-sort-arrow"></span></th>
             <th data-sort="category" data-col="category">Category <span class="txt-sort-arrow"></span></th>
             <th data-sort="cleared" data-col="cleared" class="txt-status-col" title="Cleared">C <span class="txt-sort-arrow"></span></th>
-            <th data-sort="pending" data-col="pending" class="txt-pending-col" title="Pending">Pending <span class="txt-sort-arrow"></span></th>
             <th data-col="notes" class="txt-truncate">Notes</th>
             <th data-col="open"></th>
           </tr>
@@ -1287,6 +1310,7 @@
     // leave -- giving it a persisted pixel width would turn it into just
     // another fixed column and defeat that "takes the rest" role table-wide.
     const COLUMNS = [
+      { key: 'pending', label: 'Pending', defaultWidth: 28, minWidth: 28, resizable: false },
       { key: 'date', label: 'Date', defaultWidth: 88, minWidth: 70, resizable: true },
       { key: 'payee', label: 'Payee', defaultWidth: 220, minWidth: 100, resizable: true },
       { key: 'sof', label: 'Account', defaultWidth: 110, minWidth: 80, resizable: true },
@@ -1413,12 +1437,11 @@
     window.addEventListener('resize', () => txtFitColumnsToWidth());
 
     function txtVisibleColumnCount() {
-      // +3 for the always-visible row-select (issue #78), Pending (issue
-      // #49), and trailing "open full sheet" columns -- none of these are
-      // part of COLUMNS/the issue #79 show/hide picker (see the <colgroup>
-      // comment above), so they're never counted in the filter() below but
-      // always render.
-      return COLUMNS.filter((c) => txtColumnLayout.visible[c.key]).length + 3;
+      // +2 for the always-visible row-select (issue #78) and trailing
+      // "open full sheet" columns -- not part of COLUMNS/the issue #79
+      // show/hide picker, so never counted in the filter() below but
+      // always render. (Pending is in COLUMNS, so it can be hidden.)
+      return COLUMNS.filter((c) => txtColumnLayout.visible[c.key]).length + 2;
     }
 
     // Sort-by dropdown mirrors exactly the columns whose header already
@@ -1691,12 +1714,13 @@
         // one-field update" path the issue asks for -- see
         // confirmPendingTransaction() below, which hits transactions-update
         // with { action: 'confirmPending' } instead of resending the row.
-        const pendingHtml = t.pending ? '<button type="button" class="txt-confirm-btn" title="Confirm this pending transaction">Confirm</button>' : '';
+        const pendingHtml = t.pending ? '<button type="button" class="txt-confirm-btn" title="Confirm this pending transaction" aria-label="Confirm">✓</button>' : '';
         const rowClasses = [isUpcoming ? 'txt-upcoming-row' : '', t.pending ? 'txt-pending-row' : ''].filter(Boolean).join(' ');
         const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
         return `
           <tr data-row="${t.rowNumber}" class="${rowClasses}">
             <td class="txt-select-col"><input type="checkbox" class="blk-check txt-row-check" data-row="${t.rowNumber}" ${checkedAttr} /></td>
+            <td class="txt-pending-col">${pendingHtml}</td>
             <td class="txt-editable" data-field="date">${t.date || ''}</td>
             <td class="txt-truncate txt-editable" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
             <td class="txt-editable" data-field="sof">${t.sof || ''}</td>
@@ -1704,7 +1728,6 @@
             <td class="knd-cell" data-field="kind">${KindUI.cellBadge(t)}</td>
             <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
             <td class="txt-status-col clr-cell" data-field="cleared">${statusHtml}</td>
-            <td class="txt-pending-col">${pendingHtml}</td>
             <td class="txt-truncate txt-editable" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
             <td class="txt-open-col"><button type="button" class="txt-open-btn" title="Open full editor">&#9998;</button></td>
           </tr>
@@ -1879,8 +1902,8 @@
     }
 
     // Issue #49 keyboard follow-up: the Confirm button sits in the tab
-    // cycle for a pending row (see txtKbdFieldOrder below), in its actual
-    // column position between Cleared and Notes -- it's a real <button>,
+    // cycle for a pending row (see txtKbdFieldOrder below), first, where
+    // its column sits (left of Date) -- it's a real <button>,
     // not one of TXT_KBD_FIELDS' inputs, so it's focused directly instead
     // of through txtKbdEditInputs.
     function txtKbdFocusField(field) {
@@ -1897,12 +1920,12 @@
     }
 
     // Tab order for the row-edit session, left to right same as the table's
-    // own columns -- 'confirm' (the Confirm button) is only spliced in for
-    // a pending row, right where its column actually sits.
+    // own columns -- 'confirm' (the ✓ button) leads for a pending row while
+    // the Pending column is shown.
     function txtKbdFieldOrder(txn) {
-      const order = ['date', 'payee', 'sof', 'amount', 'cleared'];
-      if (txn && txn.pending) order.push('confirm');
-      order.push('notes');
+      const order = [];
+      if (txn && txn.pending && txtColumnLayout.visible.pending) order.push('confirm');
+      order.push('date', 'payee', 'sof', 'amount', 'cleared', 'notes');
       return order;
     }
 
@@ -2681,6 +2704,22 @@
     // lists stay smooth. "/" focuses it.
     const lstSearchEl = document.getElementById('lst-search');
     let lstSearchTimer = null;
+
+    // Card-list sort (Date | Amount), per device like Home's week list.
+    let lstSort = 'date';
+    try { if (localStorage.getItem('mnab-txn-list-sort') === 'amount') lstSort = 'amount'; } catch (err) { /* private mode */ }
+    function paintLstSort() {
+      document.querySelectorAll('#lst-sort [data-lst-sort]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lstSort === lstSort)));
+    }
+    paintLstSort();
+    document.getElementById('lst-sort').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lst-sort]');
+      if (!b || b.dataset.lstSort === lstSort) return;
+      lstSort = b.dataset.lstSort;
+      try { localStorage.setItem('mnab-txn-list-sort', lstSort); } catch (err) { /* private mode */ }
+      paintLstSort();
+      renderList();
+    });
     function searchMatches(t, term) {
       if (!term) return true;
       return `${t.payee || ''} ${t.notes || ''}`.toLowerCase().includes(term);
@@ -3053,10 +3092,16 @@
 
       let html = '';
       let lastLabel = null;
-      visible.forEach((t) => {
+      // Card list order: newest first, or biggest amount first (then
+      // newest) with no date headers -- each card shows its date instead.
+      const cardList = lstSort === 'amount'
+        ? [...visible].sort((a, b) => Math.abs(Number(b.amount) || 0) - Math.abs(Number(a.amount) || 0)
+          || (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.rowNumber || 0) - (a.rowNumber || 0)))
+        : visible;
+      cardList.forEach((t) => {
         const isUpcoming = t.date > todayStr;
         const label = dateLabel(t.date);
-        if (label !== lastLabel) {
+        if (lstSort !== 'amount' && label !== lastLabel) {
           html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
           lastLabel = label;
         }
@@ -3153,6 +3198,8 @@
     // reconciling concern, shown on the Account detail page instead.
     function lstMetaHTML(t, isUpcoming) {
       const metaBits = [t.sof];
+      // Sorted by amount there are no date headers: the date leads.
+      if (lstSort === 'amount') metaBits.unshift(`<span class="lst-date">${dateLabel(t.date)}</span>`);
       if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
       if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
       // Issue #51: surfaces a proposed import<->manual match right on the
