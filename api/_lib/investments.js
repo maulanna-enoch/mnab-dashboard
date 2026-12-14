@@ -513,7 +513,10 @@ function currentRow(values, rowNumber) {
 }
 
 // body: { rowNumber | null, original, activity, steal: true to also log a
-// Steal (Sell) or Payback (Buy) in the Steals log -- new rows only }.
+// Payback (Buy) in the Steals log -- new rows only }. A Sell never logs a
+// Steal: spending paid from savings is flagged "From the hole" on the
+// transaction itself (api/_lib/txn-steals.js), and a Steal here as well
+// would count it twice. Payday shows the withdrawal as "Withdrawn".
 async function saveActivity(sheets, body, accountNames) {
   const b = body || {};
   const activity = cleanActivity(b.activity, accountNames);
@@ -534,7 +537,7 @@ async function saveActivity(sheets, body, accountNames) {
     await ensureRows(sheets, props, rowNumber);
   }
 
-  const logSteal = !isEdit && !!b.steal && (activity.type === 'Sell' || activity.type === 'Buy');
+  const logSteal = !isEdit && !!b.steal && activity.type === 'Buy';
   let steal = null;
   if (logSteal) {
     // Written first: if the Steals tab is missing the activity isn't saved

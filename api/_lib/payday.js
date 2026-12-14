@@ -16,6 +16,12 @@
 //          or e-wallet, so far this period  dated in the period; itemised)
 //        the fee on the hole               (Steals sources itemised)
 //   left = in - out: what this period adds to (or takes from) the hole.
+//
+// Shown beside "From the hole" but not part of in or out: withdrawn = money
+// moved out of savings this period (Transfer rows leaving a savings account
+// for a non-savings one). It moves cash, not the hole: compare it with From
+// the hole to see whether enough was taken out. Savings accounts: an
+// Accounts row whose Type contains "invest", "saving" or "tabungan".
 //        The hole (Steals log) goes from `before` to before - left.
 //        Positive = goes to the hole; negative = the hole grows by it.
 //
@@ -75,6 +81,52 @@
 //
 // Dates: whole day numbers built from date parts (api/_lib/week.js); never
 // toISOString() on a local Date. Pure: no Sheets API. The endpoint is
+// Savings accounts (see the header), by Type.
+const SAVINGS_TYPE = /invest|saving|tabungan/i;
+function savingsAccountSet(accounts) {
+  return new Set((accounts || []).filter((a) => SAVINGS_TYPE.test(String(a.type || ''))).map((a) => norm(a.name)));
+}
+
+// Money out of savings in [start, next): Transfer rows that leave a savings
+// account (Expense leg). A leg whose matching Income leg (same day, same
+// amount) lands on another savings account is a move between savings and
+// doesn't count.
+function withdrawnFromSavings(rows, accounts, start, next) {
+  const savings = savingsAccountSet(accounts);
+  const items = [];
+  if (!savings.size) return { total: 0, count: 0, items, accounts: 0 };
+  const inPeriod = (r) => {
+    const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
+    return day !== null && day >= start && day < next ? day : null;
+  };
+  const legsIn = [];
+  rows.forEach((r) => {
+    if (!r.isTransfer || r.type !== 'Income') return;
+    const day = inPeriod(r);
+    if (day !== null) legsIn.push({ day, amount: Math.round(Math.abs(Number(r.amount) || 0)), savings: savings.has(norm(r.sof)), used: false });
+  });
+  rows.forEach((r) => {
+    if (!r.isTransfer || r.type !== 'Expense' || !savings.has(norm(r.sof))) return;
+    const day = inPeriod(r);
+    if (day === null) return;
+    const amount = Math.round(Math.abs(Number(r.amount) || 0));
+    if (!amount) return;
+    const twin = legsIn.find((l) => !l.used && l.day === day && l.amount === amount);
+    if (twin) {
+      twin.used = true;
+      if (twin.savings) return; // savings -> savings
+    }
+    items.push({ day, date: isoFromDay(day), payee: r.payee, sof: r.sof, amount, rowNumber: r.rowNumber });
+  });
+  items.sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber);
+  return {
+    total: items.reduce((a, i) => a + i.amount, 0),
+    count: items.length,
+    items: items.map(({ day, ...rest }) => rest),
+    accounts: savings.size,
+  };
+}
+
 // GET /api/cashflow-summary?action=payday (handlePayday below).
 
 const {
@@ -334,6 +386,9 @@ function computePayday(inputs) {
   }
   if (page.unsetKinds) warnings.push(`${page.unsetKinds} active bill(s) have no Kind yet; they're placed by the old Ends-year rule.`);
 
+  // ---- withdrawn: Transfers out of savings this period ----
+  const withdrawn = withdrawnFromSavings(inputs.ledgerRows || inputs.txRows || [], accounts, p.start, p.next);
+
   // ---- Steals paybacks ----
   let hole = null;
   let paybacks = [];
@@ -377,6 +432,7 @@ function computePayday(inputs) {
     salary,
     extraIncome: { total: round(extraTotal), count: extraItems.length, items: extraItems },
     fromHole: { total: round(fromHoleTotal), count: fromHoleItems.length, items: fromHoleItems },
+    withdrawn,
     totalIn: round(totalIn),
     bills: {
       count: billItems.length,
@@ -474,6 +530,7 @@ module.exports = {
   payPeriod,
   stealsPaybacks,
   dayToDayOnStatement,
+  withdrawnFromSavings,
   computePayday,
   handlePayday,
 };

@@ -513,9 +513,11 @@
       el.querySelector('#iv-amount-label').textContent = type === 'Value' ? 'Value (Rp)' : type === 'Sell' ? 'Amount received (Rp)' : type === 'Buy' ? 'Amount paid (Rp)' : 'Amount (Rp)';
       show('units', incomeUnits || (flow && (modeOf(account) !== 'balance' || (r && r.units))));
       show('price', type === 'Price');
-      show('steal', isNew && flow);
-      el.querySelector('#iv-steal-title').textContent = type === 'Sell' ? 'This pays for spending' : 'This puts back a steal';
-      el.querySelector('#iv-steal-help').textContent = type === 'Sell' ? 'Also logs a Steal in Steals from the Future.' : 'Also logs a Payback in Steals from the Future.';
+      // Only a Buy can log to Steals (a Payback). Spending paid from savings
+      // is flagged From the hole on the transaction instead (#247).
+      show('steal', isNew && type === 'Buy');
+      el.querySelector('#iv-steal-title').textContent = 'This puts back a steal';
+      el.querySelector('#iv-steal-help').textContent = 'Also logs a Payback in Steals from the Future.';
     };
     update();
     el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); }));
@@ -534,10 +536,10 @@
       const amountShown = el.querySelector('[data-f="amount"]').style.display !== 'none';
       const amount = !amountShown ? null : (digits(v('#iv-f-amount')) === '' ? null : Number(digits(v('#iv-f-amount'))));
       const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
-      const steal = isNew && flow && el.querySelector('#iv-f-steal').checked;
+      const steal = isNew && type === 'Buy' && el.querySelector('#iv-f-steal').checked;
       const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal });
       sheet.close();
-      toast(res.steal ? `Saved, and logged a ${type === 'Sell' ? 'Steal' : 'Payback'}` : 'Saved');
+      toast(res.steal ? 'Saved, and logged a Payback' : 'Saved');
       current = account;
       await load();
     }));
