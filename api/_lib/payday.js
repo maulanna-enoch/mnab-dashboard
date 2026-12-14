@@ -17,11 +17,11 @@
 //        the fee on the hole               (Steals sources itemised)
 //   left = in - out: what this period adds to (or takes from) the hole.
 //
-// Shown beside "From the hole" but not part of in or out: withdrawn = money
-// moved out of savings this period (Transfer rows leaving a savings account
-// for a non-savings one). It moves cash, not the hole: compare it with From
-// the hole to see whether enough was taken out. Savings accounts: an
-// Accounts row whose Type contains "invest", "saving" or "tabungan".
+// Shown beside "From the hole" but not part of in or out: withdrawn = Sells
+// marked "Covers the hole" on /investments this period. Other Sells and
+// Transfers out of savings aren't counted: they can be for anything. It
+// moves cash, not the hole: compare it with From the hole to see whether
+// enough was taken out.
 //        The hole (Steals log) goes from `before` to before - left.
 //        Positive = goes to the hole; negative = the hole grows by it.
 //
@@ -81,50 +81,17 @@
 //
 // Dates: whole day numbers built from date parts (api/_lib/week.js); never
 // toISOString() on a local Date. Pure: no Sheets API. The endpoint is
-// Savings accounts (see the header), by Type.
-const SAVINGS_TYPE = /invest|saving|tabungan/i;
-function savingsAccountSet(accounts) {
-  return new Set((accounts || []).filter((a) => SAVINGS_TYPE.test(String(a.type || ''))).map((a) => norm(a.name)));
-}
-
-// Money out of savings in [start, next): Transfer rows that leave a savings
-// account (Expense leg). A leg whose matching Income leg (same day, same
-// amount) lands on another savings account is a move between savings and
-// doesn't count.
-function withdrawnFromSavings(rows, accounts, start, next) {
-  const savings = savingsAccountSet(accounts);
-  const items = [];
-  if (!savings.size) return { total: 0, count: 0, items, accounts: 0 };
-  const inPeriod = (r) => {
-    const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
-    return day !== null && day >= start && day < next ? day : null;
-  };
-  const legsIn = [];
-  rows.forEach((r) => {
-    if (!r.isTransfer || r.type !== 'Income') return;
-    const day = inPeriod(r);
-    if (day !== null) legsIn.push({ day, amount: Math.round(Math.abs(Number(r.amount) || 0)), savings: savings.has(norm(r.sof)), used: false });
-  });
-  rows.forEach((r) => {
-    if (!r.isTransfer || r.type !== 'Expense' || !savings.has(norm(r.sof))) return;
-    const day = inPeriod(r);
-    if (day === null) return;
-    const amount = Math.round(Math.abs(Number(r.amount) || 0));
-    if (!amount) return;
-    const twin = legsIn.find((l) => !l.used && l.day === day && l.amount === amount);
-    if (twin) {
-      twin.used = true;
-      if (twin.savings) return; // savings -> savings
-    }
-    items.push({ day, date: isoFromDay(day), payee: r.payee, sof: r.sof, amount, rowNumber: r.rowNumber });
-  });
-  items.sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber);
-  return {
-    total: items.reduce((a, i) => a + i.amount, 0),
-    count: items.length,
-    items: items.map(({ day, ...rest }) => rest),
-    accounts: savings.size,
-  };
+// Sells marked "Covers the hole" on /investments (the Investments tab's
+// Steal column, api/_lib/investments.js) dated in [start, next) days.
+// rows: parseActivities().rows.
+function withdrawnForHole(rows, start, next) {
+  const from = isoFromDay(start);
+  const to = isoFromDay(next);
+  const items = (rows || [])
+    .filter((r) => r.type === 'Sell' && r.steal && r.date >= from && r.date < to)
+    .map((r) => ({ date: r.date, account: r.account, amount: round(Math.abs(Number(r.amount) || 0)), notes: r.notes || '', rowNumber: r.rowNumber }))
+    .sort((x, y) => y.date.localeCompare(x.date) || y.rowNumber - x.rowNumber);
+  return { total: items.reduce((t, i) => t + i.amount, 0), count: items.length, items };
 }
 
 // GET /api/cashflow-summary?action=payday (handlePayday below).
@@ -279,6 +246,8 @@ function stealsPaybacks(rows, { today, startDate, feeRate }) {
 //   stealsRows  fetchStealsRows(), or null when there's no tab
 //   txSteals    fetchBudgetContext().stealRows: flagged transactions as
 //               steal rows (api/_lib/txn-steals.js); optional
+//   investmentRows  Investments tab activities (parseActivities().rows);
+//               optional
 //   today       'YYYY-MM-DD' (Jakarta)
 // }
 function computePayday(inputs) {
@@ -386,8 +355,8 @@ function computePayday(inputs) {
   }
   if (page.unsetKinds) warnings.push(`${page.unsetKinds} active bill(s) have no Kind yet; they're placed by the old Ends-year rule.`);
 
-  // ---- withdrawn: Transfers out of savings this period ----
-  const withdrawn = withdrawnFromSavings(inputs.ledgerRows || inputs.txRows || [], accounts, p.start, p.next);
+  // ---- withdrawn: Sells marked Covers the hole this period ----
+  const withdrawn = withdrawnForHole(inputs.investmentRows, p.start, p.next);
 
   // ---- Steals paybacks ----
   let hole = null;
@@ -491,14 +460,16 @@ async function handlePayday(req, res) {
   }
   // Settings, transactions (split lines expanded) and the bill registry
   // come through fetchBudgetContext(), like every other budget reader.
-  const { fetchBudgetContext, fetchStealsRows, getSheetsClient } = require('./sheets');
+  const { fetchBudgetContext, fetchStealsRows, getSheetsClient, fetchTabWithHeader } = require('./sheets');
+  const { INVESTMENTS_TAB, parseActivities } = require('./investments');
   const { fetchAccountsForReconcile } = require('./reconcile');
   const sheets = getSheetsClient();
   const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
-  const [ctx, { accounts }, stealsRows] = await Promise.all([
+  const [ctx, { accounts }, stealsRows, investmentValues] = await Promise.all([
     fetchBudgetContext({ asOf: today }),
     fetchAccountsForReconcile(sheets),
     fetchStealsRows(sheets),
+    fetchTabWithHeader(sheets, `'${INVESTMENTS_TAB}'!A1:Z`),
   ]);
   const settingsWarnings = ctx.settingsWarnings;
   let result;
@@ -511,6 +482,7 @@ async function handlePayday(req, res) {
       registry: ctx.billRows,
       accounts,
       stealsRows,
+      investmentRows: parseActivities(investmentValues).rows,
       today,
     });
   } catch (err) {
@@ -530,7 +502,7 @@ module.exports = {
   payPeriod,
   stealsPaybacks,
   dayToDayOnStatement,
-  withdrawnFromSavings,
+  withdrawnForHole,
   computePayday,
   handlePayday,
 };

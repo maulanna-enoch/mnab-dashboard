@@ -412,7 +412,7 @@
       ? `<div>Avg cost<strong>${a.avgCost == null ? '–' : esc(num(a.avgCost, 2))}</strong></div>`
       : `<div>Contributed<strong>${amt(money(a.contributed))}</strong></div>`;
     const acts = a.activities.map((r) => {
-      const meta = [`<span>${esc(dmy(r.date))}</span>`, r.steal ? tag(r.type === 'Sell' ? 'Steal' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
+      const meta = [`<span>${esc(dmy(r.date))}</span>`, r.steal ? tag(r.type === 'Sell' ? 'Hole' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
       let right = '';
       if (r.type === 'Price') right = `<span style="color:var(--muted)">${esc(num(r.price, 2))}</span>`;
       else if (r.type === 'Value') right = amt(esc(rp(r.amount)));
@@ -481,7 +481,7 @@
         <label class="pk-field" data-f="price-pair"><span>Price per unit</span><input class="pk-input" id="iv-f-price2" inputmode="decimal" value="${esc(dec(r && r.type !== 'Price' ? r.price : null))}" placeholder="optional" /></label>
       </div>
       <label class="pk-field" data-f="price"><span>Price per unit</span><input class="pk-input" id="iv-f-price" inputmode="decimal" value="${esc(dec(r && r.type === 'Price' ? r.price : null))}" placeholder="0,00" /><small>NAB/UP, Jago's buyback rate, the exchange's sell price, gold's buyback price.</small></label>
-      <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal" /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
+      <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal"${r && r.type === 'Sell' && r.steal ? ' checked' : ''} /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
       <label class="pk-field"><span>Notes</span><input class="pk-input" id="iv-f-notes" value="${esc(r ? r.notes : '')}" /></label>
       <div class="pk-form-error" role="alert"></div>
       <div id="iv-confirm-slot"></div>
@@ -513,11 +513,12 @@
       el.querySelector('#iv-amount-label').textContent = type === 'Value' ? 'Value (Rp)' : type === 'Sell' ? 'Amount received (Rp)' : type === 'Buy' ? 'Amount paid (Rp)' : 'Amount (Rp)';
       show('units', incomeUnits || (flow && (modeOf(account) !== 'balance' || (r && r.units))));
       show('price', type === 'Price');
-      // Only a Buy can log to Steals (a Payback). Spending paid from savings
-      // is flagged From the hole on the transaction instead (#247).
-      show('steal', isNew && type === 'Buy');
-      el.querySelector('#iv-steal-title').textContent = 'This puts back a steal';
-      el.querySelector('#iv-steal-help').textContent = 'Also logs a Payback in Steals from the Future.';
+      // Buy (new only): log a Payback in Steals. Sell (new or edit): mark it
+      // "Covers the hole" for Payday's Withdrawn; it logs no Steal, since the
+      // spending is flagged From the hole on the transaction (#247).
+      show('steal', type === 'Sell' || (isNew && type === 'Buy'));
+      el.querySelector('#iv-steal-title').textContent = type === 'Sell' ? 'Covers the hole' : 'This puts back a steal';
+      el.querySelector('#iv-steal-help').textContent = type === 'Sell' ? '' : 'Also logs a Payback in Steals from the Future.';
     };
     update();
     el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); }));
@@ -536,7 +537,8 @@
       const amountShown = el.querySelector('[data-f="amount"]').style.display !== 'none';
       const amount = !amountShown ? null : (digits(v('#iv-f-amount')) === '' ? null : Number(digits(v('#iv-f-amount'))));
       const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
-      const steal = isNew && type === 'Buy' && el.querySelector('#iv-f-steal').checked;
+      const ticked = el.querySelector('#iv-f-steal').checked;
+      const steal = type === 'Sell' ? ticked : (isNew && type === 'Buy' && ticked);
       const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal });
       sheet.close();
       toast(res.steal ? 'Saved, and logged a Payback' : 'Saved');

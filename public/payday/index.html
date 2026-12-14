@@ -324,10 +324,11 @@
       const fh = d.fromHole || { count: 0, total: 0, items: [] };
       const fhItems = fh.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
           <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
-      // Withdrawn: Transfers out of savings this period. Not part of Money in
-      // (it moves cash, not the hole); shown here to compare with From the hole.
+      // Withdrawn: Sells marked Covers the hole on /investments this period.
+      // Not part of Money in (it moves cash, not the hole); shown here to
+      // compare with From the hole.
       const wd = d.withdrawn || { count: 0, total: 0, items: [] };
-      const wdItems = wd.items.map((i) => `<li><div><div class="name">${esc(i.sof)}</div><div class="meta">${esc([dayMonth(i.date), Money.payee(i.payee)].filter(Boolean).join(' · '))}</div></div>
+      const wdItems = wd.items.map((i) => `<li><div><div class="name">${esc(i.account)}</div><div class="meta">${esc([dayMonth(i.date), Money.note ? Money.note(i.notes) : i.notes].filter(Boolean).join(' · '))}</div></div>
           <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
       const fhMeta = [fh.count ? plural(fh.count, 'item') : '', `${formatIDR(wd.total)} withdrawn`].filter(Boolean).join(' · ');
       const fhRow = fh.count || wd.count ? `<details class="inc-hole"${openRows.has('inc-hole') ? ' open' : ''}>

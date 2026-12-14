@@ -512,11 +512,14 @@ function currentRow(values, rowNumber) {
   return rows.find((r) => r.rowNumber === rowNumber) || null;
 }
 
-// body: { rowNumber | null, original, activity, steal: true to also log a
-// Payback (Buy) in the Steals log -- new rows only }. A Sell never logs a
-// Steal: spending paid from savings is flagged "From the hole" on the
-// transaction itself (api/_lib/txn-steals.js), and a Steal here as well
-// would count it twice. Payday shows the withdrawal as "Withdrawn".
+// body: { rowNumber | null, original, activity, steal }.
+//   Buy   steal: true logs a Payback in the Steals log -- new rows only.
+//   Sell  steal: true marks the Sell "Covers the hole" (the Steal column),
+//         new or edited; it logs nothing in Steals. The spending it pays
+//         for is flagged From the hole on the transaction itself
+//         (api/_lib/txn-steals.js), so a Steal here would count it twice.
+//         Payday's Withdrawn counts these Sells (payday.js).
+//         Sent without steal, an edit keeps the current mark.
 async function saveActivity(sheets, body, accountNames) {
   const b = body || {};
   const activity = cleanActivity(b.activity, accountNames);
@@ -538,6 +541,10 @@ async function saveActivity(sheets, body, accountNames) {
   }
 
   const logSteal = !isEdit && !!b.steal && activity.type === 'Buy';
+  const hasSteal = Object.prototype.hasOwnProperty.call(b, 'steal');
+  const mark = activity.type === 'Sell'
+    ? (hasSteal ? !!b.steal : keepSteal)
+    : (logSteal || (keepSteal && activity.type === 'Buy'));
   let steal = null;
   if (logSteal) {
     // Written first: if the Steals tab is missing the activity isn't saved
@@ -546,7 +553,7 @@ async function saveActivity(sheets, body, accountNames) {
       rowNumber: null,
       steal: {
         date: activity.date,
-        direction: activity.type === 'Sell' ? 'Steal' : 'Payback',
+        direction: 'Payback',
         type: STEAL_TYPE,
         source: activity.account,
         amount: activity.amount,
@@ -559,7 +566,7 @@ async function saveActivity(sheets, body, accountNames) {
     spreadsheetId: process.env.SHEET_ID,
     range: `${quote(INVESTMENTS_TAB)}!A${rowNumber}:H${rowNumber}`,
     valueInputOption: 'USER_ENTERED',
-    requestBody: { values: [rowCells(activity, logSteal || keepSteal)] },
+    requestBody: { values: [rowCells(activity, mark)] },
   });
   return { rowNumber, created: !isEdit, activity, steal };
 }
