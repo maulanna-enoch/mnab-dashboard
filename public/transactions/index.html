@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="/shared/cleared-toggle.css" />
 <link rel="stylesheet" href="/shared/bulk-actions.css" />
 <link rel="stylesheet" href="/shared/kind-ui.css" />
-<link rel="stylesheet" href="/shared/list-filters.css" />
+<link rel="stylesheet" href="/shared/filter-drawer.css" />
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <style>
@@ -82,22 +82,6 @@
   .sub { font-size: 0.85rem; color: var(--muted); }
   .error { color: var(--bad-text); font-size: 0.9rem; }
 
-  /* -- future-transactions toggle -- */
-  .upcoming-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--card);
-    border-radius: 10px;
-    padding: 10px 12px;
-    margin-bottom: 14px;
-    font-size: 12.5px;
-    color: var(--muted);
-    cursor: pointer;
-    user-select: none;
-  }
-  .upcoming-toggle .label { display: flex; align-items: center; gap: 6px; }
-  .upcoming-toggle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--upcoming, #60a5fa); }
   .switch {
     position: relative;
     width: 38px;
@@ -231,9 +215,9 @@
     #list { display: none; }
     .txt-filters {
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       gap: 8px;
-      margin-bottom: 14px;
+      flex: none;
     }
     .txt-filters input,
     .txt-filters select {
@@ -245,19 +229,6 @@
       font-size: 0.85rem;
       font-family: inherit;
     }
-    .txt-filters input[type="search"] { flex: 1 1 200px; }
-    .txt-filters input[type="date"] { flex: 0 1 150px; }
-    .txt-filter-clear {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .txt-filter-clear:hover { color: var(--text); border-color: var(--border-hover); }
 
     .txt-table-wrap { display: block; }
     /* table-layout: fixed + the <colgroup> widths below are what make the
@@ -519,54 +490,146 @@
     color: #fff;
   }
 
-  /* Category select + "Uncategorised only" + statement month: one line at
-     every width. The select is moved into list-filters' .lfl-row (see the
-     ListFilters.mount call); each control sizes to its text and shrinks with
-     an ellipsis when the line is too narrow, so the row never wraps. */
-  #list-filters .lfl-row { flex-wrap: nowrap; }
-  #list-filters .lfl-row > .ctg-filter,
-  #list-filters .lfl-row > .lfl-chip,
-  #list-filters .lfl-row > .lfl-month {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: none;
-    margin: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  /* -- Filters (#tfl-*): header, search + Filters row, period chips,
+     period strip, and the drawer's contents. Pill look shared with the
+     Kind chips (shared/kind-ui.css). -- */
+  /* Title stays centred; the Upcoming pill sits in the right column. */
+  .tfl-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+  .tfl-head h1 { grid-column: 2; min-width: 0; }
+  .tfl-head .tfl-upcoming { grid-column: 3; justify-self: end; }
+  .tfl-upcoming {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    background: var(--card); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 11px; font-size: 0.75rem; font-family: inherit; cursor: pointer;
   }
-  /* Card-list search (below 1024px; the table has its own in .txt-filters).
-     16px text so iOS doesn't zoom the page when the field gets focus. */
+  .tfl-upcoming .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--upcoming); }
+  .tfl-upcoming[aria-pressed="true"] { color: var(--upcoming); border-color: var(--upcoming); }
+  [hidden] { display: none !important; }
+
+  .tfl-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  /* 16px text so iOS doesn't zoom the page when the field gets focus. */
   .lst-search {
-    display: block;
-    width: 100%;
-    margin: 0 0 12px;
-    background: var(--card);
-    color: var(--text);
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 8px 14px;
-    font-size: 16px;
-    font-family: inherit;
+    flex: 1 1 auto; min-width: 0;
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 8px 14px; font-size: 16px; font-family: inherit;
   }
   .lst-search::placeholder { color: var(--muted); }
   .lst-search:focus { outline: none; border-color: var(--text); }
-  @media (min-width: 1024px) { .lst-search { display: none; } }
-  @media (max-width: 480px) {
-    #list-filters .lfl-row { gap: 4px; }
-    #list-filters .lfl-row > .ctg-filter,
-    #list-filters .lfl-row > .lfl-chip,
-    #list-filters .lfl-row > .lfl-month { padding: 6px 8px; font-size: 0.7rem; }
+  .tfl-open {
+    flex: none; display: inline-flex; align-items: center; gap: 6px;
+    min-height: 38px; padding: 0 12px;
+    background: var(--card); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    font-size: 0.8rem; font-family: inherit; cursor: pointer;
+  }
+  .tfl-open:hover, .tfl-open[aria-expanded="true"] { color: var(--text); border-color: var(--text); }
+  .tfl-open.tfl-on { color: var(--text); border-color: var(--text); }
+  .tfl-badge {
+    min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+    border-radius: 999px; background: var(--text); color: var(--bg);
+    font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 380px) { .tfl-open-label { display: none; } }
+  @media (min-width: 1024px) {
+    .lst-search { font-size: 0.9rem; padding: 8px 14px; }
+  }
+
+  .tfl-periods, .tfl-chips { display: flex; gap: 6px; }
+  .tfl-periods {
+    overflow-x: auto; scrollbar-width: none;
+    margin: 0 0 10px; padding-bottom: 2px;
+  }
+  .tfl-periods::-webkit-scrollbar { display: none; }
+  .tfl-chips { flex-wrap: wrap; margin: 0 0 12px; }
+  .tfl-chip {
+    flex: none; display: inline-flex; align-items: center; gap: 4px;
+    background: var(--card); color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 6px 11px; font-size: 0.75rem; font-family: inherit;
+    white-space: nowrap; cursor: pointer;
+  }
+  .tfl-chip:hover { color: var(--text); }
+  .tfl-chip[aria-pressed="true"] { color: var(--text); border-color: var(--text); background: rgba(var(--ov), 0.07); }
+  .tfl-chip .tfl-x { font-size: 0.9rem; line-height: 1; opacity: 0.7; margin-left: 2px; }
+  .tfl-count { opacity: 0.6; font-variant-numeric: tabular-nums; }
+
+  .tfl-strip {
+    background: var(--card); border-radius: 12px;
+    padding: 8px 12px; margin: 0 0 12px;
+    font-size: 0.78rem; color: var(--muted);
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .tfl-strip-top { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+  .tfl-range { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--text); }
+  .tfl-range-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+  .tfl-step {
+    flex: none; width: 28px; height: 28px; border-radius: 8px;
+    background: none; border: none; color: var(--muted);
+    font-size: 1.1rem; line-height: 1; cursor: pointer; font-family: inherit;
+  }
+  .tfl-step:hover { color: var(--text); background: rgba(var(--ov), 0.06); }
+  .tfl-summary {
+    margin-left: auto; text-align: right;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .tfl-budget { display: flex; flex-direction: column; gap: 5px; }
+  .tfl-budget-row { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+  .tfl-budget-row b { color: var(--text); font-weight: 600; }
+  .tfl-budget-left { margin-left: auto; color: var(--text); white-space: nowrap; }
+  .tfl-budget-left.tfl-over { color: var(--bad-text); }
+  .tfl-bar-track { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+  .tfl-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+  .tfl-bar-fill.tfl-over { background: var(--negative); }
+  .tfl-active { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tfl-active .tfl-chip { padding: 4px 9px; }
+
+  /* Drawer contents (the drawer itself: shared/filter-drawer.css). */
+  .tfl-sec { padding: 6px 0 4px; border-top: 1px solid var(--line); }
+  .tfl-sec:first-child { border-top: 0; }
+  .tfl-sec h3 { margin: 6px 0 10px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+  .tfl-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 0 0 12px; }
+  .tfl-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 0.75rem; color: var(--muted); }
+  .tfl-field-full { margin: 0 0 12px; }
+  .tfl-field select, .tfl-field input, .tfl-select {
+    width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px;
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 8px 10px; font-size: 16px; font-family: inherit;
+  }
+  .tfl-field select:focus, .tfl-field input:focus, .tfl-select:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .tfl-field .tfl-set, .tfl-select.ctg-filter-on { border-color: var(--text); }
+  .tfl-cat-row { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+  .tfl-cat-row .tfl-select { flex: 1 1 auto; border-radius: 10px; }
+  #tfl-drawer .knd-filter { flex-wrap: wrap; overflow: visible; }
+  .tfl-clear {
+    background: none; border: 1px solid var(--line); border-radius: 999px;
+    color: var(--muted); padding: 8px 14px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
+  }
+  .tfl-clear:hover { color: var(--text); }
+  .tfl-foot-count { flex: 1; min-width: 0; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tfl-show {
+    min-height: 40px; padding: 0 20px; border: none; border-radius: 999px;
+    background: var(--accent); color: var(--on-accent);
+    font-size: 0.9rem; font-weight: 600; font-family: inherit; cursor: pointer;
+  }
+  @media (max-width: 1023px) { .tfl-foot-count { display: none; } .tfl-show { margin-left: auto; } }
+  @media (min-width: 1024px) {
+    .tfl-field select, .tfl-field input, .tfl-select { font-size: 0.85rem; min-height: 36px; }
   }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>Transactions</h1>
-
-    <div class="upcoming-toggle" id="upcoming-toggle">
-      <span class="label"><span class="dot"></span><span id="upcoming-label">Upcoming</span></span>
-      <div class="switch" id="upcoming-switch"></div>
+    <div class="tfl-head">
+      <h1>Transactions</h1>
+      <!-- Show/hide rows dated after today. Hidden while there are none. -->
+      <button type="button" class="tfl-upcoming" id="upcoming-toggle" aria-pressed="false" hidden>
+        <span class="dot"></span><span id="upcoming-label">Upcoming</span>
+      </button>
     </div>
 
     <!-- Pending transactions (issue #49): auto-imported by EmailImport.gs
@@ -581,50 +644,20 @@
       <span class="prb-dot"></span><span id="pending-label">Review Pending</span>
     </button>
 
-    <!-- Kind filter (Variable / Fixed / Transfer / Income, see
-         shared/kind-ui.js). Shown at every width and shared by the mobile
-         card list and the wide table, same as Upcoming / Pending: it
-         filters the `visible` list renderList() hands to both. ?kind=Variable
-         opens the page already filtered. -->
-    <!-- Search for the card list (payee or notes), shown below 1024px.
-         Kept in step with the table's own search box (#txt-f-search), so
-         one search term applies to whichever view is on screen. -->
-    <input type="search" id="lst-search" class="lst-search" placeholder="Search payee or notes"
-           aria-label="Search payee or notes" autocomplete="off" enterkeyhint="search" />
-
-    <div id="kind-filter-slot"></div>
-
-    <!-- Category filter (Category system C3, shared/category-ui.js): All /
-         Uncategorised / a whole group / one category. Same scope as the Kind
-         chips. ?category=Groceries, ?category=__uncat or
-         ?category=g:Transport opens the page already filtered. -->
-    <select id="cat-filter" class="ctg-filter" aria-label="Filter by category">
-      <option value="">All categories</option>
-    </select>
-
-    <!-- One-tap "Uncategorised only" + statement-month filter
-         (shared/list-filters.js). Same scope as the Kind chips. The chip is
-         a shortcut for the category select's Uncategorised option -- the
-         two stay in step. ?month=2026-11 opens the page already filtered. -->
-    <div id="list-filters"></div>
-
-    <div class="txt-filters" id="txt-filters">
-      <input type="search" id="txt-f-search" placeholder="Search payee or notes" />
-      <select id="txt-f-sof"><option value="">All accounts</option></select>
-      <select id="txt-f-type">
-        <option value="">All types</option>
-        <option value="Expense">Expense</option>
-        <option value="Income">Income</option>
-      </select>
-      <select id="txt-f-cleared">
-        <option value="">Cleared &amp; uncleared</option>
-        <option value="Cleared">Cleared</option>
-        <option value="Uncleared">Uncleared</option>
-      </select>
-      <input type="date" id="txt-f-from" title="From date" />
-      <input type="date" id="txt-f-to" title="To date" />
-      <button type="button" class="txt-filter-clear" id="txt-f-clear">Clear filters</button>
-
+    <!-- Filters. One row: search (payee or notes), the Filters button
+         (opens #tfl-drawer) and, from 1024px, the table's sort and column
+         controls. Below it, the period chips, then a strip with the period's
+         dates, the weekly budget (budget weeks only), the active filters
+         and the count. Every filter narrows the one `visible` list
+         renderList() hands to both the card list and the table. -->
+    <div class="tfl-bar">
+      <input type="search" id="lst-search" class="lst-search" placeholder="Search payee or notes"
+             aria-label="Search payee or notes" autocomplete="off" enterkeyhint="search" />
+      <button type="button" class="tfl-open" id="tfl-open" aria-controls="tfl-drawer" aria-expanded="false" aria-label="Filters">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+        <span class="tfl-open-label">Filters</span><span class="tfl-badge" id="tfl-badge" hidden></span>
+      </button>
+      <div class="txt-filters" id="txt-filters">
       <!-- Sort-by, decoupled from the column headers (issue #79) -- a
            column hidden via the picker below still has its header (and
            therefore its click-to-sort control) hidden along with it, so
@@ -642,6 +675,88 @@
         <div class="txt-columns-panel" id="txt-columns-panel">
           <div id="txt-columns-checkboxes"></div>
           <button type="button" class="txt-columns-reset" id="txt-columns-reset">Reset to defaults</button>
+        </div>
+      </div>
+      </div>
+    </div>
+
+    <div class="tfl-periods" id="tfl-periods" role="group" aria-label="Period"></div>
+
+    <div class="tfl-strip" id="tfl-strip" hidden>
+      <div class="tfl-strip-top">
+        <div class="tfl-range" id="tfl-range" hidden>
+          <button type="button" class="tfl-step" data-step="prev" aria-label="Previous period">‹</button>
+          <span class="tfl-range-label" id="tfl-range-label"></span>
+          <button type="button" class="tfl-step" data-step="next" aria-label="Next period">›</button>
+        </div>
+        <span class="tfl-summary" id="tfl-summary"></span>
+      </div>
+      <!-- This budget week's spent / allowance / left, from
+           ?action=allowance (the same numbers as Home's Left this week). -->
+      <div class="tfl-budget" id="tfl-budget" hidden></div>
+      <div class="tfl-active" id="tfl-active" hidden></div>
+    </div>
+
+    <!-- Filters drawer (shared/filter-drawer.js): a bottom sheet on phones,
+         a docked panel from 1024px. Never open together with the Add/Edit
+         form. Filters apply as soon as they change. -->
+    <div class="fdr-overlay" id="tfl-drawer" role="dialog" aria-label="Filters">
+      <div class="fdr-sheet">
+        <div class="fdr-head">
+          <span class="fdr-title">Filters</span>
+          <span class="fdr-esc">Esc</span>
+          <button type="button" class="fdr-close" data-fdr-close aria-label="Close filters">×</button>
+        </div>
+        <div class="fdr-body">
+          <section class="tfl-sec">
+            <h3>Period</h3>
+            <div class="tfl-chips" id="tfl-d-periods" role="group" aria-label="Period"></div>
+            <div class="tfl-two">
+              <label class="tfl-field"><span>Pay cycle</span><select id="tfl-cycle"></select></label>
+              <label class="tfl-field"><span>Statement month</span><select id="tfl-stmt"></select></label>
+            </div>
+            <div class="tfl-two">
+              <label class="tfl-field"><span>From</span><input type="date" id="txt-f-from" /></label>
+              <label class="tfl-field"><span>To</span><input type="date" id="txt-f-to" /></label>
+            </div>
+          </section>
+          <section class="tfl-sec">
+            <h3>Kind</h3>
+            <div id="kind-filter-slot"></div>
+          </section>
+          <section class="tfl-sec">
+            <h3>Category</h3>
+            <div class="tfl-cat-row">
+              <select id="cat-filter" class="ctg-filter tfl-select" aria-label="Category">
+                <option value="">All categories</option>
+              </select>
+              <button type="button" class="tfl-chip" id="tfl-uncat" aria-pressed="false">Uncategorised <span class="tfl-count" id="tfl-uncat-count">0</span></button>
+            </div>
+          </section>
+          <section class="tfl-sec">
+            <h3>Account and status</h3>
+            <label class="tfl-field tfl-field-full"><span>Account</span>
+              <select id="txt-f-sof"><option value="">All accounts</option></select></label>
+            <div class="tfl-two">
+              <label class="tfl-field"><span>Type</span>
+                <select id="txt-f-type">
+                  <option value="">All types</option>
+                  <option value="Expense">Expense</option>
+                  <option value="Income">Income</option>
+                </select></label>
+              <label class="tfl-field"><span>Status</span>
+                <select id="txt-f-cleared">
+                  <option value="">Any status</option>
+                  <option value="Cleared">Cleared</option>
+                  <option value="Uncleared">Uncleared</option>
+                </select></label>
+            </div>
+          </section>
+        </div>
+        <div class="fdr-foot">
+          <button type="button" class="tfl-clear" id="tfl-clear">Clear all</button>
+          <span class="tfl-foot-count" id="tfl-foot-count"></span>
+          <button type="button" class="tfl-show fdr-phone-only" id="tfl-show" data-fdr-close>Show</button>
         </div>
       </div>
     </div>
@@ -716,7 +831,8 @@
   <script src="/shared/bulk-actions.js"></script>
   <script src="/shared/txn-match.js"></script>
   <script src="/shared/kind-ui.js"></script>
-  <script src="/shared/list-filters.js"></script>
+  <script src="/shared/periods.js"></script>
+  <script src="/shared/filter-drawer.js"></script>
   <script src="/shared/bottom-nav.js"></script>
   <script src="/shared/keyboard-nav.js"></script>
   <script>
@@ -766,49 +882,307 @@
     catFilterEl.addEventListener('change', () => {
       categoryFilter = catFilterEl.value;
       syncCategoryFilterLook();
-      listFilters.set({ uncat: categoryFilter === '__uncat', month: monthFilter });
       setUrlParam('category', categoryFilter);
       renderList();
     });
 
-    // Statement-month filter + "Uncategorised only" chip
-    // (shared/list-filters.js). The chip drives categoryFilter ('__uncat'),
-    // so the category select and the chip can never disagree.
-    let monthFilter = new URLSearchParams(location.search).get('month') || '';
-    const listFilters = ListFilters.mount(document.getElementById('list-filters'), {
-      onChange(state) {
-        if (state.month !== monthFilter) {
-          monthFilter = state.month;
-          setUrlParam('month', monthFilter);
-        }
-        const wantUncat = state.uncat;
-        if (wantUncat !== (categoryFilter === '__uncat')) {
-          categoryFilter = wantUncat ? '__uncat' : '';
-          if (Array.from(catFilterEl.options).some((x) => x.value === categoryFilter)) catFilterEl.value = categoryFilter;
-          syncCategoryFilterLook();
-          setUrlParam('category', categoryFilter);
-        }
-        renderList();
+    // -- Filters: period, account / type / status, the drawer and the strip.
+    // Period (shared/periods.js) is one string in ?period=: today, week,
+    // week:-1, cycle, cycle:2026-10, stmt:2026-11, range:FROM:TO. The old
+    // ?month=2026-11 link still works: it opens that statement month.
+    const pageParams = new URLSearchParams(location.search);
+    let periodFilter = pageParams.get('period') || (pageParams.get('month') ? `stmt:${pageParams.get('month')}` : '');
+    if (pageParams.get('month')) { setUrlParam('month', ''); setUrlParam('period', periodFilter); }
+    // Budget week start (Settings → week_start_day). Taken from the last
+    // ?action=allowance answer, kept per device so the week chips are right
+    // before it arrives; Wednesday until then.
+    let weekStartIndex = (() => {
+      try { return Periods.weekStartIndexOf(localStorage.getItem('mnab-week-start-day') || 'Wednesday'); } catch (e) { return 3; }
+    })();
+    const fSofEl = document.getElementById('txt-f-sof');
+    const fTypeEl = document.getElementById('txt-f-type');
+    const fClearedEl = document.getElementById('txt-f-cleared');
+    const fFromEl = document.getElementById('txt-f-from');
+    const fToEl = document.getElementById('txt-f-to');
+    const uncatChipEl = document.getElementById('tfl-uncat');
+    const cycleSelEl = document.getElementById('tfl-cycle');
+    const stmtSelEl = document.getElementById('tfl-stmt');
+    // Account / type / status start from ?account= / ?type= / ?cleared=.
+    // The account options arrive later (loadAccountFilterOptions), so the
+    // wanted account is held here and applied once they do.
+    let wantedAccount = pageParams.get('account') || '';
+    fTypeEl.value = pageParams.get('type') || '';
+    fClearedEl.value = pageParams.get('cleared') || '';
+
+    // Main-row chips; the drawer adds "All" in front.
+    const PERIOD_CHIPS = [
+      { period: 'today', label: 'Today' },
+      { period: 'week', label: 'This week' },
+      { period: 'week:-1', label: 'Last week' },
+      { period: 'cycle', label: 'This cycle' },
+      { period: 'cycle:prev', label: 'Last cycle' },
+    ];
+    function chipPeriod(p) {
+      return p === 'cycle:prev' ? resolvePeriod('cycle').prev : p;
+    }
+    function resolvePeriod(p) {
+      return Periods.resolve(p, { today: TransactionForm.todayISO(), weekStartIndex });
+    }
+    function currentPeriod() { return resolvePeriod(periodFilter); }
+
+    function setPeriod(p) {
+      periodFilter = resolvePeriod(p).period;
+      setUrlParam('period', periodFilter);
+      renderList();
+    }
+    function accountValue() { return fSofEl.value || wantedAccount; }
+
+    function rowMatchesExtras(t) {
+      const acct = accountValue();
+      if (acct && t.sof !== acct) return false;
+      if (fTypeEl.value && t.type !== fTypeEl.value) return false;
+      if (fClearedEl.value && t.cleared !== fClearedEl.value) return false;
+      return true;
+    }
+
+    function paintPeriodChips() {
+      const r = currentPeriod();
+      const onMain = PERIOD_CHIPS.some((c) => chipPeriod(c.period) === r.period);
+      // A period with no chip of its own (an older week or cycle, a
+      // statement month, a custom range) shows first, on, with an ×.
+      const extra = r.period && !onMain
+        ? `<button type="button" class="tfl-chip" data-period="" aria-pressed="true" title="Clear period">${r.short}<span class="tfl-x" aria-hidden="true">×</span></button>`
+        : '';
+      const chip = (c) => {
+        const p = chipPeriod(c.period);
+        return `<button type="button" class="tfl-chip" data-period="${p}" aria-pressed="${p === r.period}">${c.label}</button>`;
+      };
+      document.getElementById('tfl-periods').innerHTML = extra + PERIOD_CHIPS.map(chip).join('');
+      document.getElementById('tfl-d-periods').innerHTML =
+        `<button type="button" class="tfl-chip" data-period="" aria-pressed="${!r.period}">All dates</button>` +
+        PERIOD_CHIPS.map(chip).join('');
+    }
+    function onPeriodChip(e) {
+      const btn = e.target.closest('[data-period]');
+      if (!btn) return;
+      const p = btn.dataset.period;
+      // Tapping the chip that's on turns it off.
+      setPeriod(p && p === currentPeriod().period ? '' : p);
+    }
+    document.getElementById('tfl-periods').addEventListener('click', onPeriodChip);
+    document.getElementById('tfl-d-periods').addEventListener('click', onPeriodChip);
+    document.querySelectorAll('#tfl-range .tfl-step').forEach((b) => {
+      b.addEventListener('click', () => {
+        const r = currentPeriod();
+        const next = b.dataset.step === 'prev' ? r.prev : r.next;
+        if (next) setPeriod(next);
+      });
+    });
+
+    // Drawer selects: pay cycle (this one and 12 back, plus next), statement
+    // month (the months the rows have), and From / To (a custom range;
+    // they show the dates of whatever date period is on).
+    function fillCycleSelect() {
+      const r = currentPeriod();
+      const cur = Periods.cycleOf(TransactionForm.todayISO());
+      const keys = [];
+      for (let i = 1; i >= -12; i -= 1) keys.push(Periods.addMonths(cur, i));
+      if (r.period.startsWith('cycle') && !keys.includes(r.month)) keys.push(r.month);
+      cycleSelEl.innerHTML = '<option value="">Any cycle</option>' + keys.map((k) => {
+        const rr = resolvePeriod(k === cur ? 'cycle' : `cycle:${k}`);
+        return `<option value="${rr.period}">${rr.label}${k === cur ? ' (this)' : ''}</option>`;
+      }).join('');
+      cycleSelEl.value = r.period.startsWith('cycle') ? r.period : '';
+      cycleSelEl.classList.toggle('tfl-set', !!cycleSelEl.value);
+    }
+    function fillStmtSelect(rows) {
+      const r = currentPeriod();
+      const keys = Array.from(new Set(rows.map((t) => t.month).filter(Boolean))).sort().reverse();
+      if (r.type === 'stmt' && r.month !== Periods.NO_MONTH && !keys.includes(r.month)) keys.unshift(r.month);
+      const hasNone = rows.some((t) => !t.month) || r.month === Periods.NO_MONTH;
+      stmtSelEl.innerHTML = '<option value="">Any month</option>' +
+        keys.map((k) => `<option value="stmt:${k}">${Periods.monthLabel(k)}</option>`).join('') +
+        (hasNone ? `<option value="stmt:${Periods.NO_MONTH}">No month</option>` : '');
+      stmtSelEl.value = r.type === 'stmt' ? r.period : '';
+      stmtSelEl.classList.toggle('tfl-set', !!stmtSelEl.value);
+    }
+    function paintDateInputs() {
+      const r = currentPeriod();
+      fFromEl.value = r.type === 'date' ? r.from : '';
+      fToEl.value = r.type === 'date' ? r.to : '';
+      fFromEl.classList.toggle('tfl-set', r.period.startsWith('range'));
+      fToEl.classList.toggle('tfl-set', r.period.startsWith('range'));
+    }
+    cycleSelEl.addEventListener('change', () => setPeriod(cycleSelEl.value));
+    stmtSelEl.addEventListener('change', () => setPeriod(stmtSelEl.value));
+    [fFromEl, fToEl].forEach((el) => el.addEventListener('change', () => {
+      let a = fFromEl.value;
+      let b = fToEl.value;
+      if (a && b && a > b) [a, b] = [b, a];
+      setPeriod(a || b ? `range:${a}:${b}` : '');
+    }));
+    [fSofEl, fTypeEl, fClearedEl].forEach((el) => el.addEventListener('change', () => {
+      if (el === fSofEl) wantedAccount = '';
+      setUrlParam(el === fSofEl ? 'account' : el === fTypeEl ? 'type' : 'cleared', el.value);
+      renderList();
+    }));
+    uncatChipEl.addEventListener('click', () => {
+      categoryFilter = categoryFilter === '__uncat' ? '' : '__uncat';
+      if (Array.from(catFilterEl.options).some((x) => x.value === categoryFilter)) catFilterEl.value = categoryFilter;
+      syncCategoryFilterLook();
+      setUrlParam('category', categoryFilter);
+      renderList();
+    });
+
+    function clearAllFilters() {
+      periodFilter = '';
+      kindFilter = [];
+      setKindFilterPressed([]);
+      categoryFilter = '';
+      catFilterEl.value = '';
+      syncCategoryFilterLook();
+      wantedAccount = '';
+      fSofEl.value = '';
+      fTypeEl.value = '';
+      fClearedEl.value = '';
+      lstSearchEl.value = '';
+      ['period', 'kind', 'category', 'account', 'type', 'cleared'].forEach((k) => setUrlParam(k, ''));
+      renderList();
+    }
+    document.getElementById('tfl-clear').addEventListener('click', clearAllFilters);
+
+    // Filters the drawer holds that the main row doesn't show: they get a
+    // count on the Filters button and a removable chip in the strip.
+    function activeExtras() {
+      const out = [];
+      if (kindFilter.length) out.push({ key: 'kind', label: kindFilter.join(', ') });
+      if (categoryFilter) {
+        const opt = Array.from(catFilterEl.options).find((x) => x.value === categoryFilter);
+        const label = categoryFilter === '__uncat' ? 'Uncategorised' : (opt ? opt.textContent.trim() : categoryFilter.replace(/^g:/, ''));
+        out.push({ key: 'category', label });
+      }
+      if (accountValue()) out.push({ key: 'account', label: accountValue() });
+      if (fTypeEl.value) out.push({ key: 'type', label: fTypeEl.value });
+      if (fClearedEl.value) out.push({ key: 'cleared', label: fClearedEl.value });
+      return out;
+    }
+    document.getElementById('tfl-active').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-clear]');
+      if (!btn) return;
+      const k = btn.dataset.clear;
+      if (k === 'kind') { kindFilter = []; setKindFilterPressed([]); }
+      if (k === 'category') { categoryFilter = ''; catFilterEl.value = ''; syncCategoryFilterLook(); }
+      if (k === 'account') { wantedAccount = ''; fSofEl.value = ''; }
+      if (k === 'type') fTypeEl.value = '';
+      if (k === 'cleared') fClearedEl.value = '';
+      setUrlParam(k, '');
+      renderList();
+    });
+
+    // Weekly budget for a budget-week period: spent / allowance / left from
+    // ?action=allowance, the same numbers as Home (envelopes, rollover and
+    // spread parts already worked out). Budget-wide, whatever else is
+    // filtered. One request per week shown, dropped on every reload.
+    const allowanceCache = new Map();
+    function loadAllowance(offset) {
+      if (!allowanceCache.has(offset)) {
+        const req = fetch(`/api/cashflow-summary?action=allowance&offset=${offset}`)
+          .then((r) => r.json())
+          .then((data) => {
+            if (data.error) throw new Error(data.error);
+            if (data.weekStartDay) {
+              const idx = Periods.weekStartIndexOf(data.weekStartDay);
+              try { localStorage.setItem('mnab-week-start-day', data.weekStartDay); } catch (e) { /* private mode */ }
+              if (idx !== weekStartIndex) {
+                weekStartIndex = idx;
+                periodFilter = resolvePeriod(periodFilter).period;
+                renderList();
+              }
+            }
+            return data;
+          });
+        req.catch(() => allowanceCache.delete(offset));
+        allowanceCache.set(offset, req);
+      }
+      return allowanceCache.get(offset);
+    }
+    function budgetHTML(w) {
+      if (!w || typeof w.allowance !== 'number') return '';
+      if (w.future || typeof w.spent !== 'number') {
+        return `<div class="tfl-budget-row"><span>Weekly budget</span><span class="tfl-budget-left">${Money.full(w.allowance)}</span></div>`;
+      }
+      const left = typeof w.left === 'number' ? w.left : w.allowance - w.spent;
+      const over = left < 0;
+      const pct = w.allowance > 0 ? Math.min(100, Math.max(0, (w.spent / w.allowance) * 100)) : (w.spent > 0 ? 100 : 0);
+      return `<div class="tfl-budget-row"><span>Weekly budget</span>` +
+        `<span><b>${Money.short(w.spent)}</b> of ${Money.short(w.allowance)}</span>` +
+        `<span class="tfl-budget-left${over ? ' tfl-over' : ''}">${Money.short(Math.abs(left))} ${over ? 'over' : 'left'}</span></div>` +
+        `<div class="tfl-bar-track"><div class="tfl-bar-fill${over ? ' tfl-over' : ''}" style="width:${pct.toFixed(1)}%"></div></div>`;
+    }
+    function paintBudget(r) {
+      const el = document.getElementById('tfl-budget');
+      const isWeek = r.period === 'week' || r.period.startsWith('week:');
+      if (!isWeek) { el.hidden = true; el.innerHTML = ''; return; }
+      const offset = r.offset;
+      el.dataset.offset = String(offset);
+      loadAllowance(offset).then((data) => {
+        if (el.dataset.offset !== String(offset)) return; // moved on meanwhile
+        const w = (data.weeks || []).find((x) => x.chosen) || (data.weeks || []).find((x) => x.start === r.from);
+        const html = budgetHTML(w);
+        el.innerHTML = html;
+        el.hidden = !html;
+      }).catch(() => { if (el.dataset.offset === String(offset)) el.hidden = true; });
+    }
+
+    // The strip under the chips: the period's dates (with ‹ › for weeks,
+    // cycles and statement months), the count and money out / in, the
+    // weekly budget, and chips for the drawer's other filters.
+    function paintStrip(visible, searchTerm) {
+      const r = currentPeriod();
+      const extras = activeExtras();
+      const strip = document.getElementById('tfl-strip');
+      const on = !!(r.period || extras.length || searchTerm || showPendingOnly);
+      strip.hidden = !on;
+      const badge = document.getElementById('tfl-badge');
+      badge.hidden = !extras.length;
+      badge.textContent = String(extras.length);
+      document.getElementById('tfl-open').classList.toggle('tfl-on', !!extras.length);
+
+      let out = 0;
+      let inc = 0;
+      visible.forEach((t) => {
+        if (t.transfer) return;
+        const a = Math.abs(Number(t.amount) || 0);
+        if (t.type === 'Income') inc += a; else out += a;
+      });
+      const bits = [`${visible.length}`];
+      if (out) bits.push(`${Money.short(out)} out`);
+      if (inc) bits.push(`${Money.short(inc)} in`);
+      document.getElementById('tfl-summary').textContent = bits.join(' · ');
+      const countText = `${visible.length} ${visible.length === 1 ? 'transaction' : 'transactions'}`;
+      document.getElementById('tfl-foot-count').textContent = countText;
+      document.getElementById('tfl-show').textContent = `Show ${visible.length}`;
+
+      const rangeEl = document.getElementById('tfl-range');
+      rangeEl.hidden = !r.period;
+      document.getElementById('tfl-range-label').textContent = r.label;
+      rangeEl.querySelectorAll('.tfl-step').forEach((b) => { b.hidden = !(b.dataset.step === 'prev' ? r.prev : r.next); });
+      if (on) paintBudget(r); else document.getElementById('tfl-budget').hidden = true;
+
+      const activeEl = document.getElementById('tfl-active');
+      activeEl.hidden = !extras.length;
+      activeEl.innerHTML = extras.map((x) =>
+        `<button type="button" class="tfl-chip" aria-pressed="true" data-clear="${x.key}" aria-label="Remove ${x.label}">${x.label}<span class="tfl-x" aria-hidden="true">×</span></button>`
+      ).join('');
+    }
+
+    const filterDrawer = FilterDrawer.mount(document.getElementById('tfl-drawer'), {
+      id: 'filters',
+      onToggle(open) {
+        document.getElementById('tfl-open').setAttribute('aria-expanded', open ? 'true' : 'false');
       },
     });
-    listFilters.set({ uncat: categoryFilter === '__uncat', month: monthFilter });
-    // Category select joins the same line, first (see #list-filters CSS).
-    document.querySelector('#list-filters .lfl-row').prepend(catFilterEl);
-    // On a phone the three don't fit with their full labels, so the chip
-    // reads "Uncategorised N" and the month select "All months".
-    // list-filters.js rewrites the month options on every update(), so this
-    // runs after each one (renderList) and on resize.
-    const narrowFilters = window.matchMedia('(max-width: 480px)');
-    function shortenFilterLabels() {
-      const narrow = narrowFilters.matches;
-      const chip = document.querySelector('#list-filters .lfl-chip');
-      const label = chip && chip.firstChild;
-      if (label && label.nodeType === 3) label.textContent = narrow ? 'Uncategorised ' : 'Uncategorised only ';
-      const first = document.querySelector('#list-filters .lfl-month option[value=""]');
-      if (first) first.textContent = narrow ? 'All months' : 'All statement months';
-    }
-    narrowFilters.addEventListener('change', shortenFilterLabels);
-    shortenFilterLabels();
+    document.getElementById('tfl-open').addEventListener('click', () => filterDrawer.toggle());
 
     // Card-list pills. Variable is the default Kind, so it gets no pill:
     // just the category (Uncategorised included). Fixed keeps its Kind pill
@@ -853,7 +1227,6 @@
     }
 
     const upcomingToggleEl = document.getElementById('upcoming-toggle');
-    const upcomingSwitchEl = document.getElementById('upcoming-switch');
 
     document.getElementById('kind-filter-slot').outerHTML = KindUI.filterChipsHTML('kind-filter');
     const setKindFilterPressed = KindUI.wireFilter(document.getElementById('kind-filter'), (value) => {
@@ -873,8 +1246,10 @@
     // -- wide-viewport data table (issue #65) -- filter/sort state and the
     // last "upcoming"-filtered list handed to it by renderList(), so a
     // filter/sort change alone can re-render without redoing that step.
+    // The account / type / status / date controls live in the Filters
+    // drawer now and narrow renderList()'s `visible` list for both views;
+    // txtFilterEls.sof is still read for its account names (datalist).
     const txtFilterEls = {
-      search: document.getElementById('txt-f-search'),
       sof: document.getElementById('txt-f-sof'),
       type: document.getElementById('txt-f-type'),
       cleared: document.getElementById('txt-f-cleared'),
@@ -1230,24 +1605,16 @@
           .join('');
         txtFilterEls.sof.insertAdjacentHTML('beforeend', opts);
         document.getElementById('txt-account-list').insertAdjacentHTML('beforeend', opts);
+        // An ?account= link: select it now that the option exists.
+        if (wantedAccount && Array.from(txtFilterEls.sof.options).some((o) => o.value === wantedAccount)) {
+          txtFilterEls.sof.value = wantedAccount;
+          wantedAccount = '';
+          if (transactions.length) renderList();
+        }
       } catch (err) {
         // Filter dropdown is a nice-to-have -- a failed fetch just leaves it
         // at "All accounts", same fallback spirit as the form's own payee list.
       }
-    }
-
-    function txtMatchesFilters(t) {
-      const search = txtFilterEls.search.value.trim().toLowerCase();
-      if (search) {
-        const haystack = `${t.payee || ''} ${t.notes || ''}`.toLowerCase();
-        if (!haystack.includes(search)) return false;
-      }
-      if (txtFilterEls.sof.value && t.sof !== txtFilterEls.sof.value) return false;
-      if (txtFilterEls.type.value && t.type !== txtFilterEls.type.value) return false;
-      if (txtFilterEls.cleared.value && t.cleared !== txtFilterEls.cleared.value) return false;
-      if (txtFilterEls.from.value && (!t.date || t.date < txtFilterEls.from.value)) return false;
-      if (txtFilterEls.to.value && (!t.date || t.date > txtFilterEls.to.value)) return false;
-      return true;
     }
 
     function txtSortRows(list) {
@@ -1294,7 +1661,7 @@
       // after calling this, via txtRestoreHighlightByRowNumber().
       txtKbdHighlightIndex = -1;
       const todayStr = TransactionForm.todayISO();
-      const rows = txtSortRows(sourceList.filter(txtMatchesFilters));
+      const rows = txtSortRows(sourceList);
       txtUpdateSortIndicators();
       txtVisibleRowNumbers = rows.map((t) => t.rowNumber);
       txtUpdateSelectAllCheckbox();
@@ -2303,18 +2670,9 @@
       });
     });
 
-    Object.values(txtFilterEls).forEach((el) => {
-      el.addEventListener('input', () => renderTable(txtLastVisible));
-    });
-    document.getElementById('txt-f-clear').addEventListener('click', () => {
-      Object.values(txtFilterEls).forEach((el) => { el.value = ''; });
-      renderTable(txtLastVisible);
-    });
-
-    // Card-list search. One term for both views: typing in either box copies
-    // the text to the other. The card list filters on it in renderList()
-    // (same payee + notes match as txtMatchesFilters); the table already
-    // does through its own box. Debounced so long lists stay smooth.
+    // Search (payee or notes): one box at every width, narrowing the
+    // `visible` list in renderList() for both views. Debounced so long
+    // lists stay smooth. "/" focuses it.
     const lstSearchEl = document.getElementById('lst-search');
     let lstSearchTimer = null;
     function searchMatches(t, term) {
@@ -2322,24 +2680,21 @@
       return `${t.payee || ''} ${t.notes || ''}`.toLowerCase().includes(term);
     }
     lstSearchEl.addEventListener('input', () => {
-      txtFilterEls.search.value = lstSearchEl.value;
       clearTimeout(lstSearchTimer);
       lstSearchTimer = setTimeout(renderList, 150);
     });
     lstSearchEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') lstSearchEl.blur(); // closes the phone keyboard
+      if (e.key === 'Escape' && lstSearchEl.value) { e.stopPropagation(); lstSearchEl.value = ''; renderList(); }
     });
-    // renderList() hands the table a list already narrowed by the term, so a
-    // change in the table's box re-runs the whole render (txtLastVisible
-    // would still be narrowed by the old term, e.g. after deleting letters).
-    txtFilterEls.search.addEventListener('input', () => {
-      lstSearchEl.value = txtFilterEls.search.value;
-      clearTimeout(lstSearchTimer);
-      lstSearchTimer = setTimeout(renderList, 150);
-    });
-    document.getElementById('txt-f-clear').addEventListener('click', () => {
-      lstSearchEl.value = '';
-      renderList();
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      const tag = t && t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+      if (document.querySelector('.open')) return;
+      e.preventDefault();
+      lstSearchEl.focus();
     });
 
     // Add/Edit/Delete form itself lives in shared/transaction-form.js --
@@ -2554,6 +2909,8 @@
         // or by something else entirely) -- see shared/bulk-actions.js's
         // persistence-decision comment.
         BulkSelect.pruneToExisting(transactions.map((t) => t.rowNumber));
+        // A save may have moved the week's spending: refetch the budget.
+        allowanceCache.clear();
         renderList();
       } catch (err) {
         listEl.innerHTML = `<span class="error">${err.message}</span>`;
@@ -2615,10 +2972,10 @@
       );
 
       const upcomingCount = sorted.filter((t) => t.date > todayStr).length;
-      upcomingSwitchEl.classList.toggle('on', showUpcoming);
-      upcomingLabelEl.textContent = showUpcoming
-        ? (upcomingCount ? `Showing ${upcomingCount} upcoming` : 'No upcoming transactions')
-        : (upcomingCount ? `${upcomingCount} upcoming hidden` : 'No upcoming transactions');
+      upcomingToggleEl.hidden = !upcomingCount && !showUpcoming;
+      upcomingToggleEl.setAttribute('aria-pressed', showUpcoming ? 'true' : 'false');
+      upcomingLabelEl.textContent = `Upcoming ${upcomingCount}`;
+      upcomingToggleEl.title = showUpcoming ? `Showing ${upcomingCount} upcoming` : `${upcomingCount} upcoming hidden`;
 
       // Issue #49 feedback follow-up: "Review Pending" is a mode switch, not
       // a show/hide filter like Upcoming -- so unlike Upcoming's toggle, this
@@ -2652,15 +3009,21 @@
       // number is what that chip would show.
       KindUI.updateCounts(document.getElementById('kind-filter'), visible);
       visible = visible.filter((t) => KindUI.matches(t, kindFilter));
-      // Uncategorised count + month options come from what Kind let
-      // through, before the category / month filters narrow it further.
-      listFilters.update(visible);
-      shortenFilterLabels();
+      // Uncategorised count + statement-month options come from what Kind
+      // let through, before the category / period filters narrow it.
+      document.getElementById('tfl-uncat-count').textContent = String(visible.filter((t) => t.category === 'Uncategorised').length);
+      uncatChipEl.setAttribute('aria-pressed', categoryFilter === '__uncat' ? 'true' : 'false');
+      fillStmtSelect(visible);
+      fillCycleSelect();
+      paintDateInputs();
+      paintPeriodChips();
       visible = visible.filter((t) => CategoryUI.matches(t, categoryFilter));
-      visible = visible.filter((t) => ListFilters.matches(t, { month: monthFilter }));
+      const period = currentPeriod();
+      visible = visible.filter((t) => Periods.matches(t, period));
+      visible = visible.filter(rowMatchesExtras);
       const searchTerm = lstSearchEl.value.trim().toLowerCase();
       visible = visible.filter((t) => searchMatches(t, searchTerm));
-      listFilters.summary(visible);
+      paintStrip(visible, searchTerm);
 
       // Wide-viewport table (issue #65) renders from the same
       // upcoming-filtered list as the mobile cards, then applies its own
@@ -2675,7 +3038,7 @@
       lstUpdateSelectAllLink();
 
       if (!visible.length) {
-        const filtered = kindFilter.length || categoryFilter || monthFilter || searchTerm;
+        const filtered = kindFilter.length || categoryFilter || periodFilter || activeExtras().length || searchTerm;
         listEl.innerHTML = filtered
           ? `<div class="sub">No ${kindFilter.length ? kindFilter.join(' / ') + ' ' : ''}transactions match these filters.</div>`
           : '<div class="sub">No transactions yet. Tap + to add one.</div>';

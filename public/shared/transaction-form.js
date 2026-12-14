@@ -1848,6 +1848,8 @@
   function open(txn, opts) {
     opts = opts || {};
     state.formError.style.display = 'none';
+    // One side panel at a time: others (shared/filter-drawer.js) close.
+    document.dispatchEvent(new CustomEvent('mnab:drawer-open', { detail: { id: 'txf' } }));
     state.overlay.classList.add('open');
     const todayStr = todayISO();
     state.monthTouched = false;
@@ -2922,6 +2924,10 @@
       global.visualViewport.addEventListener('scroll', syncViewport);
     }
     global.addEventListener('resize', () => { if (isOpen()) { applyDock(); syncViewport(); } });
+    // Another side panel opening (shared/filter-drawer.js) closes this one.
+    document.addEventListener('mnab:drawer-open', (e) => {
+      if (isOpen() && (!e.detail || e.detail.id !== 'txf')) close();
+    });
     state.deleteLink.addEventListener('click', handleDelete);
     state.matchConfirmBtn.addEventListener('click', handleConfirmMatch);
     state.matchDeclineBtn.addEventListener('click', handleDeclineMatch);
