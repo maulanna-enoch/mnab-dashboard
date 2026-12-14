@@ -27,7 +27,9 @@
     Summary   the hole and debt-free date (?action=debt), this pay cycle vs
               last, streak, cycle by cycle (api/_lib/steals.js; 25th -> 24th,
               named after the month it starts in) and the payoff plan.
-    Registry  the Steals log with add / edit / delete
+    Registry  the Steals log, one card per pay cycle (newest first; this
+              cycle and the last open), filterable to Steals / Paybacks /
+              Transactions, with add / edit / delete
               (POST ?action=steal-save / steal-delete), plus transactions
               flagged "From the hole" (api/_lib/txn-steals.js): those open
               the transaction form, since the amount lives on the row.
@@ -56,7 +58,47 @@
   .sl-plan tr.up td:nth-child(2) { color: var(--accent); }
   .sl-plan tr:last-child td { border-bottom: none; }
   .sl-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
-  .sl-group-h { font-size: 0.72rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; padding: 12px 0 2px; }
+  /* Registry: one card per pay cycle. The rail says whether the cycle took
+     less than the one before (green), more (red) or there's nothing to
+     compare (neutral); the bar is the cycle's steals against the biggest
+     cycle. Older cycles fold down to their header. */
+  .sl-filter { grid-template-columns: repeat(4, 1fr); }
+  .sl-filter button { min-height: 34px; font-size: 0.82rem; }
+  .sl-filter .sm { display: none; }
+  @media (max-width: 479px) { .sl-filter .lg { display: none; } .sl-filter .sm { display: inline; } }
+  .sl-cycles { display: flex; flex-direction: column; gap: 12px; }
+  .sl-cyc { position: relative; overflow: hidden; padding: 0 16px 0 20px; }
+  .sl-cyc::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cc, var(--line)); }
+  .sl-cyc.good { --cc: var(--accent); }
+  .sl-cyc.bad { --cc: var(--negative); }
+  .sl-cyc > summary { list-style: none; cursor: pointer; padding: 14px 0 12px; font-variant-numeric: tabular-nums; }
+  .sl-cyc > summary::-webkit-details-marker { display: none; }
+  .sl-cyc[open] > summary { border-bottom: 1px solid var(--line); }
+  .sl-ch { display: flex; align-items: flex-start; gap: 12px; }
+  .sl-ch .t { flex: 1; min-width: 0; }
+  .sl-ch .n { font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sl-ch .c { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+  .sl-ch .v { text-align: right; white-space: nowrap; font-size: 1rem; font-weight: 600; }
+  .sl-ch .v small { display: block; font-size: 0.76rem; font-weight: 400; margin-top: 2px; }
+  .sl-ch .pk-chev { margin-top: 3px; transition: transform 0.15s; }
+  .sl-cyc[open] .sl-ch .pk-chev { transform: rotate(90deg); }
+  .sl-bar { height: 4px; border-radius: 2px; background: var(--line-soft); margin-top: 10px; overflow: hidden; }
+  .sl-bar i { display: block; height: 100%; background: var(--cc, var(--muted)); border-radius: 2px; }
+  .sl-cyc .pk-row:last-child { border-bottom: none; }
+  .sl-row .sl-d { display: none; }
+  .sl-row .pk-name .sub { color: var(--muted); font-weight: 400; }
+  .sl-row .pk-meta .out { color: var(--dim); }
+  .sl-cyc .pk-empty { padding: 14px 0; }
+  /* From 1024px: one line per entry, Date · What · From · Amount. */
+  @media (min-width: 1024px) {
+    .sl-row { display: grid; grid-template-columns: 64px minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) 16px; gap: 16px; min-height: 44px; padding: 8px 0; }
+    .sl-row .pk-main { display: contents; }
+    .sl-row .sl-d { display: block; font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .sl-row .pk-name { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sl-row .pk-meta { margin-top: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+    .sl-row .pk-meta .dt { display: none; }
+    .sl-row .pk-amt { text-align: right; }
+  }
 </style>
 </head>
 <body>
@@ -127,6 +169,8 @@
     app.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => stealForm(null)));
     app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => stealForm(st.rows.find((r) => String(r.rowNumber) === b.dataset.row))));
     app.querySelectorAll('[data-txrow]').forEach((b) => b.addEventListener('click', () => openTxn(b)));
+    app.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.filter; render(); }));
+    app.querySelectorAll('details.sl-cyc').forEach((d) => d.addEventListener('toggle', () => cycleOpen.set(d.dataset.cycle, d.open)));
   }
 
   // Flagged transactions open the transaction itself (amount, date and the
@@ -233,41 +277,83 @@
   }
 
   // ---- Registry tab ------------------------------------------------------
-  function registryHtml() {
-    let lastMonth = null;
-    const rows = (st.rows || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
-    const body = rows.map((r) => {
-      const month = r.cycle || '';
-      const header = month !== lastMonth ? `<div class="sl-group-h">${esc(month ? `${monthLabel(month, true)} · ${range(cycleRange(month))}` : 'No date')}</div>` : '';
-      lastMonth = month;
-      const dir = keyOf(r.direction);
-      if (r.fromTransaction) {
-        const tmeta = [
-          `<span>${esc(dmy(r.date) || 'no date')}</span>`,
-          tag('Transaction', 'bad'),
-          r.inHole ? tag('in the hole', 'warn') : '',
-          `<span>${esc(r.sof)}</span>`,
-          r.splitLine ? `<span>line ${r.splitLine} of ${r.splitCount}</span>` : '',
-        ].join('');
-        return `${header}<button class="pk-row" data-txrow="${r.txRow}">
-            <div class="pk-main"><div class="pk-name">${esc(r.payee || '(no payee)')}${r.category ? `<span style="color:var(--muted);font-weight:400"> · ${esc(r.category)}</span>` : ''}</div><div class="pk-meta">${tmeta}</div></div>
-            <div class="pk-amt pk-bad">${esc(rp(r.amount))}</div>${icon.chev}
-          </button>`;
-      }
-      const meta = [
-        `<span>${esc(dmy(r.date) || 'no date')}</span>`,
-        dir === 'steal' ? tag('Steal', 'bad') : (dir === 'payback' ? tag('Payback', 'good') : tag(r.direction || '?')),
-        r.inHole ? tag('in the hole', 'warn') : '',
-        r.source ? `<span>${esc(r.source)}</span>` : '',
-      ].join('');
-      return `${header}<button class="pk-row" data-row="${r.rowNumber}">
-          <div class="pk-main"><div class="pk-name">${esc(r.type || '(no type)')}${r.reason ? `<span style="color:var(--muted);font-weight:400"> · ${esc(r.reason)}</span>` : ''}</div><div class="pk-meta">${meta}</div></div>
-          <div class="pk-amt ${dir === 'steal' ? 'pk-bad' : (dir === 'payback' ? 'pk-good' : '')}">${dir === 'payback' ? '+' : ''}${esc(rp(r.amount))}${r.fee ? `<small>fee ${esc(rp(r.fee))}</small>` : ''}</div>${icon.chev}
+  const FILTERS = [['all', 'All'], ['steal', 'Steals'], ['payback', 'Paybacks'], ['txn', '<span class="lg">Transactions</span><span class="sm">Txns</span>']];
+  let filter = 'all';
+  const passes = (r) => filter === 'all'
+    || (filter === 'txn' ? r.fromTransaction : (!r.fromTransaction || filter === 'steal') && keyOf(r.direction) === filter);
+  // Cycles the user opened or closed by hand; the rest follow the default
+  // (this cycle and the one before open).
+  const cycleOpen = new Map();
+
+  function entryHtml(r) {
+    const dir = keyOf(r.direction);
+    const date = `<span class="sl-d">${esc(dm(r.date) || '—')}</span>`;
+    const notInHole = !r.inHole && (dir === 'steal' || dir === 'payback') ? '<span class="out">not in the hole</span>' : '';
+    if (r.fromTransaction) {
+      const meta = [`<span class="dt">${esc(dm(r.date) || 'no date')}</span>`, `<span>${esc(r.sof || 'transaction')}</span>`,
+        r.splitLine ? `<span>line ${r.splitLine} of ${r.splitCount}</span>` : '', notInHole].filter(Boolean).join('');
+      return `<button class="pk-row sl-row" data-txrow="${r.txRow}">${date}
+          <div class="pk-main"><div class="pk-name">${esc(r.payee || '(no payee)')}${r.category ? `<span class="sub"> · ${esc(r.category)}</span>` : ''}</div><div class="pk-meta">${meta}</div></div>
+          <div class="pk-amt pk-bad">${esc(rp(r.amount))}</div>${icon.chev}
         </button>`;
+    }
+    const name = dir === 'payback' ? `Payback · ${r.type || '(no type)'}` : (r.type || '(no type)');
+    const meta = [`<span class="dt">${esc(dm(r.date) || 'no date')}</span>`, r.source ? `<span>${esc(r.source)}</span>` : '',
+      dir !== 'steal' && dir !== 'payback' ? tag(r.direction || '?') : '', notInHole].filter(Boolean).join('');
+    return `<button class="pk-row sl-row" data-row="${r.rowNumber}">${date}
+        <div class="pk-main"><div class="pk-name">${esc(name)}${r.reason ? `<span class="sub"> · ${esc(r.reason)}</span>` : ''}</div><div class="pk-meta">${meta || '<span>&nbsp;</span>'}</div></div>
+        <div class="pk-amt ${dir === 'steal' ? 'pk-bad' : (dir === 'payback' ? 'pk-good' : '')}">${dir === 'payback' ? '+' : ''}${esc(rp(r.amount))}${r.fee ? `<small>fee ${esc(rp(r.fee))}</small>` : ''}</div>${icon.chev}
+      </button>`;
+  }
+
+  function registryHtml() {
+    const rows = (st.rows || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const byCycle = new Map();
+    rows.forEach((r) => {
+      const k = r.cycle || '';
+      if (!byCycle.has(k)) byCycle.set(k, []);
+      byCycle.get(k).push(r);
+    });
+    const months = new Map(((st.summary && st.summary.months) || []).map((m) => [m.month, m]));
+    const keys = [...byCycle.keys()].sort((x, y) => (!x) - (!y) || y.localeCompare(x));
+    const totals = (k) => {
+      const m = months.get(k);
+      if (m) return { steals: m.steals || 0, paybacks: m.paybacks || 0, trend: m.trend, current: m.current };
+      const t = { steals: 0, paybacks: 0 };
+      byCycle.get(k).forEach((r) => { const d = keyOf(r.direction); if (d === 'steal') t.steals += r.amount || 0; else if (d === 'payback') t.paybacks += r.amount || 0; });
+      return t;
+    };
+    // Under a filter the headline and bar are the matching rows' sum.
+    const sumOf = (list) => list.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+    const headline = (k) => (filter === 'all' ? totals(k).steals : sumOf(byCycle.get(k).filter(passes)));
+    const max = Math.max(1, ...keys.map(headline));
+    const cards = keys.map((k, i) => {
+      const list = byCycle.get(k).filter(passes);
+      if (!list.length && filter !== 'all') return '';
+      const t = totals(k);
+      const head = headline(k);
+      const tone = TREND[t.trend] ? TREND[t.trend][1] : '';
+      const open = cycleOpen.has(k) ? cycleOpen.get(k) : i < 2;
+      const n = byCycle.get(k).length;
+      const title = k ? monthLabel(k, true) : 'No date';
+      return `<details class="pk-panel sl-cyc ${tone}" data-cycle="${esc(k)}" ${open ? 'open' : ''}>
+          <summary class="pk-focus"><div class="sl-ch">
+            <div class="t"><div class="n">${esc(title)}${t.current ? tag('this cycle') : ''}${TREND[t.trend] && t.trend !== 'first' ? trendTag(t.trend) : ''}</div>
+              <div class="c">${esc([k ? range(cycleRange(k)) : '', `${list.length < n ? `${list.length} of ` : ''}${n} entr${n === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' · '))}</div></div>
+            ${filter === 'all'
+              ? `<div class="v pk-bad">${esc(rp(t.steals))}${t.paybacks ? `<small class="pk-good">+${esc(rp(t.paybacks))} back</small>` : ''}</div>`
+              : `<div class="v ${filter === 'payback' ? 'pk-good' : 'pk-bad'}">${filter === 'payback' ? '+' : ''}${esc(rp(head))}</div>`}${icon.chev}
+          </div>${k ? `<div class="sl-bar" aria-hidden="true"><i style="width:${((head / max) * 100).toFixed(1)}%"></i></div>` : ''}</summary>
+          ${list.map(entryHtml).join('')}
+        </details>`;
     }).join('');
+    const seg = FILTERS.map(([id, label]) => `<button role="radio" data-filter="${id}" aria-checked="${filter === id}">${label}</button>`).join('');
     return `<div class="pk-h2"><span>Steals log</span><button class="pk-pill" data-add>+ Add</button></div>
-      <section class="pk-panel list" aria-label="Steals log">${body || '<div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div>'}</section>
-      <p class="pk-note">The Steals tab's rows, plus transactions marked From the hole. "In the hole" rows count toward Owed to the future.</p>`;
+      ${rows.length ? `<div class="pk-seg sl-filter" role="radiogroup" aria-label="Show">${seg}</div>` : ''}
+      <section class="sl-cycles" aria-label="Steals log by pay cycle">${cards
+        || (rows.length ? '<div class="pk-panel"><div class="pk-empty">Nothing here.</div></div>'
+          : '<div class="pk-panel"><div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div></div>')}</section>
+      <p class="pk-note">The Steals tab's rows, plus transactions marked From the hole.</p>`;
   }
 
   function stealForm(r) {
