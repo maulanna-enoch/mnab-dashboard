@@ -493,18 +493,10 @@
   /* -- Filters (#tfl-*): header, search + Filters row, period chips,
      period strip, and the drawer's contents. Pill look shared with the
      Kind chips (shared/kind-ui.css). -- */
-  /* Title stays centred; the Upcoming pill sits in the right column. */
-  .tfl-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
-  .tfl-head h1 { grid-column: 2; min-width: 0; }
-  .tfl-head .tfl-upcoming { grid-column: 3; justify-self: end; }
-  .tfl-upcoming {
-    flex: none; display: inline-flex; align-items: center; gap: 6px;
-    background: var(--card); color: var(--muted);
-    border: 1px solid var(--line); border-radius: 999px;
-    padding: 6px 11px; font-size: 0.75rem; font-family: inherit; cursor: pointer;
-  }
+  /* Upcoming: first chip of the period row, blue like upcoming rows. */
   .tfl-upcoming .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--upcoming); }
-  .tfl-upcoming[aria-pressed="true"] { color: var(--upcoming); border-color: var(--upcoming); }
+  .tfl-chip.tfl-upcoming[aria-pressed="true"] { color: var(--upcoming); border-color: var(--upcoming); background: rgba(var(--ov), 0.07); }
+  .tfl-period-chips { display: contents; }
   [hidden] { display: none !important; }
 
   .tfl-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
@@ -571,6 +563,10 @@
     font-size: 1.1rem; line-height: 1; cursor: pointer; font-family: inherit;
   }
   .tfl-step:hover { color: var(--text); background: rgba(var(--ov), 0.06); }
+  .tfl-clear-all {
+    flex: none; background: none; border: none; padding: 4px 2px 4px 6px;
+    color: var(--accent); font-size: 0.78rem; font-weight: 600; font-family: inherit; cursor: pointer;
+  }
   .tfl-summary {
     margin-left: auto; text-align: right;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -624,13 +620,7 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="tfl-head">
-      <h1>Transactions</h1>
-      <!-- Show/hide rows dated after today. Hidden while there are none. -->
-      <button type="button" class="tfl-upcoming" id="upcoming-toggle" aria-pressed="false" hidden>
-        <span class="dot"></span><span id="upcoming-label">Upcoming</span>
-      </button>
-    </div>
+    <h1>Transactions</h1>
 
     <!-- Pending transactions (issue #49): auto-imported by EmailImport.gs
          (issue #38) and not yet reviewed. Shared by both the mobile card
@@ -680,7 +670,14 @@
       </div>
     </div>
 
-    <div class="tfl-periods" id="tfl-periods" role="group" aria-label="Period"></div>
+    <!-- Upcoming (show / hide rows dated after today; hidden while there
+         are none) leads the period chips, which fill #tfl-period-chips. -->
+    <div class="tfl-periods" role="group" aria-label="Period">
+      <button type="button" class="tfl-chip tfl-upcoming" id="upcoming-toggle" aria-pressed="false" hidden>
+        <span class="dot"></span><span id="upcoming-label">Upcoming</span>
+      </button>
+      <span class="tfl-period-chips" id="tfl-periods"></span>
+    </div>
 
     <div class="tfl-strip" id="tfl-strip" hidden>
       <div class="tfl-strip-top">
@@ -690,6 +687,7 @@
           <button type="button" class="tfl-step" data-step="next" aria-label="Next period">›</button>
         </div>
         <span class="tfl-summary" id="tfl-summary"></span>
+        <button type="button" class="tfl-clear-all" id="tfl-clear-all" hidden>Clear all</button>
       </div>
       <!-- This budget week's spent / allowance / left, from
            ?action=allowance (the same numbers as Home's Left this week). -->
@@ -1050,6 +1048,7 @@
       renderList();
     }
     document.getElementById('tfl-clear').addEventListener('click', clearAllFilters);
+    document.getElementById('tfl-clear-all').addEventListener('click', clearAllFilters);
 
     // Filters the drawer holds that the main row doesn't show: they get a
     // count on the Filters button and a removable chip in the strip.
@@ -1143,6 +1142,9 @@
       const strip = document.getElementById('tfl-strip');
       const on = !!(r.period || extras.length || searchTerm || showPendingOnly);
       strip.hidden = !on;
+      // One tap clears period, the drawer's filters and search (Upcoming
+      // and Review Pending are modes, not filters, and stay as they are).
+      document.getElementById('tfl-clear-all').hidden = !(r.period || extras.length || searchTerm);
       const badge = document.getElementById('tfl-badge');
       badge.hidden = !extras.length;
       badge.textContent = String(extras.length);
@@ -1165,7 +1167,11 @@
 
       const rangeEl = document.getElementById('tfl-range');
       rangeEl.hidden = !r.period;
-      document.getElementById('tfl-range-label').textContent = r.label;
+      // Narrow phones: "9 – 15 Dec" instead of "Wed 9 – Tue 15 Dec", so the
+      // dates, count and Clear all share one line.
+      const narrow = window.matchMedia('(max-width: 420px)').matches;
+      document.getElementById('tfl-range-label').textContent = narrow ? r.label.replace(/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun) /g, '') : r.label;
+      document.getElementById('tfl-range-label').title = r.label;
       rangeEl.querySelectorAll('.tfl-step').forEach((b) => { b.hidden = !(b.dataset.step === 'prev' ? r.prev : r.next); });
       if (on) paintBudget(r); else document.getElementById('tfl-budget').hidden = true;
 
