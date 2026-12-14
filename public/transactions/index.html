@@ -308,6 +308,17 @@
       color: var(--pending); background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.45);
     }
     .txt-table .txt-confirm-btn:hover { background: rgba(167,139,250,0.25); }
+    .txt-table .txt-confirm-btn { position: relative; }
+    .txt-table .txt-confirm-btn.on, .txt-table .txt-confirm-btn.on:hover { background: var(--pending); border-color: var(--pending); color: var(--on-accent); }
+    .txt-table .txt-confirm-btn:disabled { cursor: default; opacity: 1; }
+    /* Saving: the cleared tick's faint corner dot (shared/cleared-toggle.css). */
+    .txt-table .txt-confirm-btn.txt-saving::after {
+      content: ''; position: absolute; top: -3px; right: -3px;
+      width: 5px; height: 5px; border-radius: 50%; background: var(--muted);
+      animation: clr-dot 0.9s ease-in-out infinite alternate;
+    }
+    .txt-table .txt-confirm-btn.clr-pop { animation: clr-pop 0.18s ease-out; }
+    @media (prefers-reduced-motion: reduce) { .txt-table .txt-confirm-btn.txt-saving::after, .txt-table .txt-confirm-btn.clr-pop { animation: none; } }
     .txt-table .txt-confirm-btn:focus-visible { outline: 2px solid var(--pending); outline-offset: 1px; }
     .txt-table th.txt-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; color: var(--pending); }
     .txt-cell-input {
@@ -1791,8 +1802,13 @@
             // focused button lands here too (the browser fires 'click' for
             // both), so this single handler covers mouse and keyboard.
             const isEditingThisRow = txtKbdEditRowNumber === txn.rowNumber;
+            // Same waiting look as the C column's tick: it fills in at once
+            // and a faint dot pulses on its corner until the sheet has it.
+            // No text: the column is only 28px wide.
             confirmBtn.disabled = true;
-            confirmBtn.textContent = isEditingThisRow ? 'Saving…' : 'Confirming…';
+            confirmBtn.classList.add('on', 'txt-saving');
+            confirmBtn.setAttribute('aria-label', isEditingThisRow ? 'Saving' : 'Confirming');
+            if (typeof ClearedToggle.pop === 'function') ClearedToggle.pop(confirmBtn);
             try {
               if (isEditingThisRow) {
                 await txtKbdConfirmAndSaveEdit();
@@ -1802,7 +1818,8 @@
             } catch (err) {
               alert(err.message);
               confirmBtn.disabled = false;
-              confirmBtn.textContent = 'Confirm';
+              confirmBtn.classList.remove('on', 'txt-saving');
+              confirmBtn.setAttribute('aria-label', 'Confirm');
             }
           });
           // Tab/Shift-Tab move on to the field on either side of this
