@@ -859,6 +859,7 @@
   <script src="/shared/category-ui.js"></script>
   <script src="/shared/transaction-form.js"></script>
   <script src="/shared/swipe-actions.js"></script>
+  <script src="/shared/row-batches.js"></script>
   <script src="/shared/cleared-toggle.js"></script>
   <script src="/shared/bulk-actions.js"></script>
   <script src="/shared/txn-match.js"></script>
@@ -1693,6 +1694,22 @@
       if (sortDirBtn) sortDirBtn.textContent = txtSort.dir === 'asc' ? '▲' : '▼';
     }
 
+    // Only the view on screen is built (cards below 1024px, the table from
+    // 1024px: the same breakpoint the CSS switches at), and its rows are
+    // drawn a batch at a time as you scroll (shared/row-batches.js). With
+    // 1,374 rows, building both views in full took ~2.4s per filter tap on
+    // a phone. Data-level work (filters, counts, select-all row lists) still
+    // covers every row.
+    const TXN_WIDE = window.matchMedia('(min-width: 1024px)');
+    let txtTodayStr = '';
+    let txtTxnByRow = new Map();
+    const txtBatches = RowBatches.create({
+      container: txtTableBodyEl,
+      html: (t) => txtRowHTML(t),
+      wire: (els) => txtWireRows(els),
+      key: (t) => t.rowNumber,
+    });
+
     function renderTable(sourceList) {
       txtLastVisible = sourceList;
       // Rows are rebuilt from scratch below, so any previous highlight/edit
@@ -1706,7 +1723,14 @@
       txtVisibleRowNumbers = rows.map((t) => t.rowNumber);
       txtUpdateSelectAllCheckbox();
 
+      if (!TXN_WIDE.matches) {
+        txtBatches.reset();
+        txtTableBodyEl.innerHTML = '';
+        return;
+      }
+
       if (!rows.length) {
+        txtBatches.reset();
         txtTableBodyEl.innerHTML = `<tr class="txt-empty-row"><td colspan="${txtVisibleColumnCount()}">No transactions match.</td></tr>`;
         return;
       }
@@ -1714,7 +1738,14 @@
       // Income vs. expense is already conveyed by the amount's color (see
       // .txt-amount.income) -- no separate Type column, though Type is still
       // filterable via the filter bar above the table.
-      txtTableBodyEl.innerHTML = rows.map((t) => {
+      txtTodayStr = todayStr;
+      txtTxnByRow = new Map(transactions.map((t) => [t.rowNumber, t]));
+      txtBatches.render(rows);
+    }
+
+    // One table row's markup; txtBatches draws them a batch at a time.
+    function txtRowHTML(t) {
+        const todayStr = txtTodayStr;
         const isIncome = t.type === 'Income';
         const isUpcoming = t.date > todayStr;
         const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
@@ -1743,8 +1774,10 @@
             <td class="txt-open-col"><button type="button" class="txt-open-btn" title="Open full editor">&#9998;</button></td>
           </tr>
         `;
-      }).join('');
+    }
 
+    // Listeners for table rows just drawn (`els`: their <tr>s).
+    function txtWireRows(els) {
       // -- inline cell editing (issue #77) --
       // A click on any of the txt-editable cells swaps it for a matching
       // input/select in place; the status cell instead toggles Cleared
@@ -1754,8 +1787,8 @@
       // as its own affordance rather than a double-click, since a
       // double-click on an already-editable cell just re-targets the input
       // its own first click opened.
-      const txnByRow = new Map(transactions.map((t) => [t.rowNumber, t]));
-      txtTableBodyEl.querySelectorAll('tr[data-row]').forEach((row) => {
+      const txnByRow = txtTxnByRow;
+      RowBatches.within(els, 'tr[data-row]').forEach((row) => {
         const rowNumber = parseInt(row.dataset.row, 10);
         const txn = txnByRow.get(rowNumber);
         if (!txn) return;
@@ -1877,6 +1910,7 @@
     }
 
     function setTxtHighlight(index) {
+      txtBatches.ensure(Math.min(index, txtBatches.total() - 1)); // draw down to it first
       const rows = txtRowEls();
       rows.forEach((r) => r.classList.remove('txt-kbd-highlight'));
       if (!rows.length) { txtKbdHighlightIndex = -1; return; }
@@ -1899,6 +1933,7 @@
     // the user right where they were instead of dropping the highlight.
     function txtRestoreHighlightByRowNumber(rowNumber) {
       if (rowNumber == null) return;
+      txtBatches.ensureKey(rowNumber);
       const idx = txtRowEls().findIndex((r) => parseInt(r.dataset.row, 10) === rowNumber);
       if (idx !== -1) setTxtHighlight(idx);
     }
@@ -2350,6 +2385,7 @@
     }
 
     function setLstHighlight(index) {
+      lstBatches.ensure(Math.min(index, lstBatches.total() - 1)); // draw down to it first
       const rows = lstRowEls();
       rows.forEach((r) => r.classList.remove('kbd-focus'));
       if (!rows.length) { lstKbdHighlightIndex = -1; return; }
@@ -2381,6 +2417,7 @@
     // txtRestoreHighlightByRowNumber does the same job).
     function lstRestoreHighlightByRowNumber(rowNumber) {
       if (rowNumber == null) return;
+      lstBatches.ensureKey(rowNumber);
       const idx = lstRowEls().findIndex((r) => lstRowNumberOf(r) === rowNumber);
       if (idx !== -1) setLstHighlight(idx);
     }
@@ -2960,6 +2997,7 @@
 
     async function loadTransactions() {
       const listEl = document.getElementById('list');
+      lstBatches.reset();
       listEl.innerHTML = '<div class="sub">Loading…</div>';
       try {
         const res = await fetch('/api/transactions-list');
@@ -3015,6 +3053,91 @@
       BulkSelect.syncRowChecks(rowNumber);
       txtUpdateSelectAllCheckbox();
       lstUpdateSelectAllLink();
+    }
+
+    let lstTodayStr = '';
+    const lstBatches = RowBatches.create({
+      container: document.getElementById('list'),
+      html: (t, i, items) => lstRowHTML(t, i, items),
+      wire: (els) => lstWireRows(els),
+      key: (t) => t.rowNumber,
+    });
+
+    // One card's markup, with a date header above it when the date changes
+    // (newest-first order only). lstBatches draws them a batch at a time.
+    function lstRowHTML(t, i, items) {
+      const todayStr = lstTodayStr;
+      let html = '';
+      const isUpcoming = t.date > todayStr;
+      const label = dateLabel(t.date);
+      if (lstSort !== 'amount' && (i === 0 || dateLabel(items[i - 1].date) !== label)) {
+        html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
+      }
+      const isIncome = t.type === 'Income';
+      const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
+      // Issue #49: Confirm button sits under the amount for a pending row
+      // -- see confirmPendingTransaction() and its click listener below.
+      const confirmHtml = t.pending
+        ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
+        : '';
+      const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
+      const rowInner = `
+          <label class="blk-row-check-wrap"><input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} /></label>
+          <div class="txn-row-main">
+            <div>
+              <div class="txn-name">${Money.payee(t.payee)}</div>
+              <div class="txn-meta">${lstMetaHTML(t, isUpcoming)}</div>
+            </div>
+            <div class="txn-amount-block">
+              <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
+              ${confirmHtml}
+            </div>
+          </div>
+      `;
+      html += SwipeActions.rowHTML(t.rowNumber, `txn-row ${isUpcoming ? 'upcoming' : ''} ${t.pending ? 'pending' : ''}`, rowInner, t.cleared === 'Cleared');
+      return html;
+    }
+
+    // Listeners for cards just drawn (`els`: their top-level elements).
+    function lstWireRows(els) {
+      RowBatches.within(els, '.txn-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          const rowNumber = parseInt(row.closest('.swx-wrap').dataset.row, 10);
+          const txn = transactions.find((t) => t.rowNumber === rowNumber);
+          if (txn) TransactionForm.open(txn);
+        });
+      });
+
+      // Row select (issue #78) -- stopPropagation keeps a checkbox tap from
+      // also bubbling to the row's own click listener above (which would
+      // open the full edit sheet), same convention as .txn-confirm-btn below.
+      RowBatches.within(els, '.txn-row-check').forEach((cb) => {
+        cb.addEventListener('click', (e) => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          toggleRowSelection(parseInt(cb.dataset.row, 10));
+        });
+      });
+
+      // Issue #49: stopPropagation keeps this from also bubbling up to the
+      // row's own click listener above (which would open the full edit
+      // sheet) -- same pattern as the desktop table's Confirm/Open buttons.
+      RowBatches.within(els, '.txn-confirm-btn').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const rowNumber = parseInt(btn.dataset.row, 10);
+          const txn = transactions.find((t) => t.rowNumber === rowNumber);
+          if (!txn) return;
+          btn.disabled = true;
+          btn.textContent = 'Confirming…';
+          try {
+            await confirmPendingTransaction(txn);
+          } catch (err) {
+            alert(err.message);
+            btn.disabled = false;
+            btn.textContent = 'Confirm';
+          }
+        });
+      });
     }
 
     function renderList() {
@@ -3099,7 +3222,14 @@
       lstVisibleRowNumbers = visible.map((t) => t.rowNumber);
       lstUpdateSelectAllLink();
 
+      if (TXN_WIDE.matches) {
+        lstBatches.reset();
+        listEl.innerHTML = '';
+        return;
+      }
+
       if (!visible.length) {
+        lstBatches.reset();
         const filtered = kindFilter.length || categoryFilter || periodFilter || activeExtras().length || searchTerm;
         listEl.innerHTML = filtered
           ? `<div class="sub">No ${kindFilter.length ? kindFilter.join(' / ') + ' ' : ''}transactions match these filters.</div>`
@@ -3107,84 +3237,14 @@
         return;
       }
 
-      let html = '';
-      let lastLabel = null;
       // Card list order: newest first, or biggest amount first (then
       // newest) with no date headers -- each card shows its date instead.
       const cardList = lstSort === 'amount'
         ? [...visible].sort((a, b) => Math.abs(Number(b.amount) || 0) - Math.abs(Number(a.amount) || 0)
           || (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.rowNumber || 0) - (a.rowNumber || 0)))
         : visible;
-      cardList.forEach((t) => {
-        const isUpcoming = t.date > todayStr;
-        const label = dateLabel(t.date);
-        if (lstSort !== 'amount' && label !== lastLabel) {
-          html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
-          lastLabel = label;
-        }
-        const isIncome = t.type === 'Income';
-        const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-        // Issue #49: Confirm button sits under the amount for a pending row
-        // -- see confirmPendingTransaction() and its click listener below.
-        const confirmHtml = t.pending
-          ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
-          : '';
-        const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
-        const rowInner = `
-            <label class="blk-row-check-wrap"><input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} /></label>
-            <div class="txn-row-main">
-              <div>
-                <div class="txn-name">${Money.payee(t.payee)}</div>
-                <div class="txn-meta">${lstMetaHTML(t, isUpcoming)}</div>
-              </div>
-              <div class="txn-amount-block">
-                <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
-                ${confirmHtml}
-              </div>
-            </div>
-        `;
-        html += SwipeActions.rowHTML(t.rowNumber, `txn-row ${isUpcoming ? 'upcoming' : ''} ${t.pending ? 'pending' : ''}`, rowInner, t.cleared === 'Cleared');
-      });
-      listEl.innerHTML = html;
-
-      document.querySelectorAll('.txn-row').forEach((row) => {
-        row.addEventListener('click', () => {
-          const rowNumber = parseInt(row.closest('.swx-wrap').dataset.row, 10);
-          const txn = transactions.find((t) => t.rowNumber === rowNumber);
-          if (txn) TransactionForm.open(txn);
-        });
-      });
-
-      // Row select (issue #78) -- stopPropagation keeps a checkbox tap from
-      // also bubbling to the row's own click listener above (which would
-      // open the full edit sheet), same convention as .txn-confirm-btn below.
-      document.querySelectorAll('.txn-row-check').forEach((cb) => {
-        cb.addEventListener('click', (e) => e.stopPropagation());
-        cb.addEventListener('change', () => {
-          toggleRowSelection(parseInt(cb.dataset.row, 10));
-        });
-      });
-
-      // Issue #49: stopPropagation keeps this from also bubbling up to the
-      // row's own click listener above (which would open the full edit
-      // sheet) -- same pattern as the desktop table's Confirm/Open buttons.
-      document.querySelectorAll('.txn-confirm-btn').forEach((btn) => {
-        btn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          const rowNumber = parseInt(btn.dataset.row, 10);
-          const txn = transactions.find((t) => t.rowNumber === rowNumber);
-          if (!txn) return;
-          btn.disabled = true;
-          btn.textContent = 'Confirming…';
-          try {
-            await confirmPendingTransaction(txn);
-          } catch (err) {
-            alert(err.message);
-            btn.disabled = false;
-            btn.textContent = 'Confirm';
-          }
-        });
-      });
+      lstTodayStr = todayStr;
+      lstBatches.render(cardList);
 
       SwipeActions.init(listEl, {
         getRow: (rowNumber) => transactions.find((t) => t.rowNumber === rowNumber),
@@ -3281,6 +3341,9 @@
       showPendingOnly = !showPendingOnly;
       renderList();
     });
+
+    // Crossing 1024px swaps which view is on screen; build the new one.
+    TXN_WIDE.addEventListener('change', () => { if (transactions.length) renderList(); });
 
     txtInitColumnControls();
     loadTransactions();
