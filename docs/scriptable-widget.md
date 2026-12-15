@@ -7,7 +7,7 @@ soft budget.
 | Size | Shows |
 |---|---|
 | Home, small | Today left with a bar against today's budget; the week's left with a pace bar; days left |
-| Home, medium | Header with the week range and days left. Left this week (bar, spent of available, rollover / spread lines) beside Left today (bar, today's budget, per day after today). Footer: payday countdown and on-budget streak |
+| Home, medium | Header with the week range and days left. Left this week (bar, spent of available) beside Left today (bar, today's budget); once there's no today figure, Per day (or Spent this week when over). Footer: payday countdown and on-budget streak |
 | Home, large | Medium's top half, then envelope balances (up to 3, with bars) and this week's latest spending (4–7 lines) |
 | Lock Screen, rectangular | Today left, a week bar with today's pace tick, the week's left |
 | Lock Screen, inline | `Today 85rb · Wk 410rb` |
