@@ -2490,13 +2490,13 @@
     const { payload } = job;
     const label = `${Money.payee(payload.payee)} ${Money.full(payload.amount)}`;
     showToast(`Saving ${label}…`, 0);
+    let data = {};
     try {
       const res = await fetch('/api/transactions-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
         body: JSON.stringify({ ...payload, rowNumber: job.rowNumber }),
       });
-      let data = {};
       try { data = await res.json(); } catch (_) { data = {}; }
       if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
     } catch (err) {
@@ -2512,7 +2512,47 @@
     showToast(splitErr ? `Saved, but not split: ${splitErr}` : `Saved · ${label}`, splitErr ? 6000 : undefined);
     rememberPayeeCategory(payload, job.remember);
     requestBudgetCheck();
-    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, true);
+    // The row as it is now, so a list can patch just this row instead of
+    // refetching (null when the lines changed or the server couldn't say).
+    const row = job.splitLines || splitErr ? null : savedRow(job.txn, payload, data);
+    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, true, { rowNumber: job.rowNumber, row });
+  }
+
+  // The row a save produced, in the shape /api/transactions-list sends, for a
+  // page to patch its own copy: `base` (the row as listed; null for a new
+  // one) with the saved fields and what the server decided (Kind, Category,
+  // bill, spread, steal) laid over it. null when the page should refetch
+  // instead: the server didn't settle Kind and Category (`data.complete`),
+  // or the row is or becomes a split (its lines come back from the list).
+  function savedRow(base, payload, data) {
+    if (!data || !data.complete || payload.split || (base && base.split)) return null;
+    const rowNumber = (base && base.rowNumber) || data.rowNumber;
+    if (!rowNumber) return null;
+    const row = Object.assign(
+      { transfer: false, paymentId: null, billId: null, spreadWeeks: null, steal: false, split: null },
+      base || {},
+      {
+        rowNumber,
+        payee: payload.payee,
+        type: payload.type === 'Income' ? 'Income' : 'Expense',
+        sof: payload.sof,
+        date: payload.date,
+        month: payload.month,
+        cleared: payload.cleared,
+        amount: Number(payload.amount),
+        notes: payload.notes || '',
+        pending: false,
+        kind: data.kind,
+        kindRule: data.kindRule,
+        category: data.category,
+        categoryGroup: data.categoryGroup,
+        categoryRule: data.categoryRule,
+      },
+    );
+    if (data.billId !== undefined) row.billId = data.billId || null;
+    if (data.spreadWeeks !== undefined) row.spreadWeeks = data.spreadWeeks || null;
+    if (data.steal !== undefined) row.steal = !!data.steal;
+    return row;
   }
 
   function startAdd(payload, keepOpen) {
@@ -2549,7 +2589,8 @@
     else showToast(`Saved · ${label}`, 5000, undo);
     rememberPayeeCategory(payload, remember);
     requestBudgetCheck();
-    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false);
+    const row = data.splitError ? null : savedRow(null, payload, data);
+    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false, { rowNumber: added.rowNumber, row });
   }
 
   async function undoAdd(added) {
@@ -2978,5 +3019,5 @@
     requestBudgetCheck();
   }
 
-  global.TransactionForm = { mount, open, close, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck, quickAdd, undoQuickAdd };
+  global.TransactionForm = { mount, open, close, savedRow, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck, quickAdd, undoQuickAdd };
 })(window);
