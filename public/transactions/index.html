@@ -348,6 +348,13 @@
        meaning -- see shared/bulk-actions.js's own keydown listener, which
        also drives the rest of the bulk action hotkeys (U, D, H, M) and the
        underlined-letter/glyph button affordances. */
+    /* The blink on a row that was just saved (patchSavedRow()). */
+    @keyframes row-saved-flash { from { background: color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; } }
+    .txt-table tbody tr.row-saved td { animation: row-saved-flash 1.4s ease-out; }
+    .txn-row.row-saved { animation: row-saved-flash 1.4s ease-out; }
+    @media (prefers-reduced-motion: reduce) {
+      .txt-table tbody tr.row-saved td, .txn-row.row-saved { animation: none; }
+    }
     .txt-table tbody tr.txt-kbd-highlight { outline: 2px solid var(--accent); outline-offset: -2px; }
     .txt-table tbody tr.txt-kbd-row-saving { opacity: 0.6; }
     .txt-cell-checkbox { width: 16px; height: 16px; cursor: pointer; }
@@ -1707,7 +1714,10 @@
       key: (t) => t.rowNumber,
     });
 
-    function renderTable(sourceList) {
+    // patch ({ rowNumber }, from patchSavedRow()): one row's data changed in
+    // place. If the table would list the very same rows in the very same
+    // order, only that row's <tr> is swapped instead of redrawing the table.
+    function renderTable(sourceList, patch) {
       txtLastVisible = sourceList;
       // Rows are rebuilt from scratch below, so any previous highlight/edit
       // DOM state is gone -- callers that want to keep the highlight (the
@@ -1736,8 +1746,27 @@
       // .txt-amount.income) -- no separate Type column, though Type is still
       // filterable via the filter bar above the table.
       txtTodayStr = todayStr;
+      if (patch && sameRows(txtBatches.items(), rows)) {
+        const old = txtTableBodyEl.querySelector(`tr[data-row="${patch.rowNumber}"]`);
+        const txn = txtTxnByRow.get(patch.rowNumber);
+        if (!old) return; // not drawn yet: it reads the new data when it is
+        if (txn) {
+          const holder = document.createElement('tbody');
+          holder.innerHTML = txtRowHTML(txn).trim();
+          const fresh = holder.firstElementChild;
+          old.replaceWith(fresh);
+          txtWireRows([fresh]);
+          return;
+        }
+      }
       txtTxnByRow = new Map(transactions.map((t) => [t.rowNumber, t]));
       txtBatches.render(rows);
+    }
+
+    // Same row objects, same order? (A patched row keeps its object, so this
+    // says nothing moved, appeared or went.)
+    function sameRows(a, b) {
+      return a.length === b.length && a.every((t, i) => t === b[i]);
     }
 
     // One table row's markup; txtBatches draws them a batch at a time.
@@ -2690,8 +2719,10 @@
       td.classList.add('txt-cell-saving');
       input.disabled = true;
       try {
-        await saveCellEdit(txn, field, newValue);
-        await loadTransactions();
+        const saved = await saveCellEdit(txn, field, newValue);
+        const row = TransactionForm.savedRow(txn, saved.payload, saved.data);
+        if (row) patchSavedRow(row, true);
+        else await loadTransactions({ quiet: true });
       } catch (err) {
         alert(err.message);
         renderTable(txtLastVisible); // revert to the last-known-good values
@@ -2734,6 +2765,7 @@
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
+      return { payload, data };
     }
 
     document.querySelectorAll('#txt-table th[data-sort]').forEach((th) => {
@@ -2798,7 +2830,13 @@
     // TransactionForm.open(txn).
     TransactionForm.mount(document.getElementById('txf-root'), {
       supportEditDelete: true,
-      onSaved: () => loadTransactions(),
+      // A save hands back the row as it now is: patch just that row. Without
+      // one (split lines changed) refetch quietly. A delete shifts the rows
+      // below it in the sheet, so it still reloads.
+      onSaved: (payload, isEdit, info) => {
+        if (info && info.row) patchSavedRow(info.row, isEdit);
+        else loadTransactions({ quiet: true });
+      },
       onDeleted: () => loadTransactions(),
     });
 
@@ -2991,10 +3029,16 @@
       renderList();
     });
 
-    async function loadTransactions() {
+    // quiet: refetch and redraw in place, with no "Loading…" in between (the
+    // list keeps its place and nothing blanks). Used after a save the server
+    // couldn't describe row by row (split lines changed).
+    async function loadTransactions(opts) {
       const listEl = document.getElementById('list');
-      lstBatches.reset();
-      listEl.innerHTML = '<div class="sub">Loading…</div>';
+      const quiet = !!(opts && opts.quiet);
+      if (!quiet) {
+        lstBatches.reset();
+        listEl.innerHTML = '<div class="sub">Loading…</div>';
+      }
       try {
         const res = await fetch('/api/transactions-list');
         const data = await res.json();
@@ -3009,8 +3053,42 @@
         allowanceCache.clear();
         renderList();
       } catch (err) {
+        if (quiet) { TransactionForm.toast(`Couldn’t refresh the list: ${err.message}`, 5000, null, { bad: true }); return; }
         listEl.innerHTML = `<span class="error">${err.message}</span>`;
       }
+    }
+
+    // A save from the Add/Edit form or an inline cell edit, with the row as
+    // it is now (TransactionForm.savedRow): patch our copy and redraw only
+    // what changed -- no refetch, no "Loading…". A row that stays where it
+    // is gets its element swapped in place; one that moves (date, amount
+    // under that sort, a filter it no longer matches) or is new goes
+    // through renderList() from memory, which keeps the scroll position.
+    // Then just that row blinks.
+    function patchSavedRow(row, isEdit) {
+      const n = row.rowNumber;
+      let txn = transactions.find((t) => t.rowNumber === n);
+      if (isEdit && !txn) { loadTransactions({ quiet: true }); return; }
+      const dateMoved = !txn || txn.date !== row.date;
+      if (txn) Object.assign(txn, row);
+      else { txn = Object.assign({}, row); transactions.push(txn); }
+      allowanceCache.clear(); // a save may have moved the week's spending
+      renderList({ patch: { rowNumber: n, dateMoved } });
+      flashRow(n);
+    }
+
+    // The blink: the edited row only, in whichever view is on screen.
+    function flashRow(n) {
+      const els = [
+        txtTableBodyEl.querySelector(`tr[data-row="${n}"]`),
+        document.querySelector(`#list .swx-wrap[data-row="${n}"] .txn-row`),
+      ].filter(Boolean);
+      els.forEach((el) => {
+        el.classList.remove('row-saved');
+        void el.offsetWidth; // restart the animation if it's still running
+        el.classList.add('row-saved');
+        el.addEventListener('animationend', () => el.classList.remove('row-saved'), { once: true });
+      });
     }
 
     // Renders from the already-fetched `transactions` array -- called after
@@ -3136,7 +3214,11 @@
       });
     }
 
-    function renderList() {
+    // opts.patch ({ rowNumber, dateMoved }): see patchSavedRow() -- the one
+    // row that changed; when the lists come out in the same order the views
+    // swap just that row instead of redrawing.
+    function renderList(opts) {
+      const patch = opts && opts.patch;
       const listEl = document.getElementById('list');
       const todayStr = TransactionForm.todayISO();
 
@@ -3209,7 +3291,7 @@
       // Wide-viewport table (issue #65) renders from the same
       // upcoming-filtered list as the mobile cards, then applies its own
       // column filters/sort on top -- see renderTable().
-      renderTable(visible);
+      renderTable(visible, patch);
 
       // Multi-row select + bulk actions (issue #78) -- the mobile list's own
       // "select all" scope, deliberately the Upcoming/Pending-filtered
@@ -3240,7 +3322,25 @@
           || (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.rowNumber || 0) - (a.rowNumber || 0)))
         : visible;
       lstTodayStr = todayStr;
-      lstBatches.render(cardList);
+      const cardIndex = patch ? cardList.findIndex((t) => t.rowNumber === patch.rowNumber) : -1;
+      const sameCards = !!patch && sameRows(lstBatches.items(), cardList);
+      if (sameCards && cardIndex === -1) {
+        // The row isn't in this list (a filter hides it, before and after).
+      } else if (sameCards && (!patch.dateMoved || lstSort === 'amount')) {
+        // Same cards in the same order, and the row's date header can't
+        // have changed (its date didn't move, or there are no headers):
+        // swap its card only. Not drawn yet: it reads the new data when it is.
+        const old = listEl.querySelector(`.swx-wrap[data-row="${patch.rowNumber}"]`);
+        if (old) {
+          const holder = document.createElement('div');
+          holder.innerHTML = lstRowHTML(cardList[cardIndex], cardIndex, cardList);
+          const fresh = holder.querySelector('.swx-wrap');
+          old.replaceWith(fresh);
+          lstWireRows([fresh]);
+        }
+      } else {
+        lstBatches.render(cardList);
+      }
 
       SwipeActions.init(listEl, {
         getRow: (rowNumber) => transactions.find((t) => t.rowNumber === rowNumber),

@@ -1437,16 +1437,21 @@
     }
   }
 
+  // Edit: the split lines to save after the row, or null when they didn't
+  // change. Read before the form closes (the next open resets them).
+  function splitEditLines() {
+    const want = splitActive() ? splitPayload() : [];
+    return splitKey(want) === state.splitOriginal ? null : want;
+  }
+
   // After the row itself saved (Edit): the split call, when the lines
   // changed or Split was turned off. Returns an error message or ''.
-  async function saveSplitAfterEdit(payload) {
-    const want = splitActive() ? splitPayload() : [];
-    if (splitKey(want) === state.splitOriginal) return '';
+  async function saveSplitAfterEdit(rowNumber, payload, lines) {
     try {
       const res = await fetch('/api/transactions-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
-        body: JSON.stringify({ action: 'split', rowNumber: state.editingRow, expect: { payee: payload.payee, amount: Number(payload.amount) }, lines: want }),
+        body: JSON.stringify({ action: 'split', rowNumber, expect: { payee: payload.payee, amount: Number(payload.amount) }, lines }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);
@@ -1921,6 +1926,9 @@
       // A payee rule from this row's original bank text (/payees Rules tab).
       state.ruleLink.href = '/payees/?rule-from=' + encodeURIComponent(txn.rowNumber);
       state.ruleLink.style.display = 'block';
+      // An edit whose save failed ("Not saved" toast → Edit): the row as it
+      // was, with the unsaved changes on top, so a save sends them again.
+      if (opts.restore) applyRestore(opts.restore);
     } else {
       state.editingRow = null;
       state.sheetTitle.textContent = 'Add transaction';
@@ -1979,22 +1987,7 @@
         if (keep.date) state.dateInput.value = keep.date;
         state.monthInput.value = guessBillingMonth(state.dateInput.value, currentSofIsCash());
       }
-      // opts.restore: a payload whose save failed ("Not saved" toast → Edit).
-      const r = opts.restore || null;
-      if (r) {
-        setToggle('txf-type-toggle', 'type', r.type === 'Income' ? 'Income' : 'Expense');
-        state.payeeEl.value = r.payee || '';
-        if (r.sof) { state.prefillSof = r.sof; state.sofEl.value = r.sof; }
-        state.amountInput.value = formatAmountDisplay(digitsOnly(String(r.amount || '')));
-        state.notesEl.value = r.notes || '';
-        if (r.date) state.dateInput.value = r.date;
-        if (r.month) { state.monthInput.value = r.month; state.monthTouched = true; }
-        if (r.cleared) setToggle('txf-status-toggle', 'status', r.cleared);
-        if (r.categoryManual && r.category) { state.catManual = true; state.catChoice = r.category; state.catTouched = true; }
-        if (r.kindManual && r.kind) { state.kindManual = true; state.kindChoice = r.kind; state.kindTouched = true; }
-        if (r.spreadWeeks > 1) { state.spreadOn = true; state.spreadN = r.spreadWeeks; }
-        if (r.billId) state.billId = r.billId;
-      }
+      if (opts.restore) applyRestore(opts.restore);
       state.deleteLink.style.display = 'none';
       state.ruleLink.style.display = 'none';
     }
@@ -2035,6 +2028,26 @@
         ? state.payeeEl
         : (opts.prefillAmount != null ? state.payeeEl : state.amountInput);
     ModalA11y.open(state.overlay, { focus: focusTarget, onClose: close });
+  }
+
+  // opts.restore: a payload whose save failed ("Not saved" toast → Edit).
+  // On an edit, spread and steal are put back only when the payload changed
+  // them (it carries those keys only then).
+  function applyRestore(r) {
+    setToggle('txf-type-toggle', 'type', r.type === 'Income' ? 'Income' : 'Expense');
+    state.payeeEl.value = r.payee || '';
+    if (r.sof) { state.prefillSof = r.sof; state.sofEl.value = r.sof; }
+    state.amountInput.value = formatAmountDisplay(digitsOnly(String(r.amount || '')));
+    state.notesEl.value = r.notes || '';
+    if (r.date) state.dateInput.value = r.date;
+    if (r.month) { state.monthInput.value = r.month; state.monthTouched = true; }
+    if (r.cleared) setToggle('txf-status-toggle', 'status', r.cleared);
+    if (r.categoryManual && r.category) { state.catManual = true; state.catChoice = r.category; state.catTouched = true; }
+    if (r.kindManual && r.kind) { state.kindManual = true; state.kindChoice = r.kind; state.kindTouched = true; }
+    if (r.spreadWeeks > 1) { state.spreadOn = true; state.spreadN = r.spreadWeeks; }
+    else if (Object.prototype.hasOwnProperty.call(r, 'spreadWeeks')) state.spreadOn = false;
+    if (Object.prototype.hasOwnProperty.call(r, 'steal')) state.stealOn = !!r.steal;
+    if (r.billId) state.billId = r.billId;
   }
 
   function close() {
@@ -2453,37 +2466,93 @@
       if (!isEdit) payload.split = splitPayload();
     }
 
-    // A new row doesn't wait for the sheet: the form closes (or clears for
-    // the next one) at once and the save finishes in the background, with
-    // Undo once it lands, or Retry / Edit if it fails.
+    // Neither a new row nor an edit waits for the sheet: the form closes (or
+    // clears for the next one) at once and the save finishes in the
+    // background -- a toast with Undo (new rows) once it lands, or Retry /
+    // Edit if it fails.
     if (!isEdit) { startAdd(payload, keepOpen); return; }
+    startEdit(payload);
+  }
 
-    setSaving(true);
-    state.formError.style.display = 'none';
+  function startEdit(payload) {
+    const job = {
+      payload,
+      rowNumber: state.editingRow,
+      txn: state.editingTxn,
+      remember: !!state.catRememberCb.checked,
+      splitLines: splitEditLines(),
+    };
+    close();
+    sendEdit(job);
+  }
+
+  async function sendEdit(job) {
+    const { payload } = job;
+    const label = `${Money.payee(payload.payee)} ${Money.full(payload.amount)}`;
+    showToast(`Saving ${label}…`, 0);
+    let data = {};
     try {
-      const url = isEdit ? '/api/transactions-update' : '/api/transactions-add';
-      const body = isEdit ? { ...payload, rowNumber: state.editingRow } : payload;
-      const res = await fetch(url, {
+      const res = await fetch('/api/transactions-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Mnab-Token': WRITE_TOKEN },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...payload, rowNumber: job.rowNumber }),
       });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      const splitErr = isEdit ? await saveSplitAfterEdit(payload) : (data.splitError || '');
-      upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
-      renderPayeeOptions();
-      close();
-      showToast(splitErr ? `Saved, but not split: ${splitErr}` : 'Saved', splitErr ? 5000 : undefined);
-      rememberPayeeCategory(payload);
-      requestBudgetCheck();
-      if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, isEdit);
+      try { data = await res.json(); } catch (_) { data = {}; }
+      if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
     } catch (err) {
-      state.formError.textContent = err.message;
-      state.formError.style.display = 'block';
-    } finally {
-      setSaving(false);
+      showToast(`Not saved: ${label}. ${err.message}`, 0, [
+        { label: 'Retry', run: () => sendEdit(job) },
+        { label: 'Edit', run: () => open(job.txn, { restore: payload }) },
+      ], { bad: true });
+      return;
     }
+    const splitErr = job.splitLines ? await saveSplitAfterEdit(job.rowNumber, payload, job.splitLines) : '';
+    upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
+    renderPayeeOptions();
+    showToast(splitErr ? `Saved, but not split: ${splitErr}` : `Saved · ${label}`, splitErr ? 6000 : undefined);
+    rememberPayeeCategory(payload, job.remember);
+    requestBudgetCheck();
+    // The row as it is now, so a list can patch just this row instead of
+    // refetching (null when the lines changed or the server couldn't say).
+    const row = job.splitLines || splitErr ? null : savedRow(job.txn, payload, data);
+    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, true, { rowNumber: job.rowNumber, row });
+  }
+
+  // The row a save produced, in the shape /api/transactions-list sends, for a
+  // page to patch its own copy: `base` (the row as listed; null for a new
+  // one) with the saved fields and what the server decided (Kind, Category,
+  // bill, spread, steal) laid over it. null when the page should refetch
+  // instead: the server didn't settle Kind and Category (`data.complete`),
+  // or the row is or becomes a split (its lines come back from the list).
+  function savedRow(base, payload, data) {
+    if (!data || !data.complete || payload.split || (base && base.split)) return null;
+    const rowNumber = (base && base.rowNumber) || data.rowNumber;
+    if (!rowNumber) return null;
+    const row = Object.assign(
+      { transfer: false, paymentId: null, billId: null, spreadWeeks: null, steal: false, split: null },
+      base || {},
+      {
+        rowNumber,
+        payee: payload.payee,
+        type: payload.type === 'Income' ? 'Income' : 'Expense',
+        sof: payload.sof,
+        date: payload.date,
+        month: payload.month,
+        cleared: payload.cleared,
+        amount: Number(payload.amount),
+        notes: payload.notes || '',
+        pending: false,
+        kind: data.kind,
+        kindRule: data.kindRule,
+        category: data.category,
+        categoryGroup: data.categoryGroup,
+        categoryRule: data.categoryRule,
+      },
+    );
+    if (data.billId !== undefined) row.billId = data.billId || null;
+    if (data.spreadWeeks !== undefined) row.spreadWeeks = data.spreadWeeks || null;
+    if (data.steal !== undefined) row.steal = !!data.steal;
+    return row;
   }
 
   function startAdd(payload, keepOpen) {
@@ -2520,7 +2589,8 @@
     else showToast(`Saved · ${label}`, 5000, undo);
     rememberPayeeCategory(payload, remember);
     requestBudgetCheck();
-    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false);
+    const row = data.splitError ? null : savedRow(null, payload, data);
+    if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false, { rowNumber: added.rowNumber, row });
   }
 
   async function undoAdd(added) {
@@ -2949,5 +3019,5 @@
     requestBudgetCheck();
   }
 
-  global.TransactionForm = { mount, open, close, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck, quickAdd, undoQuickAdd };
+  global.TransactionForm = { mount, open, close, savedRow, todayISO, guessBillingMonth, isCashAccountType, toast: showToast, requestBudgetCheck, quickAdd, undoQuickAdd };
 })(window);
