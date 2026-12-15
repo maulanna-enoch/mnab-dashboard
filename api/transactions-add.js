@@ -94,11 +94,13 @@ module.exports = async (req, res) => {
     // Bill ID -- see api/_lib/categories.js and kinds.js.
     let kindResult = null;
     let categoryResult = null;
+    let linkResult = null;
     const cells = [];
     if (rowNumber && saveCtx) {
       const plan = planForAdd(saveCtx, row, { payee, category, categoryManual, kind, kindManual, billId });
       categoryResult = plan.categoryResult;
       kindResult = plan.kindResult;
+      linkResult = plan.link || null;
       if (categoryResult) {
         const c = categoryCells(categoryResult);
         cells.push({ column: CATEGORY_COLUMN, value: c.category || '' }, { column: CATEGORY_RULE_COLUMN, value: c.rule || '' });
@@ -180,7 +182,10 @@ module.exports = async (req, res) => {
       kind: kindResult && kindResult.kind,
       kindRule: kindResult && kindResult.rule,
       category: categoryResult && categoryResult.category,
+      categoryGroup: categoryResult && categoryResult.group,
       categoryRule: categoryResult && categoryResult.rule,
+      billId: kindResult ? linkResult : undefined,
+      complete: !!(kindResult && categoryResult),
       spreadWeeks: spreadResult,
       steal: stealResult,
       rowNumber,

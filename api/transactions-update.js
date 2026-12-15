@@ -457,6 +457,7 @@ module.exports = async (req, res) => {
     const cells = [];
     let kindResult = null;
     let categoryResult = null;
+    let billIdResult; // only when the request links / unlinks a bill
     try {
       const cat = planCategoryForEdit(saveCtx, row, body);
       categoryResult = cat.result;
@@ -471,6 +472,7 @@ module.exports = async (req, res) => {
       kindResult = k.result;
       cells.push({ column: KIND_COLUMN, value: kindResult.kind }, { column: KIND_RULE_COLUMN, value: kindResult.rule });
       if (k.billId !== undefined) cells.push({ column: BILL_ID_COLUMN, value: k.billId || '' });
+      billIdResult = k.billId;
     } catch (kindErr) {
       console.error('Kind plan failed (non-fatal):', kindErr);
     }
@@ -498,7 +500,7 @@ module.exports = async (req, res) => {
       data.push(...await cellRanges(sheets, headerMap, rowNumber, cells));
     } catch (colErr) {
       console.error('Column provisioning failed (non-fatal):', colErr);
-      kindResult = null; categoryResult = null; spreadResult = undefined; stealResult = undefined;
+      kindResult = null; categoryResult = null; billIdResult = undefined; spreadResult = undefined; stealResult = undefined;
     }
 
     // Payee registry upsert (see issue #52): only overwrites the payee's
@@ -518,9 +520,15 @@ module.exports = async (req, res) => {
       kind: kindResult && kindResult.kind,
       kindRule: kindResult && kindResult.rule,
       category: categoryResult && categoryResult.category,
+      categoryGroup: categoryResult && categoryResult.group,
       categoryRule: categoryResult && categoryResult.rule,
+      billId: billIdResult === undefined ? undefined : (billIdResult || null),
       spreadWeeks: spreadResult,
       steal: stealResult,
+      // True when Kind and Category were both decided and written, so a
+      // page can patch its copy of the row from this response instead of
+      // refetching the list.
+      complete: !!(kindResult && categoryResult),
       updatedAt: new Date().toISOString(),
     });
   } catch (err) {
