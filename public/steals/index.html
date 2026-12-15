@@ -27,12 +27,15 @@
     Summary   the hole and debt-free date (?action=debt), this pay cycle vs
               last, streak, cycle by cycle (api/_lib/steals.js; 25th -> 24th,
               named after the month it starts in) and the payoff plan.
-    Registry  the Steals log, one card per pay cycle (newest first; this
-              cycle and the last open), filterable to Steals / Paybacks /
-              Transactions, with add / edit / delete
-              (POST ?action=steal-save / steal-delete), plus transactions
+    Registry  a strip of the last 8 pay cycles, then the Steals log, one
+              card per pay cycle (newest first; this cycle open) of one-line
+              entries, filterable to Taken / Put back / Spent and grouped by
+              Date or Source (per device), with add / edit / delete
+              (POST ?action=steal-save / steal-delete). Spent = transactions
               flagged "From the hole" (api/_lib/txn-steals.js): those open
-              the transaction form, since the amount lives on the row.
+              the transaction form, since the amount lives on the row. From
+              1024px each card is a ledger with Hole after (holeAfter from
+              api/_lib/steals.js registryRows).
 -->
 <style>
   .sl-hero { text-align: center; }
@@ -58,46 +61,109 @@
   .sl-plan tr.up td:nth-child(2) { color: var(--accent); }
   .sl-plan tr:last-child td { border-bottom: none; }
   .sl-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
-  /* Registry: one card per pay cycle. The rail says whether the cycle took
-     less than the one before (green), more (red) or there's nothing to
-     compare (neutral); the bar is the cycle's steals against the biggest
-     cycle. Older cycles fold down to their header. */
+  /* Registry: a strip of the last 8 pay cycles (out / put back bars, the
+     hole as a line; tap one to jump to it), then one card per pay cycle --
+     this cycle open, older ones fold to a two-line header -- of one-line
+     entries, or one line per source with Group by Source. From 1024px each
+     card is a ledger: Date · What · Source · Taken · Put back · Hole after. */
+  .sl-strip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
+  .sl-strip-head .lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .sl-legend { display: flex; gap: 10px; font-size: 0.7rem; color: var(--muted); }
+  .sl-legend span { display: flex; align-items: center; gap: 4px; }
+  .sl-legend i { width: 8px; height: 8px; border-radius: 2px; }
+  .sl-legend i.ln { width: 12px; height: 2px; border-radius: 0; }
+  .i-out { background: var(--negative); }
+  .i-back { background: var(--accent); }
+  .i-hole { background: var(--yellow); }
+  .sl-plot { position: relative; margin-top: 12px; }
+  .sl-plot svg { position: absolute; left: 0; top: 0; width: 100%; height: 84px; pointer-events: none; overflow: visible; }
+  .sl-plot polyline { stroke: var(--yellow); }
+  .sl-cols { display: flex; gap: 2px; }
+  .sl-col { flex: 1; min-width: 0; border: 0; background: transparent; border-radius: 8px; padding: 0 0 4px; display: flex; flex-direction: column; align-items: center; color: var(--muted); cursor: pointer; font: inherit; }
+  .sl-col[aria-pressed="true"] { background: var(--line-soft); color: var(--text); }
+  .sl-col .bars { height: 84px; display: flex; align-items: flex-end; gap: 2px; }
+  .sl-col .bars i { width: 9px; border-radius: 2px 2px 0 0; }
+  .sl-col .m { font-size: 0.7rem; margin-top: 4px; }
+  .sl-col .h { display: none; font-size: 0.7rem; color: var(--yellow-text); font-variant-numeric: tabular-nums; }
+  .sl-sel { display: flex; justify-content: space-between; gap: 4px 10px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+  .sl-sel b { font-weight: 600; }
+  .hole-c { color: var(--yellow-text); }
+  .out-c { color: var(--bad-text); }
+  .back-c { color: var(--good-text); }
   .sl-filter { grid-template-columns: repeat(4, 1fr); }
-  .sl-filter button { min-height: 34px; font-size: 0.82rem; }
-  .sl-filter .sm { display: none; }
-  @media (max-width: 479px) { .sl-filter .lg { display: none; } .sl-filter .sm { display: inline; } }
-  .sl-cycles { display: flex; flex-direction: column; gap: 12px; }
-  .sl-cyc { position: relative; overflow: hidden; padding: 0 16px 0 20px; }
-  .sl-cyc::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--cc, var(--line)); }
-  .sl-cyc.good { --cc: var(--accent); }
-  .sl-cyc.bad { --cc: var(--negative); }
-  .sl-cyc > summary { list-style: none; cursor: pointer; padding: 14px 0 12px; font-variant-numeric: tabular-nums; }
+  .sl-filter button { min-height: 36px; font-size: 0.82rem; }
+  .sl-group { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.8rem; color: var(--muted); }
+  .sl-group .pk-seg { display: flex; padding: 3px; border-radius: 10px; }
+  .sl-group .pk-seg button { min-height: 32px; padding: 0 12px; font-size: 0.8rem; }
+  .sl-cycles { display: flex; flex-direction: column; gap: 10px; }
+  .sl-cyc { padding: 0 14px; scroll-margin-top: 12px; }
+  .sl-cyc > summary { list-style: none; cursor: pointer; padding: 12px 0; font-variant-numeric: tabular-nums; }
   .sl-cyc > summary::-webkit-details-marker { display: none; }
   .sl-cyc[open] > summary { border-bottom: 1px solid var(--line); }
-  .sl-ch { display: flex; align-items: flex-start; gap: 12px; }
-  .sl-ch .t { flex: 1; min-width: 0; }
-  .sl-ch .n { font-size: 1rem; font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .sl-ch .c { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
-  .sl-ch .v { text-align: right; white-space: nowrap; font-size: 1rem; font-weight: 600; }
-  .sl-ch .v small { display: block; font-size: 0.76rem; font-weight: 400; margin-top: 2px; }
-  .sl-ch .pk-chev { margin-top: 3px; transition: transform 0.15s; }
+  .sl-ch { display: flex; align-items: center; gap: 6px; }
+  .sl-ch .n { font-size: 0.95rem; font-weight: 600; white-space: nowrap; flex: none; }
+  .sl-ch .tags { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
+  @media (max-width: 479px) { .sl-ch .now { display: none; } }
+  .sl-ch .hole { flex: none; margin-left: auto; font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+  .sl-ch .pk-chev { transition: transform 0.15s; }
   .sl-cyc[open] .sl-ch .pk-chev { transform: rotate(90deg); }
-  .sl-bar { height: 4px; border-radius: 2px; background: var(--line-soft); margin-top: 10px; overflow: hidden; }
-  .sl-bar i { display: block; height: 100%; background: var(--cc, var(--muted)); border-radius: 2px; }
-  .sl-cyc .pk-row:last-child { border-bottom: none; }
-  .sl-row .sl-d { display: none; }
-  .sl-row .pk-name .sub { color: var(--muted); font-weight: 400; }
-  .sl-row .pk-meta .out { color: var(--dim); }
+  .sl-cs { display: flex; gap: 12px; margin-top: 5px; font-size: 0.75rem; color: var(--muted); }
+  .sl-cs .o { margin-left: auto; }
+  .sl-cs .lab, .sl-cs .net { display: none; }
   .sl-cyc .pk-empty { padding: 14px 0; }
-  /* From 1024px: one line per entry, Date · What · From · Amount. */
+  .sl-head, .sl-shead { display: none; }
+  .sl-row { min-height: 44px; padding: 0; gap: 10px; border-bottom-color: var(--line-soft); }
+  .sl-cyc .sl-row:last-child, .sl-cyc .sl-srow:last-child { border-bottom: none; }
+  .sl-row .d { width: 42px; flex: none; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sl-ic { width: 24px; height: 24px; flex: none; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: var(--line); color: var(--muted); }
+  .sl-ic svg { width: 14px; height: 14px; }
+  .sl-ic.taken { background: color-mix(in srgb, var(--negative) 16%, transparent); color: var(--bad-text); }
+  .sl-ic.back { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--good-text); }
+  .sl-ic.spent { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+  .sl-row .w { flex: 1; min-width: 0; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sl-row .sub { color: var(--muted); font-size: 0.78rem; }
+  .sl-row .sub.out { color: var(--dim); }
+  .sl-row .kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .sl-row .pk-amt { font-size: 0.88rem; }
+  .sl-row .src, .sl-row .tk, .sl-row .pb, .sl-row .ha, .sl-row .pk-chev { display: none; }
+  .sl-srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nm tk" "mt pb"; column-gap: 12px; align-items: center; min-height: 48px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+  .sl-srow .nm { grid-area: nm; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sl-srow .mt { grid-area: mt; font-size: 0.75rem; color: var(--muted); }
+  .sl-srow .tk { grid-area: tk; font-size: 0.85rem; }
+  .sl-srow .pb { grid-area: pb; font-size: 0.85rem; }
+  .sl-srow .nt { display: none; }
   @media (min-width: 1024px) {
-    .sl-row { display: grid; grid-template-columns: 64px minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr) 16px; gap: 16px; min-height: 44px; padding: 8px 0; }
-    .sl-row .pk-main { display: contents; }
-    .sl-row .sl-d { display: block; font-size: 0.82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .sl-row .pk-name { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .sl-row .pk-meta { margin-top: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
-    .sl-row .pk-meta .dt { display: none; }
-    .sl-row .pk-amt { text-align: right; }
+    .sl-plot svg, .sl-col .bars { height: 110px; }
+    .sl-cols { gap: 6px; }
+    .sl-col { padding-bottom: 8px; }
+    .sl-col .bars { gap: 4px; }
+    .sl-col .bars i { width: 18px; }
+    .sl-col .m { font-size: 0.78rem; font-weight: 600; margin-top: 6px; }
+    .sl-col .h { display: block; }
+    .sl-cyc { padding: 0 20px; }
+    .sl-ch { gap: 10px; }
+    .sl-ch .n { font-size: 1rem; }
+    .sl-cs { margin-top: 4px; font-size: 0.8rem; gap: 18px; }
+    .sl-cs .lab, .sl-cs .net { display: inline; }
+    .sl-cs .sg { display: none; }
+    .sl-head, .sl-row { display: grid; grid-template-columns: 64px minmax(0, 2.4fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr) 16px; gap: 14px; align-items: center; }
+    .sl-head, .sl-shead { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 0 8px; border-bottom: 1px solid var(--line); }
+    .sl-head .r, .sl-shead .r { text-align: right; }
+    .sl-row { min-height: 42px; }
+    .sl-row .d { width: auto; }
+    .sl-row .sl-ic, .sl-row .am, .sl-row .sub.sm { display: none; }
+    .sl-row .src, .sl-row .tk, .sl-row .pb, .sl-row .ha { display: block; }
+    .sl-row .pk-chev { display: block; }
+    .sl-row .src { font-size: 0.85rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sl-row .ha { color: var(--yellow-text); font-weight: 500; }
+    .sl-row .kind { position: static; width: auto; height: auto; clip: auto; overflow: visible; display: inline-block; margin-right: 8px; font-size: 0.68rem; font-weight: 600; padding: 1px 7px; border-radius: 999px; vertical-align: 1px; background: var(--line); color: var(--muted); }
+    .sl-row .kind.taken { background: color-mix(in srgb, var(--negative) 18%, transparent); color: var(--bad-text); }
+    .sl-row .kind.back { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--good-text); }
+    .sl-row .kind.spent { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+    .sl-shead, .sl-srow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "nm mt tk pb nt"; column-gap: 14px; align-items: center; }
+    .sl-srow { min-height: 42px; padding: 0; }
+    .sl-srow .mt { font-size: 0.82rem; }
+    .sl-srow .nt { display: block; grid-area: nt; }
   }
 </style>
 </head>
@@ -170,6 +236,19 @@
     app.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => stealForm(st.rows.find((r) => String(r.rowNumber) === b.dataset.row))));
     app.querySelectorAll('[data-txrow]').forEach((b) => b.addEventListener('click', () => openTxn(b)));
     app.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.filter; render(); }));
+    app.querySelectorAll('[data-group]').forEach((b) => b.addEventListener('click', () => {
+      group = b.dataset.group;
+      try { localStorage.setItem(GROUP_KEY, group); } catch (e) { /* private mode */ }
+      render();
+    }));
+    app.querySelectorAll('[data-strip]').forEach((b) => b.addEventListener('click', () => {
+      const k = b.dataset.strip;
+      stripSel = k;
+      cycleOpen.set(k, true);
+      render();
+      const card = [...app.querySelectorAll('details.sl-cyc')].find((d) => d.dataset.cycle === k);
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
     app.querySelectorAll('details.sl-cyc').forEach((d) => d.addEventListener('toggle', () => cycleOpen.set(d.dataset.cycle, d.open)));
   }
 
@@ -224,7 +303,15 @@
       </div>`;
   }
 
-  const trendTag = (trend) => (TREND[trend] ? tag(...TREND[trend]) : '');
+  // Out vs the cycle before. A cycle that took more says Higher (Same when
+  // equal) rather than "not lower", given delta (steals - last cycle's).
+  const trendTag = (trend, delta) => {
+    if (!TREND[trend]) return '';
+    if ((trend === 'not-lower' || trend === 'at-or-above') && typeof delta === 'number') {
+      return tag(`✗ ${delta > 0 ? 'Higher' : 'Same'}`, 'bad');
+    }
+    return tag(...TREND[trend]);
+  };
 
   function planHtml() {
     const months = debt && debt.plan && debt.plan.months;
@@ -254,7 +341,7 @@
       return `<details class="sl-month">
           <summary class="pk-focus">
             <div class="pk-main"><div class="pk-name">${esc(monthLabel(m.month, true))}${m.current ? ` ${tag('this cycle')}` : ''}</div>
-              <div class="pk-meta"><span>${esc(range(m))}</span>${trendTag(m.trend)}<span>${esc(sub)}</span></div></div>
+              <div class="pk-meta"><span>${esc(range(m))}</span>${trendTag(m.trend, m.delta)}<span>${esc(sub)}</span></div></div>
             <div class="pk-amt">${esc(rp(m.steals))}${delta}</div>
           </summary>
           <ul class="sl-types">${types}</ul>
@@ -263,7 +350,7 @@
     return `${heroHtml()}
       <div class="pk-panel">
         <div class="sl-grid">
-          <div>This cycle (${esc(range(s.thisMonth) || monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend)}</div>
+          <div>This cycle (${esc(range(s.thisMonth) || monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend, s.thisMonth.delta)}</div>
           <div>Last cycle<strong>${esc(rp(s.lastMonth.steals))}</strong></div>
           <div>Streak<strong>${s.streak} cycle${s.streak === 1 ? '' : 's'} lower</strong></div>
           <div>Fees paid<strong>${esc(rp(s.totals.fees))}</strong></div>
@@ -277,37 +364,127 @@
   }
 
   // ---- Registry tab ------------------------------------------------------
-  const FILTERS = [['all', 'All'], ['steal', 'Steals'], ['payback', 'Paybacks'], ['txn', '<span class="lg">Transactions</span><span class="sm">Txns</span>']];
+  // Each entry is one of: Taken (a Steal row of the Steals tab), Put back (a
+  // Payback row), Spent (a transaction flagged From the hole) or, for a
+  // Direction the page doesn't know, other (shown under All only).
+  const KINDS = { taken: 'Taken', back: 'Put back', spent: 'Spent', other: 'Other' };
+  const kindOf = (r) => (r.fromTransaction ? 'spent' : ({ steal: 'taken', payback: 'back' }[keyOf(r.direction)] || 'other'));
+  const FILTERS = [['all', 'All'], ['taken', 'Taken'], ['back', 'Put back'], ['spent', 'Spent']];
   let filter = 'all';
-  const passes = (r) => filter === 'all'
-    || (filter === 'txn' ? r.fromTransaction : (!r.fromTransaction || filter === 'steal') && keyOf(r.direction) === filter);
+  const passes = (r) => filter === 'all' || kindOf(r) === filter;
+  const GROUP_KEY = 'mnab-steals-group';
+  let group = 'date';
+  try { if (localStorage.getItem(GROUP_KEY) === 'source') group = 'source'; } catch (e) { /* private mode */ }
   // Cycles the user opened or closed by hand; the rest follow the default
-  // (this cycle and the one before open).
+  // (only this cycle open).
   const cycleOpen = new Map();
+  let stripSel = null; // pay cycle picked in the strip; null = this cycle
+  const short = (n) => Money.short(n);
+  const ICON = {
+    taken: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7M9 7h8v8"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg>',
+    spent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>',
+    other: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 8v5M12 16.5v.5"/></svg>',
+  };
+
+  // The last 8 pay cycles from the summary: out (every steal, flagged
+  // transactions included) and put back as bars, the hole at cycle end
+  // ("owed") as a line.
+  function stripHtml() {
+    const months = ((st.summary && st.summary.months) || []).slice(0, 8).reverse();
+    if (months.length < 2) return '';
+    const cur = st.summary.thisMonth && st.summary.thisMonth.month;
+    const sel = months.find((m) => m.month === stripSel) || months.find((m) => m.month === cur) || months[months.length - 1];
+    const max = Math.max(1, ...months.map((m) => Math.max(m.steals || 0, m.paybacks || 0)));
+    const owed = months.map((m) => m.owed || 0);
+    const lo0 = Math.min(...owed);
+    const hi0 = Math.max(...owed);
+    const pad = (hi0 - lo0) * 0.2 || Math.max(hi0, 1) * 0.1;
+    const lo = lo0 - pad;
+    const hi = hi0 + pad;
+    const pts = months.map((m, i) => `${((i + 0.5) * (800 / months.length)).toFixed(1)},${(100 - (((m.owed || 0) - lo) / (hi - lo)) * 100).toFixed(1)}`).join(' ');
+    const pct = (v) => `${((v || 0) / max * 100).toFixed(1)}%`;
+    const cols = months.map((m) => {
+      const label = monthLabel(m.month);
+      return `<button class="sl-col" data-strip="${esc(m.month)}" aria-pressed="${m === sel}"
+          aria-label="${esc(`${monthLabel(m.month, true)}: out ${short(m.steals)}, put back ${short(m.paybacks)}, hole ${short(m.owed)}`)}">
+          <span class="bars" aria-hidden="true"><i class="i-out" style="height:${pct(m.steals)}"></i><i class="i-back" style="height:${pct(m.paybacks)}"></i></span>
+          <span class="m">${esc(String(label).split(' ')[0])}</span><span class="h">${esc(short(m.owed))}</span>
+        </button>`;
+    }).join('');
+    return `<section class="pk-panel" aria-label="Last ${months.length} pay cycles">
+        <div class="sl-strip-head"><span class="lbl">Last ${months.length} pay cycles</span>
+          <span class="sl-legend"><span><i class="i-out"></i>Taken + spent</span><span><i class="i-back"></i>Put back</span><span><i class="ln i-hole"></i>Hole</span></span></div>
+        <div class="sl-plot"><svg viewBox="0 0 800 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+          <div class="sl-cols">${cols}</div></div>
+        <div class="sl-sel"><b>${esc(monthLabel(sel.month))}</b><span class="out-c">Out ${esc(short(sel.steals))}</span>
+          <span class="back-c">Back ${esc(short(sel.paybacks))}</span><span class="hole-c">Hole ${esc(short(sel.owed))}</span></div>
+      </section>`;
+  }
 
   function entryHtml(r) {
-    const dir = keyOf(r.direction);
-    const date = `<span class="sl-d">${esc(dm(r.date) || '—')}</span>`;
-    const notInHole = !r.inHole && (dir === 'steal' || dir === 'payback') ? '<span class="out">not in the hole</span>' : '';
+    const k = kindOf(r);
+    const amount = Number(r.amount) || 0;
+    const subs = [];
+    let name;
+    let src;
     if (r.fromTransaction) {
-      const meta = [`<span class="dt">${esc(dm(r.date) || 'no date')}</span>`, `<span>${esc(r.sof || 'transaction')}</span>`,
-        r.splitLine ? `<span>line ${r.splitLine} of ${r.splitCount}</span>` : '', notInHole].filter(Boolean).join('');
-      return `<button class="pk-row sl-row" data-txrow="${r.txRow}">${date}
-          <div class="pk-main"><div class="pk-name">${esc(r.payee || '(no payee)')}${r.category ? `<span class="sub"> · ${esc(r.category)}</span>` : ''}</div><div class="pk-meta">${meta}</div></div>
-          <div class="pk-amt pk-bad">${esc(rp(r.amount))}</div>${icon.chev}
-        </button>`;
+      name = Money.payee(r.payee) || '(no payee)';
+      if (r.category) subs.push(r.category);
+      if (r.splitLine) subs.push(`line ${r.splitLine} of ${r.splitCount}`);
+      src = r.sof || '';
+    } else {
+      name = r.type || '(no type)';
+      if (k === 'other') subs.push(r.direction || '?');
+      if (r.reason) subs.push(Money.note(r.reason));
+      if (r.fee) subs.push(`fee ${short(r.fee)}`);
+      src = r.source || '';
     }
-    const name = dir === 'payback' ? `Payback · ${r.type || '(no type)'}` : (r.type || '(no type)');
-    const meta = [`<span class="dt">${esc(dm(r.date) || 'no date')}</span>`, r.source ? `<span>${esc(r.source)}</span>` : '',
-      dir !== 'steal' && dir !== 'payback' ? tag(r.direction || '?') : '', notInHole].filter(Boolean).join('');
-    return `<button class="pk-row sl-row" data-row="${r.rowNumber}">${date}
-        <div class="pk-main"><div class="pk-name">${esc(name)}${r.reason ? `<span class="sub"> · ${esc(r.reason)}</span>` : ''}</div><div class="pk-meta">${meta || '<span>&nbsp;</span>'}</div></div>
-        <div class="pk-amt ${dir === 'steal' ? 'pk-bad' : (dir === 'payback' ? 'pk-good' : '')}">${dir === 'payback' ? '+' : ''}${esc(rp(r.amount))}${r.fee ? `<small>fee ${esc(rp(r.fee))}</small>` : ''}</div>${icon.chev}
+    const dir = keyOf(r.direction);
+    const notInHole = !r.inHole && (dir === 'steal' || dir === 'payback');
+    const sub = subs.map((t) => `<span class="sub"> · ${esc(t)}</span>`).join('')
+      + (src ? `<span class="sub sm"> · ${esc(src)}</span>` : '')
+      + (notInHole ? '<span class="sub out"> · not in the hole</span>' : '');
+    const tone = k === 'back' ? 'pk-good' : (k === 'other' ? '' : 'pk-bad');
+    const attr = r.fromTransaction ? `data-txrow="${r.txRow}"` : `data-row="${r.rowNumber}"`;
+    const hole = r.holeAfter == null ? '—' : rp(Math.max(0, r.holeAfter));
+    return `<button class="pk-row sl-row" ${attr}>
+        <span class="d">${esc(dm(r.date) || '—')}</span>
+        <span class="sl-ic ${k}" aria-hidden="true">${ICON[k]}</span>
+        <span class="w"><span class="kind ${k}">${KINDS[k]}</span>${esc(name)}${sub}</span>
+        <span class="src">${esc(src || '—')}</span>
+        <span class="pk-amt am ${tone}">${k === 'back' ? '+' : ''}${esc(rp(amount))}</span>
+        <span class="pk-amt tk ${tone}">${k === 'back' ? '' : esc(rp(amount))}</span>
+        <span class="pk-amt pb pk-good">${k === 'back' ? `+${esc(rp(amount))}` : ''}</span>
+        <span class="pk-amt ha" title="${r.holeAfter == null ? 'Not in the hole' : 'The hole right after this entry'}">${esc(hole)}</span>${icon.chev}
       </button>`;
   }
 
+  // Group by Source: one line per source, flagged transactions together.
+  function sourcesHtml(list) {
+    const by = new Map();
+    list.forEach((r) => {
+      const k = kindOf(r);
+      const name = r.fromTransaction ? 'Spent from the hole' : (r.source || r.type || '(no source)');
+      if (!by.has(name)) by.set(name, { name, spent: !!r.fromTransaction, out: 0, back: 0, nOut: 0, nBack: 0, nOther: 0 });
+      const g = by.get(name);
+      const a = Number(r.amount) || 0;
+      if (k === 'back') { g.back += a; g.nBack += 1; } else if (k === 'other') g.nOther += 1; else { g.out += a; g.nOut += 1; }
+    });
+    const rows = [...by.values()].sort((x, y) => (y.out + y.back) - (x.out + x.back)).map((g) => {
+      const meta = [g.nOut ? `${g.nOut} ${g.spent ? `transaction${g.nOut === 1 ? '' : 's'}` : 'taken'}` : '',
+        g.nBack ? `${g.nBack} put back` : '', g.nOther ? `${g.nOther} other` : ''].filter(Boolean).join(' · ');
+      const net = g.out - g.back;
+      return `<div class="sl-srow"><span class="nm">${esc(g.name)}</span><span class="mt">${esc(meta)}</span>
+          <span class="pk-amt tk pk-bad">${g.out ? esc(rp(g.out)) : ''}</span>
+          <span class="pk-amt pb pk-good">${g.back ? `+${esc(rp(g.back))}` : ''}</span>
+          <span class="pk-amt nt ${net > 0 ? 'pk-bad' : 'pk-good'}">${esc(Money.full(net, { signed: true }))}</span></div>`;
+    }).join('');
+    return `<div class="sl-shead" aria-hidden="true"><span>Source</span><span>Entries</span><span class="r">Taken</span><span class="r">Put back</span><span class="r">Net</span></div>${rows}`;
+  }
+
   function registryHtml() {
-    const rows = (st.rows || []).slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const rows = (st.rows || []).slice();
     const byCycle = new Map();
     rows.forEach((r) => {
       const k = r.cycle || '';
@@ -316,44 +493,49 @@
     });
     const months = new Map(((st.summary && st.summary.months) || []).map((m) => [m.month, m]));
     const keys = [...byCycle.keys()].sort((x, y) => (!x) - (!y) || y.localeCompare(x));
+    const cur = st.summary && st.summary.thisMonth && st.summary.thisMonth.month;
+    const defaultOpen = keys.includes(cur) ? cur : keys[0];
     const totals = (k) => {
       const m = months.get(k);
-      if (m) return { steals: m.steals || 0, paybacks: m.paybacks || 0, trend: m.trend, current: m.current };
-      const t = { steals: 0, paybacks: 0 };
+      if (m) return { steals: m.steals || 0, paybacks: m.paybacks || 0, owed: m.owed, trend: m.trend, delta: m.delta, current: m.current };
+      const t = { steals: 0, paybacks: 0, owed: null };
       byCycle.get(k).forEach((r) => { const d = keyOf(r.direction); if (d === 'steal') t.steals += r.amount || 0; else if (d === 'payback') t.paybacks += r.amount || 0; });
       return t;
     };
-    // Under a filter the headline and bar are the matching rows' sum.
-    const sumOf = (list) => list.reduce((t, r) => t + (Number(r.amount) || 0), 0);
-    const headline = (k) => (filter === 'all' ? totals(k).steals : sumOf(byCycle.get(k).filter(passes)));
-    const max = Math.max(1, ...keys.map(headline));
-    const cards = keys.map((k, i) => {
-      const list = byCycle.get(k).filter(passes);
+    const cards = keys.map((k) => {
+      const all = byCycle.get(k);
+      const list = all.filter(passes);
       if (!list.length && filter !== 'all') return '';
       const t = totals(k);
-      const head = headline(k);
-      const tone = TREND[t.trend] ? TREND[t.trend][1] : '';
-      const open = cycleOpen.has(k) ? cycleOpen.get(k) : i < 2;
-      const n = byCycle.get(k).length;
-      const title = k ? monthLabel(k, true) : 'No date';
-      return `<details class="pk-panel sl-cyc ${tone}" data-cycle="${esc(k)}" ${open ? 'open' : ''}>
-          <summary class="pk-focus"><div class="sl-ch">
-            <div class="t"><div class="n">${esc(title)}${t.current ? tag('this cycle') : ''}${TREND[t.trend] && t.trend !== 'first' ? trendTag(t.trend) : ''}</div>
-              <div class="c">${esc([k ? range(cycleRange(k)) : '', `${list.length < n ? `${list.length} of ` : ''}${n} entr${n === 1 ? 'y' : 'ies'}`].filter(Boolean).join(' · '))}</div></div>
-            ${filter === 'all'
-              ? `<div class="v pk-bad">${esc(rp(t.steals))}${t.paybacks ? `<small class="pk-good">+${esc(rp(t.paybacks))} back</small>` : ''}</div>`
-              : `<div class="v ${filter === 'payback' ? 'pk-good' : 'pk-bad'}">${filter === 'payback' ? '+' : ''}${esc(rp(head))}</div>`}${icon.chev}
-          </div>${k ? `<div class="sl-bar" aria-hidden="true"><i style="width:${((head / max) * 100).toFixed(1)}%"></i></div>` : ''}</summary>
-          ${list.map(entryHtml).join('')}
+      const open = cycleOpen.has(k) ? cycleOpen.get(k) : k === defaultOpen;
+      const n = all.length;
+      const count = `${list.length < n ? `${list.length} of ` : ''}${n} entr${n === 1 ? 'y' : 'ies'}`;
+      const net = t.steals - t.paybacks;
+      const body = !list.length ? '<div class="pk-empty">Nothing here.</div>'
+        : (group === 'source' ? sourcesHtml(list)
+          : `<div class="sl-head" aria-hidden="true"><span>Date</span><span>What</span><span>Source</span><span class="r">Taken</span><span class="r">Put back</span><span class="r">Hole after</span><span></span></div>${list.map(entryHtml).join('')}`);
+      return `<details class="pk-panel sl-cyc" data-cycle="${esc(k)}" ${open ? 'open' : ''}>
+          <summary class="pk-focus">
+            <div class="sl-ch"><span class="n">${esc(k ? monthLabel(k, true) : 'No date')}</span><span class="tags">${t.current ? tag('this cycle', 'now') : ''}${TREND[t.trend] && t.trend !== 'first' ? trendTag(t.trend, t.delta) : ''}</span>
+              <span class="hole hole-c">${t.owed == null ? '' : `Hole ${esc(short(t.owed))}`}</span>${icon.chev}</div>
+            <div class="sl-cs"><span>${esc([k ? range(cycleRange(k)) : '', count].filter(Boolean).join(' · '))}</span>
+              <span class="o out-c"><span class="lab">Out </span><span class="sg">−</span>${esc(short(t.steals))}</span>
+              ${t.paybacks ? `<span class="back-c"><span class="lab">Put back </span>+${esc(short(t.paybacks))}</span>` : ''}
+              <span class="net ${net > 0 ? 'out-c' : 'back-c'}">Net ${esc(Money.short(net, { signed: true }))}</span></div>
+          </summary>
+          ${body}
         </details>`;
     }).join('');
     const seg = FILTERS.map(([id, label]) => `<button role="radio" data-filter="${id}" aria-checked="${filter === id}">${label}</button>`).join('');
-    return `<div class="pk-h2"><span>Steals log</span><button class="pk-pill" data-add>+ Add</button></div>
-      ${rows.length ? `<div class="pk-seg sl-filter" role="radiogroup" aria-label="Show">${seg}</div>` : ''}
+    const grp = [['date', 'Date'], ['source', 'Source']].map(([id, label]) => `<button role="radio" data-group="${id}" aria-checked="${group === id}">${label}</button>`).join('');
+    return `${stripHtml()}
+      <div class="pk-h2"><span>Steals log</span><button class="pk-pill" data-add>+ Add</button></div>
+      ${rows.length ? `<div class="pk-seg sl-filter" role="radiogroup" aria-label="Show">${seg}</div>
+        <div class="sl-group"><span>Group each cycle by</span><div class="pk-seg" role="radiogroup" aria-label="Group by">${grp}</div></div>` : ''}
       <section class="sl-cycles" aria-label="Steals log by pay cycle">${cards
         || (rows.length ? '<div class="pk-panel"><div class="pk-empty">Nothing here.</div></div>'
           : '<div class="pk-panel"><div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div></div>')}</section>
-      <p class="pk-note">The Steals tab's rows, plus transactions marked From the hole.</p>`;
+      <p class="pk-note">Taken and Put back are the Steals tab's rows; Spent is transactions marked From the hole. Taken and Spent grow the hole, Put back shrinks it. Hole after is the hole right after that entry, whatever the filter.</p>`;
   }
 
   function stealForm(r) {

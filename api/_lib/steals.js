@@ -184,11 +184,15 @@ function summarizeSteals(rows, options = {}) {
   };
 }
 
-// The registry as the page lists it, newest first.
+// The registry as the page lists it, newest first. holeAfter: for a row
+// counted in the hole, the hole right after it -- a running total of the
+// inHole rows, oldest first (same date: Steals-tab rows in row order, then
+// flagged transactions), so the newest row's holeAfter is the hole on Home
+// (debt.js actualHole, before its clamp at 0). null for rows not in it.
 function registryRows(rows, options = {}) {
   const startDate = options.startDate || null;
   const today = options.today || null;
-  return (rows || []).map((r) => {
+  const out = (rows || []).map((r) => {
     const reserve = reserveTypeOf(r.type);
     const dir = norm(r.direction);
     return {
@@ -196,10 +200,20 @@ function registryRows(rows, options = {}) {
       cycle: cycleOf(r.date),
       reserve: !!reserve,
       // Counted in the hole on Home (debt.js actualHole).
-      inHole: !!reserve && !!r.date && (dir === 'steal' || dir === 'payback')
+      inHole: !!reserve && !!r.date && Number(r.amount) > 0 && (dir === 'steal' || dir === 'payback')
         && (!startDate || r.date >= startDate) && (!today || r.date <= today),
+      holeAfter: null,
     };
-  }).sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || b.rowNumber - a.rowNumber);
+  });
+  const seq = (r) => (r.rowNumber == null ? Number.MAX_SAFE_INTEGER : r.rowNumber);
+  let hole = 0;
+  out.filter((r) => r.inHole)
+    .sort((a, b) => a.date.localeCompare(b.date) || seq(a) - seq(b) || (a.txRow || 0) - (b.txRow || 0) || (a.splitLine || 0) - (b.splitLine || 0))
+    .forEach((r) => {
+      hole += norm(r.direction) === 'steal' ? Number(r.amount) : -Number(r.amount);
+      r.holeAfter = hole;
+    });
+  return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || seq(b) - seq(a));
 }
 
 // ---- writes ------------------------------------------------------------------
