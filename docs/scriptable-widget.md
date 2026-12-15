@@ -109,6 +109,13 @@ Scriptable (phone) ──GET, x-vercel-protection-bypass──▶ /api/cashflow-
 - The script keeps the last good response in Scriptable's own storage, so a
   failed fetch (offline, a cold start timing out) still shows numbers.
 
+## Changing the script
+
+Scriptable doesn't sync from GitHub: after a PR that changes
+`widget/mnab-widget.js` is merged, paste the new file over the **MNAB** script
+in Scriptable (keep your `BYPASS` / `TOKEN` lines). **Every PR that changes
+`widget/*.js` carries the `scriptable` label**, so those PRs are easy to find.
+
 ## Changing or revoking the secret
 
 If the phone is lost or the secret leaks: in Vercel's Protection Bypass for
