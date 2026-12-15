@@ -87,6 +87,7 @@
   details.inc-hole > summary::-webkit-details-marker { display: none; }
   details.inc-hole > summary .chev { width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
   details.inc-hole .fh-amt { font-weight: 600; }
+  details.inc-hole .fh-sub { margin-top: 6px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
   details.inc-hole .rows { margin: 2px 0 6px; }
   details.inc-hole .rows li { padding: 6px 0; font-size: 0.8rem; }
   .inc-row.total { border-top: 1px solid var(--line-soft, var(--line)); margin-top: 4px; padding-top: 6px; font-weight: 600; }
@@ -323,9 +324,17 @@
       const fh = d.fromHole || { count: 0, total: 0, items: [] };
       const fhItems = fh.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
           <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
-      const fhRow = fh.count ? `<details class="inc-hole"${openRows.has('inc-hole') ? ' open' : ''}>
-          <summary class="inc-row"><span class="k">From the hole${CHEV}<span class="meta">${esc(plural(fh.count, 'item'))} on these statements</span></span><span class="v plus num">+${formatIDR(fh.total)}</span></summary>
-          <ul class="rows">${fhItems}</ul>
+      // Withdrawn: Sells marked Covers the hole on /investments this period.
+      // Not part of Money in (it moves cash, not the hole); shown here to
+      // compare with From the hole.
+      const wd = d.withdrawn || { count: 0, total: 0, items: [] };
+      const wdItems = wd.items.map((i) => `<li><div><div class="name">${esc(i.account)}</div><div class="meta">${esc([dayMonth(i.date), Money.note ? Money.note(i.notes) : i.notes].filter(Boolean).join(' · '))}</div></div>
+          <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
+      const fhMeta = [fh.count ? plural(fh.count, 'item') : '', `${formatIDR(wd.total)} withdrawn`].filter(Boolean).join(' · ');
+      const fhRow = fh.count || wd.count ? `<details class="inc-hole"${openRows.has('inc-hole') ? ' open' : ''}>
+          <summary class="inc-row"><span class="k">From the hole${CHEV}<span class="meta">${esc(fhMeta)}</span></span><span class="v plus num">+${formatIDR(fh.total)}</span></summary>
+          ${fhItems ? `<ul class="rows">${fhItems}</ul>` : ''}
+          ${wdItems ? `<div class="fh-sub">Withdrawn</div><ul class="rows">${wdItems}</ul>` : ''}
         </details>` : '';
       document.getElementById('inc').innerHTML = `
         <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
