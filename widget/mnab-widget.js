@@ -38,7 +38,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // points; these fit the narrowest current sizes, and stacks just leave a
 // little air on bigger phones.
 const W_SMALL = 128;
-const W_WIDE = 300;
+const W_WIDE = 310;
 const COL_WEEK = 150;
 const COL_TODAY = 124;
 
@@ -168,7 +168,9 @@ function addLabel(stack, text, size, color, weight) {
 
 // A small caps-style section label.
 function caption(stack, text) {
-  return addLabel(stack, text.toUpperCase(), 9, C.muted, 'semibold');
+  const t = addLabel(stack, text.toUpperCase(), 11, C.muted, 'semibold');
+  t.minimumScaleFactor = 1;
+  return t;
 }
 
 function box(stack, width, height, color, radius) {
@@ -268,14 +270,12 @@ function weekColumn(stack, wk, width, big) {
   }
   caption(col, wk.left < 0 ? 'Over this week' : 'Left this week');
   col.addSpacer(2);
-  addLabel(col, rp(wk.left < 0 ? -wk.left : wk.left), big ? 24 : 18, weekColor(wk), 'bold');
+  addLabel(col, rp(wk.left < 0 ? -wk.left : wk.left), 40, weekColor(wk), 'bold');
   col.addSpacer(5);
   bar(col, width, spentFraction(wk.spent, wk.available), weekColor(wk), { pace: wk.left < 0 ? null : paceFraction(wk) });
   col.addSpacer(4);
-  addLabel(col, rpShort(wk.spent, true) + ' of ' + rpShort(wk.available, true) + ' spent', 10, C.muted);
-  const extra = weekExtras(wk);
-  if (extra) { col.addSpacer(1); addLabel(col, extra, 10, C.muted); }
-  return col;
+  addLabel(col, rpShort(wk.spent, true) + ' of ' + rpShort(wk.available, true) + ' spent', 18, C.muted);
+  
 }
 
 // What changed this week's money beyond the allowance, as Home's Left this
@@ -299,27 +299,12 @@ function todayColumn(stack, d, width) {
   if (t) {
     caption(col, t.left < 0 ? 'Over today' : 'Left today');
     col.addSpacer(2);
-    addLabel(col, rp(t.left < 0 ? -t.left : t.left), 20, todayColor(t), 'bold');
+    addLabel(col, rp(t.left < 0 ? -t.left : t.left), 32, todayColor(t), 'bold');
     col.addSpacer(5);
     bar(col, width, spentFraction(t.spent, t.budget), todayColor(t));
     col.addSpacer(4);
-    addLabel(col, 'of ' + rpShort(t.budget, true), 10, C.muted);
-    if (wk.nextPerDay !== null && wk.nextPerDay !== undefined && wk.daysLeft > 1) {
-      col.addSpacer(1);
-      addLabel(col, 'then ' + rpShort(wk.nextPerDay, true) + '/day', 10, C.muted);
-    }
-  } else if (wk.left !== null && wk.left >= 0) {
-    caption(col, 'Per day');
-    col.addSpacer(2);
-    addLabel(col, rp(wk.perDay || 0), 20, C.text, 'bold');
-    col.addSpacer(5);
-    addLabel(col, daysText(wk, false), 10, C.muted);
-  } else {
-    caption(col, 'Spent this week');
-    col.addSpacer(2);
-    addLabel(col, rp(wk.spent), 20, C.text, 'bold');
-    col.addSpacer(5);
-    if (typeof wk.count === 'number') addLabel(col, wk.count + ' transaction' + (wk.count === 1 ? '' : 's'), 10, C.muted);
+    addLabel(col, 'of ' + rpShort(t.budget, true), 18, C.muted);
+    
   }
   return col;
 }
