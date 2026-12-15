@@ -23,8 +23,9 @@
 //   The response also has `where`: this week's spending by category and top
 //   payees (the Home "Where it went" card), same as ?action=where below.
 //
-// GET ?action=widget          -> today's and this week's budget left, for
-//                                the Scriptable iPhone widget
+// GET ?action=widget          -> today's and this week's budget left (plus
+//                                streak, payday, envelopes, latest spending),
+//                                for the Scriptable iPhone widget
 //                                (api/_lib/widget.js). When WIDGET_TOKEN
 //                                is set, needs "Authorization: Bearer
 //                                <WIDGET_TOKEN>".
@@ -233,9 +234,9 @@ async function actionWidget(req, res) {
     return;
   }
   const ctx = await fetchBudgetContext();
-  const result = computeWeek(ctx.rows, ctx.settings, { includeTransactions: false, ...ctx.weekOptions });
+  const result = computeWeek(ctx.rows, ctx.settings, { ...ctx.weekOptions });
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ ...widget.widgetSummary(result), updatedAt: new Date().toISOString() });
+  res.status(200).json({ ...widget.widgetSummary(result, ctx.envelopes), updatedAt: new Date().toISOString() });
 }
 
 // ?action=allowance: how each week's allowance is built, for a strip of
