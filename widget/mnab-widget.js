@@ -275,17 +275,7 @@ function weekColumn(stack, wk, width, big) {
   bar(col, width, spentFraction(wk.spent, wk.available), weekColor(wk), { pace: wk.left < 0 ? null : paceFraction(wk) });
   col.addSpacer(4);
   addLabel(col, rpShort(wk.spent, true) + ' of ' + rpShort(wk.available, true) + ' spent', 18, C.muted);
-  
-}
-
-// What changed this week's money beyond the allowance, as Home's Left this
-// week lists it: rollover in, spread income, spread expenses.
-function weekExtras(wk) {
-  const bits = [];
-  if (wk.carryIn) bits.push(rpShort(wk.carryIn, true).replace(/^(?!−)/, '+') + ' rolled in');
-  if (wk.boost) bits.push('+' + rpShort(wk.boost, true) + ' spread in');
-  if (wk.spreadOut) bits.push('−' + rpShort(wk.spreadOut, true) + ' spread');
-  return bits.join(' · ');
+  return col;
 }
 
 // Today: what's left of today's soft budget. With no today figure (week
@@ -304,7 +294,16 @@ function todayColumn(stack, d, width) {
     bar(col, width, spentFraction(t.spent, t.budget), todayColor(t));
     col.addSpacer(4);
     addLabel(col, 'of ' + rpShort(t.budget, true), 18, C.muted);
-    
+  } else if (wk.left !== null && wk.left >= 0) {
+    caption(col, 'Per day');
+    col.addSpacer(2);
+    addLabel(col, rp(wk.perDay || 0), 32, C.text, 'bold');
+    col.addSpacer(5);
+    addLabel(col, daysText(wk, false), 18, C.muted);
+  } else {
+    caption(col, 'Spent this week');
+    col.addSpacer(2);
+    addLabel(col, rp(wk.spent), 32, C.text, 'bold');
   }
   return col;
 }
