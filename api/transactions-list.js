@@ -29,8 +29,6 @@ module.exports = async (req, res) => {
         amount: r.amount,
         notes: r.notes,
         pending: r.isPending,
-        matchId: r.matchId,
-        matchStatus: r.matchStatus,
         transfer: r.isTransfer,
         paymentId: r.paymentId,
         // WS1: effective Kind (Fixed / Variable / Transfer / Income), the

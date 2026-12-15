@@ -260,11 +260,6 @@ async function fetchTransactionRows() {
   const headerMap = headerMapFromRow(all[0]);
   const pendingIdx = headerMap['Pending'];
   const hasPendingColumn = pendingIdx !== undefined;
-  // Match ID / Match Status: self-provisioned by EmailImport.gs (issue #51)
-  // once an import proposes a match against a manual entry -- same
-  // graceful-fallback convention as Pending above (defaults to "no match").
-  const matchIdIdx = headerMap['Match ID'];
-  const matchStatusIdx = headerMap['Match Status'];
   // Transfer / Payment ID: self-provisioned by a card payment (Add Payment,
   // or "Convert to card payment" on the edit sheet) -- same graceful
   // fallback, defaults to "not a payment leg".
@@ -315,8 +310,6 @@ async function fetchTransactionRows() {
     const notes = row[10] || '';
     const pendingRaw = hasPendingColumn ? row[pendingIdx] : undefined;
     const isPending = pendingRaw === true || pendingRaw === 'TRUE' || pendingRaw === 'true';
-    const matchIdRaw = matchIdIdx !== undefined ? row[matchIdIdx] : undefined;
-    const matchStatusRaw = matchStatusIdx !== undefined ? row[matchStatusIdx] : undefined;
     const transferRaw = transferIdx !== undefined ? row[transferIdx] : undefined;
     const paymentIdRaw = paymentIdIdx !== undefined ? row[paymentIdIdx] : undefined;
     const cell = (idx) => (idx !== undefined && row[idx] !== undefined && row[idx] !== null ? String(row[idx]).trim() : '');
@@ -334,8 +327,6 @@ async function fetchTransactionRows() {
       amount,
       notes,
       isPending,
-      matchId: matchIdRaw ? String(matchIdRaw).trim() : null,
-      matchStatus: matchStatusRaw ? String(matchStatusRaw).trim() : null,
       isTransfer: transferRaw === true || transferRaw === 'TRUE' || transferRaw === 'true',
       paymentId: paymentIdRaw ? String(paymentIdRaw).trim() : null,
       storedKind: cell(kindIdx) || null,

@@ -33,7 +33,7 @@
 //     for a Sinking fund, (Amount needed - balance) / paydays left before
 //     the Needed by month, never below 0, and 0 from Needed by on.
 //   - Spending: Variable lines (api/_lib/week.js variableLines(), so
-//     refunds count negative and proposed import duplicates are left out)
+//     refunds count negative)
 //     whose category maps to an active envelope, dated on or after that
 //     envelope's first payday. Earlier spending stays in the weekly budget
 //     it was already counted in.

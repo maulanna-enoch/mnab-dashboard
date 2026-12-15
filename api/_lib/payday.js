@@ -60,8 +60,8 @@
 // ---- Day-to-day from bank ----------------------------------------------------
 //
 // Kind Variable rows (budget rows, so split lines count one by one; offsets
-// net off) that are not transfers, not on a credit card, not proposed
-// import duplicates, and dated inside the period: QRIS, e-wallet top-ups,
+// net off) that are not transfers, not on a credit card, and dated inside the
+// period: QRIS, e-wallet top-ups,
 // cash. Actual spending so far, not a forecast: weekly allowances and
 // envelope funding aren't counted here, because what's spent from them on
 // a card is paid by next payday's statement.
@@ -101,7 +101,6 @@ const {
   dayFromIso,
   isoFromDay,
   dayFromSheetDate,
-  isProposedImportDuplicate,
   parseSpreadWeeks,
 } = require('./week');
 const { isReserveType, actualHole } = require('./debt');
@@ -137,7 +136,6 @@ function incomeLines(rows, cardNames) {
   (rows || []).forEach((r) => {
     if (r.kind !== 'Income' || r.isTransfer || r.type !== 'Income') return;
     if (cardNames.has(norm(r.sof))) return;
-    if (isProposedImportDuplicate(r)) return;
     const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
     if (day === null) return;
     out.push({
@@ -342,7 +340,6 @@ function computePayday(inputs) {
   const bankItems = [];
   budgetRows.forEach((r) => {
     if (r.kind !== 'Variable' || r.isTransfer || cardNames.has(norm(r.sof))) return;
-    if (isProposedImportDuplicate(r)) return;
     const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
     if (day === null || day < p.start || day >= p.next) return;
     const a = Math.abs(Number(r.amount) || 0);

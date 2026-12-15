@@ -216,8 +216,6 @@ function editableTxn(t) {
     amount: t.amount,
     notes: t.notes,
     pending: true,
-    matchId: t.matchId,
-    matchStatus: t.matchStatus,
     transfer: t.isTransfer,
     paymentId: t.paymentId,
     kind: t.storedKind,

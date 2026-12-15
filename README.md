@@ -357,8 +357,7 @@ spending. The rules live in `api/_lib/week.js`:
   next one. "Today" is the calendar date in Jakarta.
 - **What counts:** only transactions whose Kind is **Variable**, in the week
   of their Date (card swipes on the day of the swipe). Pending and uncleared
-  rows count. The imported leg of a still-**Proposed** email-import match is
-  left out (so one purchase isn't counted twice) and listed in `excluded`.
+  rows count.
 - **Rollover** (`rollover_enabled`): what's left carries into next week,
   capped at `rollover_cap_rp` if set. Overspend reduces next week, but a week
   never starts below 0. Rollover counts from `budget_start_date`'s week; set
@@ -371,7 +370,7 @@ default 12), `&transactions=0` (leave out this week's list).
 Response: `week` (`start`, `end`, `allowance`, `carryIn`, `available`,
 `spent`, `left`, `daysLeft`, `perDay`, `transactions`), `history` (completed
 weeks, oldest first, each with `kept`), `streak` (weeks kept in a row),
-`excluded`, `warnings`, and `where` (this week's categories and top three
+`warnings`, and `where` (this week's categories and top three
 payees, as below). All amounts are whole rupiah.
 
 **iPhone widget.** `?action=widget` returns just today's and this week's
@@ -383,8 +382,7 @@ Setup: [`docs/scriptable-widget.md`](docs/scriptable-widget.md).
 
 `GET /api/cashflow-summary?action=where&period=week|month&offset=0&category=NAME`
 (rules in `api/_lib/where.js`). The same lines as the weekly budget: Kind =
-Variable only, on the swipe date, pending and uncleared included, proposed
-import duplicates left out. A week runs from `week_start_day`; a month is the
+Variable only, on the swipe date, pending and uncleared included. A week runs from `week_start_day`; a month is the
 calendar month. `offset` 0 is the current period, -1 the one before. A
 finished period is compared with the whole period before it; the current one
 with the same number of days at the start of the last one. The allowance is
@@ -394,7 +392,7 @@ Response: `start`, `end`, `inProgress`, `daysElapsed`, `daysTotal`, `total`,
 `count`, `compare` (`start`, `end`, `total`, `partial`), `allowance`,
 `categories` (`name`, `group`, `amount`, `count`, `compareAmount`; biggest
 first, Uncategorised last), `payees` (top 10: `name`, `amount`, `count`, main
-`category`), `morePayees` (`count`, `amount`), `excludedCount`. With
+`category`), `morePayees` (`count`, `amount`). With
 `category`, also `detail`: `amount`, `count`, `compareAmount`, `history` (the
 last 12 periods), `payees`, `transactions`.
 
