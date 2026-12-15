@@ -6,19 +6,25 @@ soft budget.
 
 | Size | Shows |
 |---|---|
-| Home, small | Today left (of today's budget) · this week left, days left |
-| Home, medium | Today and this week side by side, with the week range |
-| Lock Screen, rectangular | Today and week, one line each |
+| Home, small | Today left with a bar against today's budget; the week's left with a pace bar; days left |
+| Home, medium | Header with the week range and days left. Left this week (bar, spent of available, rollover / spread lines) beside Left today (bar, today's budget, per day after today). Footer: payday countdown and on-budget streak |
+| Home, large | Medium's top half, then envelope balances (up to 3, with bars) and this week's latest spending (4–7 lines) |
+| Lock Screen, rectangular | Today left, a week bar with today's pace tick, the week's left |
 | Lock Screen, inline | `Today 85rb · Wk 410rb` |
-| Lock Screen, circular | Today left (or the week's, when there's no today figure) |
+| Lock Screen, circular | A ring of the week's money left, today's amount (or the week's) inside |
 
-Amounts turn red when over. Once the week is over, today's figure goes
-away (as on Home) and the widget shows the week alone. The time at
-the bottom is when the numbers were fetched; a `⚠︎` means the fetch failed
-and you're looking at the last good numbers.
+**Colours.** Green while spending is on pace, **orange** once the week's
+spending runs ahead of where it should be by the end of today, red when
+over. The thin tick on the week bar marks that pace point. Once the week is
+over, today's figure goes away (as on Home) and the widget shows the week
+alone. The time at the bottom is when the numbers were fetched; a `⚠︎`
+means the fetch failed and you're looking at the last good numbers.
 
-**Taps.** Medium: tap anywhere to open MNAB Home, or the **↻** in the bottom
-right to refresh. Small and Lock Screen widgets have only one tap area, so
+**Privacy.** The large size lists payees from this week. Pick small or
+medium if that's too much on a Home Screen.
+
+**Taps.** Medium and large: tap anywhere to open MNAB Home, or the **↻** in
+the top right to refresh. Small and Lock Screen widgets have only one tap area, so
 tapping them **refreshes** (the small widget shows `↻` before the time). A
 refresh opens the Scriptable app for a moment and shows the medium preview
 with fresh numbers; swipe it away. iOS has no silent in-widget button for
@@ -63,12 +69,13 @@ script's `TOKEN`. Leave it unset and the bypass secret alone is enough.
    - `BYPASS` — the Vercel bypass secret from step 1
    - `TOKEN` — leave `''`, unless you set `WIDGET_TOKEN`
 5. Tap the title at the top and rename it **MNAB**.
-6. Tap ▶︎ to run it: a medium preview should show your numbers.
+6. Tap ▶︎ to run it: a medium preview should show your numbers. (To preview
+   another size, run it from a URL: `scriptable:///run/MNAB?size=large`.)
 
 ### 3. Put it on the Home Screen
 
 1. Long-press the Home Screen → **Edit** → **Add Widget** → **Scriptable**.
-2. Pick **small** or **medium** → **Add Widget**.
+2. Pick **small**, **medium** or **large** → **Add Widget**.
 3. Long-press the new widget → **Edit Widget** → **Script** → **MNAB**.
    Leave "When Interacting" as **Open URL** (the widget sets its own links:
    MNAB Home, or a refresh).
@@ -95,14 +102,24 @@ Scriptable (phone) ──GET, x-vercel-protection-bypass──▶ /api/cashflow-
                                                    │ computeWeek()         (same as Home)
                                                    ▼
                                      { today: {budget, spent, left, over},
-                                       week: {start, end, daysLeft, available,
-                                              spent, left, over, perDay},
+                                       week: {start, end, daysLeft, allowance,
+                                              carryIn, boost, spreadOut,
+                                              available, spent, left, over,
+                                              perDay, nextPerDay, count},
+                                       streak, recent: [{date, payee,
+                                              category, amount}],
+                                       payday: {last, next, daysUntil},
+                                       envelopes: [{name, balance,
+                                              available, spent}],
                                        updatedAt }
 ```
 
 - Code: `api/_lib/widget.js` (optional token check + payload), the `widget` action in
   `api/cashflow-summary.js`, and the phone script in `widget/mnab-widget.js`.
   No new Vercel function (the 12-function cap is full).
+- `recent` is this week's newest spending (up to 7; spread parts carried in
+  from earlier weeks left out). `payday` and `envelopes` come from the same
+  envelope summary as Home's Envelopes card (active, started envelopes only).
 - `today` is `null` when the daily soft budget is off
   (`daily_soft_budget_enabled` in Settings) or the week is already over;
   `week.left` is `null` when no allowance is set.
