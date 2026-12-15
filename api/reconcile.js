@@ -955,8 +955,6 @@ async function actionDetail(query, res) {
       transfer: r.isTransfer,
       paymentId: r.paymentId,
       pending: r.isPending,
-      matchId: r.matchId,
-      matchStatus: r.matchStatus,
       // Same effective Kind as /api/transactions-list (see api/_lib/kinds.js).
       ...classified[i].kf,
       // Same effective Category as /api/transactions-list.

@@ -16,11 +16,6 @@
 //     its line amount is NEGATIVE, so it takes money off the week's spent
 //     -- and off its category in Where it went. A week's spent, or a
 //     category's total, can therefore end below zero.
-//   - Proposed email-import duplicates (issue #51): while an imported row
-//     and a manual row are waiting for the user to Confirm/Decline the
-//     match, both are in the sheet. The imported (Pending) leg is left out
-//     so the same purchase isn't counted twice; it's listed in
-//     `excluded` so nothing disappears silently.
 //   - Rollover (when rollover_enabled): what a week had left carries into
 //     the next. A positive carry is capped at rollover_cap_rp (blank = no
 //     cap). A negative carry (overspend) reduces the next week, but a week
@@ -115,16 +110,10 @@ function weekStartFor(day, weekStartIndex) {
   return day - back;
 }
 
-// The imported (Pending) leg of a match the user hasn't resolved yet.
-function isProposedImportDuplicate(r) {
-  return !!(r.isPending && r.matchId && String(r.matchStatus || '').toLowerCase() === 'proposed');
-}
-
 // Rows -> the Variable spending lines, each with its day number.
-// Returns { lines, excluded, undatedCount }.
+// Returns { lines, undatedCount }.
 function variableLines(rows) {
   const lines = [];
-  const excluded = [];
   let undatedCount = 0;
   (rows || []).forEach((r) => {
     if (r.kind !== 'Variable') return;
@@ -149,13 +138,9 @@ function variableLines(rows) {
       // One line of a split transaction (api/_lib/splits.js): which one.
       ...(r.splitLine ? { splitLine: r.splitLine, splitCount: r.splitCount, splitMemo: r.splitMemo || '' } : {}),
     };
-    if (isProposedImportDuplicate(r)) {
-      excluded.push({ ...line, reason: 'proposed-duplicate', matchId: r.matchId });
-      return;
-    }
     lines.push(line);
   });
-  return { lines, excluded, undatedCount };
+  return { lines, undatedCount };
 }
 
 // Spread Weeks: whole number 1..52, else null (blank / 0 / junk = not spread).
@@ -177,7 +162,6 @@ function spreadBoosts(rows, weekStartIndex) {
     if (r.type !== 'Income' || r.kind !== 'Income' || r.isTransfer) return;
     const weeks = parseSpreadWeeks(r.spreadWeeks);
     if (!weeks) return;
-    if (isProposedImportDuplicate(r)) return;
     const day = r.hasDate === false ? null : dayFromSheetDate(r.date);
     if (day === null) return;
     const amount = Math.round(Number(r.amount) || 0);
@@ -342,7 +326,7 @@ function computeWeek(rows, settings, options = {}) {
   }
   if (allowance === null) warnings.push('weekly_allowance_rp is not set -- showing spending only.');
 
-  const { lines: allLines, excluded, undatedCount } = variableLines(rows);
+  const { lines: allLines, undatedCount } = variableLines(rows);
   const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
   const budgetLines = [];
   const envelopeLines = [];
@@ -457,10 +441,6 @@ function computeWeek(rows, settings, options = {}) {
     streak += 1;
   }
 
-  const excludedThisWeek = excluded
-    .filter((l) => weekStartFor(l.day, weekStartIndex) === currentStart)
-    .map(stripDay);
-
   return {
     today: isoFromDay(today),
     settings: {
@@ -473,7 +453,6 @@ function computeWeek(rows, settings, options = {}) {
     week: current,
     history,
     streak,
-    excluded: excludedThisWeek,
     warnings,
   };
 }
@@ -494,7 +473,6 @@ module.exports = {
   dayFromIso,
   isoFromDay,
   dayFromSheetDate,
-  isProposedImportDuplicate,
   DEFAULT_HISTORY_WEEKS,
   MAX_HISTORY_WEEKS,
 };

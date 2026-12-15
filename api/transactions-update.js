@@ -246,53 +246,6 @@ async function rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, bod
   return result;
 }
 
-// Issue #51: finds every row on `transactions` currently stamped with
-// `matchId` (self-provisioned "Match ID"/"Match Status" columns -- see
-// EmailImport.gs). Returns null if the sheet has no Match ID column at all
-// (nothing to resolve). Used by both confirmMatch and unmatchMatch below.
-async function findMatchRows(sheets, spreadsheetId, headerMap, matchId) {
-  if (headerMap['Match ID'] === undefined) return null;
-  const matchIdCol = headerMap['Match ID'];
-  const response = await sheets.spreadsheets.values.get({
-    spreadsheetId,
-    range: 'transactions!A2:AZ',
-    valueRenderOption: 'UNFORMATTED_VALUE',
-  });
-  const values = response.data.values || [];
-  const pendingCol = headerMap['Pending'];
-  const rows = [];
-  values.forEach((row, i) => {
-    if (String(row[matchIdCol] || '').trim() !== String(matchId).trim()) return;
-    const pendingRaw = pendingCol !== undefined ? row[pendingCol] : undefined;
-    const isPending = pendingRaw === true || pendingRaw === 'TRUE' || pendingRaw === 'true';
-    rows.push({ rowNumber: i + 2, isPending });
-  });
-  return rows;
-}
-
-// Clears the Match ID / Match Status columns (blank, not deleted) on every
-// row number given -- used to detach rows from a resolved match without
-// touching anything else about them.
-async function clearMatchColumns(sheets, spreadsheetId, headerMap, rowNumbers) {
-  const matchIdCol = columnLetter(headerMap['Match ID']);
-  const data = rowNumbers.map((rowNumber) => ({
-    range: `transactions!${matchIdCol}${rowNumber}`,
-    values: [['']],
-  }));
-  if (headerMap['Match Status'] !== undefined) {
-    const matchStatusCol = columnLetter(headerMap['Match Status']);
-    rowNumbers.forEach((rowNumber) => {
-      data.push({ range: `transactions!${matchStatusCol}${rowNumber}`, values: [['']] });
-    });
-  }
-  if (!data.length) return;
-  await sheets.spreadsheets.values.batchUpdate({
-    spreadsheetId,
-    requestBody: { valueInputOption: 'RAW', data },
-  });
-}
-
-
 const truthy = (v) => v === true || v === 'TRUE' || v === 'true';
 
 // See the `matchRows` action below. Returns { status, body }.
@@ -331,7 +284,6 @@ async function matchRows(body) {
       reconciled: truthy(cellOf(row, 'Reconciled')),
       billId: String(cellOf(row, BILL_ID_COLUMN)).trim() || null,
       paymentId: String(cellOf(row, 'Payment ID')).trim() || null,
-      matchId: String(cellOf(row, 'Match ID')).trim() || null,
     };
   };
 
@@ -350,8 +302,7 @@ async function matchRows(body) {
   }
   const billId = resultingBillId(a, b);
 
-  // 1. The surviving row: reviewed (Pending FALSE), Cleared if either was,
-  //    and no longer part of any proposed import match.
+  // 1. The surviving row: reviewed (Pending FALSE), Cleared if either was.
   const data = [];
   if (headerMap['Pending'] !== undefined) {
     data.push({ range: `transactions!${columnLetter(headerMap['Pending'])}${keep.rowNumber}`, values: [[false]] });
@@ -362,16 +313,6 @@ async function matchRows(body) {
   if (data.length) {
     await sheets.spreadsheets.values.batchUpdate({ spreadsheetId, requestBody: { valueInputOption: 'RAW', data } });
   }
-  const matchIds = [keep.matchId, drop.matchId].filter(Boolean);
-  if (matchIds.length && headerMap['Match ID'] !== undefined) {
-    const linked = [];
-    values.forEach((row, i) => {
-      const id = String(cellOf(row, 'Match ID')).trim();
-      if (id && matchIds.includes(id) && i + 2 !== drop.rowNumber) linked.push(i + 2);
-    });
-    if (linked.length) await clearMatchColumns(sheets, spreadsheetId, headerMap, linked);
-  }
-
   // 2. Bill link + Kind: a Source ID makes the row Fixed (see kinds.js).
   const kindResult = await rewriteKind(
     sheets, spreadsheetId, headerMap, keep.rowNumber, keep.raw,
@@ -411,7 +352,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { rowNumber, payee, type, sof, date, month, cleared, amount, notes, action, lat, lon, updatePayeeLocation, matchId } = req.body || {};
+    const { rowNumber, payee, type, sof, date, month, cleared, amount, notes, action, lat, lon, updatePayeeLocation } = req.body || {};
 
     // Instant C toggle and bulk Clear / Unclear: Cleared + Pending only,
     // many rows in one write. See api/_lib/cleared.js.
@@ -459,27 +400,6 @@ module.exports = async (req, res) => {
       return;
     }
 
-    // Issue #51: user declines a proposed match ("not the same transaction")
-    // -- clears the Match ID/Status off every row sharing it (normally the
-    // imported leg and the manual leg), leaving both rows otherwise
-    // untouched and fully independent again. Graceful no-op if there's no
-    // Match ID column yet, or nothing currently carries this matchId.
-    if (action === 'unmatchMatch') {
-      if (!matchId) {
-        res.status(400).json({ error: 'Missing required field: matchId' });
-        return;
-      }
-      const sheets = getWriteSheetsClient();
-      const spreadsheetId = process.env.SHEET_ID;
-      const headerMap = await getHeaderMap(sheets, spreadsheetId, 'transactions');
-      const matchRows = await findMatchRows(sheets, spreadsheetId, headerMap, matchId);
-      if (matchRows && matchRows.length) {
-        await clearMatchColumns(sheets, spreadsheetId, headerMap, matchRows.map((r) => r.rowNumber));
-      }
-      res.status(200).json({ ok: true, updatedAt: new Date().toISOString() });
-      return;
-    }
-
     // Manual match: the user picked two rows in the bulk bar that are the
     // same real transaction (typically a bank-email import and the bill
     // row InstallmentsBills.gs auto-inserted for it). Keeps one row, moves
@@ -490,54 +410,6 @@ module.exports = async (req, res) => {
     if (action === 'matchRows') {
       const result = await matchRows(req.body || {});
       res.status(result.status).json(result.body);
-      return;
-    }
-
-    // Issue #51: user confirms a proposed match ("yes, same transaction") --
-    // in this MVP phase the auto-imported leg (Pending=true) is deleted
-    // outright and the surviving manually-entered row has its Match ID/
-    // Status cleared, going back to being a normal, unflagged transaction.
-    // Mirrors deletePaymentRows' find-by-shared-ID-then-delete pattern in
-    // api/_lib/reconcile.js. Graceful no-op if there's no Match ID column,
-    // nothing currently carries this matchId, or (defensively) neither row
-    // in the pair turns out to be the pending/imported leg.
-    if (action === 'confirmMatch') {
-      if (!matchId) {
-        res.status(400).json({ error: 'Missing required field: matchId' });
-        return;
-      }
-      const sheets = getWriteSheetsClient();
-      const spreadsheetId = process.env.SHEET_ID;
-      const headerMap = await getHeaderMap(sheets, spreadsheetId, 'transactions');
-      const matchRows = await findMatchRows(sheets, spreadsheetId, headerMap, matchId);
-      if (matchRows && matchRows.length) {
-        const importedRows = matchRows.filter((r) => r.isPending);
-        const survivingRows = matchRows.filter((r) => !r.isPending);
-
-        if (importedRows.length) {
-          const gridId = await getSheetGridId(sheets, spreadsheetId, 'transactions');
-          // Highest row number first so deleting one doesn't shift the
-          // row-number of another still waiting to be deleted.
-          const toDelete = importedRows.map((r) => r.rowNumber).sort((a, b) => b - a);
-          for (const rn of toDelete) {
-            await sheets.spreadsheets.batchUpdate({
-              spreadsheetId,
-              requestBody: {
-                requests: [{
-                  deleteDimension: {
-                    range: { sheetId: gridId, dimension: 'ROWS', startIndex: rn - 1, endIndex: rn },
-                  },
-                }],
-              },
-            });
-          }
-        }
-
-        if (survivingRows.length) {
-          await clearMatchColumns(sheets, spreadsheetId, headerMap, survivingRows.map((r) => r.rowNumber));
-        }
-      }
-      res.status(200).json({ ok: true, updatedAt: new Date().toISOString() });
       return;
     }
 

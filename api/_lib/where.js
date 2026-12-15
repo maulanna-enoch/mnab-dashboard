@@ -3,7 +3,7 @@
 //
 // Uses the same lines as the weekly budget (api/_lib/week.js,
 // variableLines): Kind = Variable only, counted on the swipe date, pending
-// and uncleared rows included, proposed import duplicates left out. Each
+// and uncleared rows included. Each
 // line carries the category classifyTransactionCategory() gave its row
 // (api/_lib/categories.js); a Variable row nothing matched is
 // "Uncategorised".
@@ -162,7 +162,7 @@ function computeWhere(rows, settings, options = {}) {
     today = d;
   }
 
-  const { lines: raw, excluded, undatedCount } = variableLines(rows);
+  const { lines: raw, undatedCount } = variableLines(rows);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted.`);
   const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
   const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
@@ -279,7 +279,6 @@ function computeWhere(rows, settings, options = {}) {
     categories,
     payees: payeesAll.slice(0, top),
     morePayees: { count: rest.length, amount: sum(rest) },
-    excludedCount: excluded.filter(inRange(cur.start, cur.end)).length,
     warnings,
   };
 

@@ -119,9 +119,6 @@
      toggles share one visual language. */
   .txn-row.pending { border: 1px dashed rgba(167,139,250,0.45); background: linear-gradient(rgba(167,139,250,0.08), rgba(167,139,250,0.08)), var(--card); }
   .txn-meta .pending-tag { color: var(--pending, #a78bfa); }
-  /* Issue #51: proposed import<->manual match badge -- amber, matching the
-     txf-match-banner's color language in shared/transaction-form.css. */
-  .txn-meta .matched-tag { color: var(--yellow-strong); }
 
   /* -- "Review Pending" mode button (issue #49 feedback follow-up) --
      Deliberately NOT the on/off .switch control used for Upcoming: this
@@ -2803,7 +2800,6 @@
       supportEditDelete: true,
       onSaved: () => loadTransactions(),
       onDeleted: () => loadTransactions(),
-      onMatchResolved: () => loadTransactions(),
     });
 
     BottomNav.mount(document.getElementById('bnv-root'), { active: 'transactions' });
@@ -3269,7 +3265,7 @@
       await loadTransactions();
     }
 
-    // A card's meta line (account, upcoming, pending, match?) -- also used to
+    // A card's meta line (account, upcoming, pending) -- also used to
     // patch one card in place after an instant clear drops its pending tag.
     // No cleared/uncleared marker in this list: that's an account-level
     // reconciling concern, shown on the Account detail page instead.
@@ -3279,9 +3275,6 @@
       if (lstSort === 'amount') metaBits.unshift(`<span class="lst-date">${dateLabel(t.date)}</span>`);
       if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
       if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
-      // Issue #51: surfaces a proposed import<->manual match right on the
-      // card so it isn't only discoverable by opening the edit sheet.
-      if (t.matchStatus === 'Proposed') metaBits.push('<span class="matched-tag">match?</span>');
       return `${txnPillsHTML(t)} ${metaBits.join(' &middot; ')}`;
     }
 

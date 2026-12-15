@@ -4,7 +4,7 @@
 // Counts every Variable line (api/_lib/week.js variableLines), weekly
 // budget and envelope alike, so a category reads the same before and after
 // it moves into an envelope. Counted on the swipe date; pending and
-// uncleared rows in, proposed import duplicates out; refunds (Variable
+// uncleared rows in, refunds (Variable
 // Income rows) count as negative spending. A spread expense counts in full
 // in the cycle it was bought: this is what was spent, not what came off
 // the allowance.
