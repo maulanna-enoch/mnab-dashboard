@@ -13,9 +13,16 @@ soft budget.
 | Lock Screen, circular | Today left (or the week's, when there's no today figure) |
 
 Amounts turn red when over. Once the week is over, today's figure goes
-away (as on Home) and the widget shows the week alone. Tapping the widget opens MNAB Home. The time at
+away (as on Home) and the widget shows the week alone. The time at
 the bottom is when the numbers were fetched; a `⚠︎` means the fetch failed
 and you're looking at the last good numbers.
+
+**Taps.** Medium: tap anywhere to open MNAB Home, or the **↻** in the bottom
+right to refresh. Small and Lock Screen widgets have only one tap area, so
+tapping them **refreshes** (the small widget shows `↻` before the time). A
+refresh opens the Scriptable app for a moment and shows the medium preview
+with fresh numbers; swipe it away. iOS has no silent in-widget button for
+Scriptable.
 
 ## Setup (once)
 
@@ -63,18 +70,22 @@ script's `TOKEN`. Leave it unset and the bypass secret alone is enough.
 1. Long-press the Home Screen → **Edit** → **Add Widget** → **Scriptable**.
 2. Pick **small** or **medium** → **Add Widget**.
 3. Long-press the new widget → **Edit Widget** → **Script** → **MNAB**.
-   Leave "When Interacting" as **Open URL** (the widget sets MNAB Home as
-   its link).
+   Leave "When Interacting" as **Open URL** (the widget sets its own links:
+   MNAB Home, or a refresh).
 
 Lock Screen: long-press the Lock Screen → **Customize** → Lock Screen → tap
-the widget area → **Scriptable** → pick a shape → tap it → Script **MNAB**.
+the widget area → **Scriptable** → tap a shape to place it. It shows
+**"Set up"** until it has a script: close the widget gallery (✕), then **tap
+the placed widget** → Script **MNAB** → Done. (Unlike the Home Screen, the
+Lock Screen only offers the script picker once the widget is placed.)
 
 ## How fresh are the numbers?
 
 iOS decides when widgets refresh, usually every 15–60 minutes, less often
 on low battery. The script asks for 15 minutes but iOS may stretch it.
-So a swipe you just logged can take a while to show. To force it: open
-Scriptable and run **MNAB** once, which refreshes the widgets too.
+So a swipe you just logged can take a while to show. To force it, use the
+widget's refresh tap (see **Taps** above), or open Scriptable and run
+**MNAB**.
 
 ## How it works
 
@@ -97,6 +108,13 @@ Scriptable (phone) ──GET, x-vercel-protection-bypass──▶ /api/cashflow-
   `week.left` is `null` when no allowance is set.
 - The script keeps the last good response in Scriptable's own storage, so a
   failed fetch (offline, a cold start timing out) still shows numbers.
+
+## Changing the script
+
+Scriptable doesn't sync from GitHub: after a PR that changes
+`widget/mnab-widget.js` is merged, paste the new file over the **MNAB** script
+in Scriptable (keep your `BYPASS` / `TOKEN` lines). **Every PR that changes
+`widget/*.js` carries the `scriptable` label**, so those PRs are easy to find.
 
 ## Changing or revoking the secret
 

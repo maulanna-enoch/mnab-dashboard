@@ -2,7 +2,9 @@
 //
 // Shows what's left of today's soft budget and of this budget week, from
 // GET /api/cashflow-summary?action=widget. Home Screen: small or medium.
-// Lock Screen: rectangular, inline or circular. Tapping it opens MNAB Home.
+// Lock Screen: rectangular, inline or circular.
+// Taps: medium opens MNAB Home, and its ↻ refreshes. Small and Lock Screen
+// widgets have one tap area only, so tapping them refreshes.
 
 // ---- Fill these in -------------------------------------------------------
 const BASE_URL = 'https://mnab-dashboard.vercel.app';
@@ -20,6 +22,9 @@ const C = {
   negative: Color.dynamic(new Color('#dc2626'), new Color('#e24b4a')),
 };
 const CACHE = 'mnab-widget-cache.json';
+// Runs this script again in the Scriptable app, which fetches fresh numbers.
+// iOS has no silent widget button for Scriptable, so this opens the app briefly.
+const REFRESH_URL = 'scriptable:///run/' + encodeURIComponent(Script.name()) + '?refresh=1';
 
 function rp(n) {
   const abs = Math.abs(Math.round(n));
@@ -88,13 +93,25 @@ function block(stack, title, amount, sub, big) {
   return s;
 }
 
-function footer(w, res) {
+// mode 'button': a ↻ on the right with its own tap area (medium only: small
+// widgets ignore per-element links). mode 'hint': a ↻ before the time, as the
+// whole small widget refreshes on tap.
+function footer(w, res, mode) {
   const f = w.addStack();
+  f.centerAlignContent();
   const when = res.data && res.data.updatedAt ? new Date(res.data.updatedAt) : null;
   const df = new DateFormatter();
   df.useNoDateStyle();
   df.useShortTimeStyle();
-  addLabel(f, (res.stale ? '⚠︎ ' : '') + (when ? df.string(when) : ''), 10, C.muted);
+  const time = when ? df.string(when) : '';
+  addLabel(f, (res.stale ? '⚠︎ ' : '') + (mode === 'hint' ? '↻ ' : '') + time, 10, C.muted);
+  if (mode === 'button') {
+    f.addSpacer();
+    const b = f.addStack();
+    b.url = REFRESH_URL;
+    b.setPadding(2, 10, 2, 2);
+    addLabel(b, '↻', 15, C.muted, 'bold');
+  }
 }
 
 function daysText(week) {
@@ -108,32 +125,32 @@ function weekSub(wk, withRange) {
 }
 
 // No today figure (daily budget off, or the week is already over): the week alone, big.
-function weekOnly(w, d, res, withRange) {
+function weekOnly(w, d, res, withRange, mode) {
   block(w, 'This week', d.week.left, weekSub(d.week, withRange), true);
   w.addSpacer();
-  footer(w, res);
+  footer(w, res, mode);
 }
 
 function homeSmall(w, d, res) {
   const t = d.today;
-  if (!t) return weekOnly(w, d, res, false);
+  if (!t) return weekOnly(w, d, res, false, 'hint');
   block(w, 'Today', t.left, 'of ' + rp(t.budget), true);
   w.addSpacer();
   block(w, 'This week', d.week.left, weekSub(d.week, false), false);
   w.addSpacer(4);
-  footer(w, res);
+  footer(w, res, 'hint');
 }
 
 function homeMedium(w, d, res) {
   const t = d.today;
-  if (!t) return weekOnly(w, d, res, true);
+  if (!t) return weekOnly(w, d, res, true, 'button');
   const row = w.addStack();
   row.centerAlignContent();
   block(row, 'Today', t.left, 'of ' + rp(t.budget), true);
   row.addSpacer();
   block(row, 'This week', d.week.left, weekSub(d.week, true), true);
   w.addSpacer();
-  footer(w, res);
+  footer(w, res, 'button');
 }
 
 function lockRect(w, d) {
@@ -162,10 +179,11 @@ async function build() {
   const res = await load();
   const family = config.widgetFamily || 'medium';
   const w = new ListWidget();
-  w.url = BASE_URL + '/';
+  const lock = family.startsWith('accessory');
+  // One tap area on small and Lock Screen widgets: make it refresh.
+  w.url = lock || family === 'small' ? REFRESH_URL : BASE_URL + '/';
   // Ask iOS to refresh in ~15 min; iOS decides the real timing.
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
-  const lock = family.startsWith('accessory');
   if (!lock) {
     w.backgroundColor = C.bg;
     w.setPadding(14, 14, 12, 14);
