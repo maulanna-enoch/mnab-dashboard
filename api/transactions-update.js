@@ -4,22 +4,19 @@ const {
   dateToSerial,
   getHeaderMap,
   columnLetter,
-  upsertPayee,
   getSheetGridId,
   fetchPayeeRows,
   writeTransactionKind,
   fetchTransactionRows,
   ensureTransactionsColumns,
   fetchCategoryContext,
-  writeTransactionCategory,
-  writeTransactionSpread,
-  writeTransactionSteal,
   fetchSplitRows,
 } = require('./_lib/sheets');
 const { saveSplit, SplitError } = require('./_lib/split-store');
+const { readSaveContext, planCategoryForEdit, planKindForEdit, cellRanges, payeeUpsert, payeeCoords, SPREAD_WEEKS_COLUMN, STEAL_COLUMN } = require('./_lib/txn-save');
 const { setCleared } = require('./_lib/cleared');
 const { parseSpreadWeeks } = require('./_lib/week');
-const { categoryForSave, categoryCells, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
+const { categoryForSave, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
 const { kindForSave, planBulkKind, payeeKindMap, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
 // Shared with the browser bulk bar so the confirm text and the server agree.
 const { canMatch, pickKeeper, resultingBillId } = require('../public/shared/txn-match.js');
@@ -156,52 +153,12 @@ async function saveSplitAction(body) {
   }
 }
 
-// Category system C3: re-derives Category / Category Rule for a row that
-// was just saved. Like rewriteKind() it reads the row's current Transfer,
-// Source ID and stored category first, so a hand-set category survives the
-// edit paths that never mention it (inline cell edits, swipe-to-clear,
-// bulk actions); categoryManual true / false in the body sets / clears it.
-// Only writes when the cells would change.
-async function rewriteCategory(sheets, spreadsheetId, headerMap, rowNumber, row, body) {
-  const [resp, ctx] = await Promise.all([
-    sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: `transactions!A${rowNumber}:AZ${rowNumber}`,
-      valueRenderOption: 'UNFORMATTED_VALUE',
-    }),
-    fetchCategoryContext(sheets),
-  ]);
-  const current = (resp.data.values && resp.data.values[0]) || [];
-  const cell = (name) => {
-    const idx = headerMap[name];
-    const v = idx === undefined ? '' : current[idx];
-    return v === undefined || v === null ? '' : v;
-  };
-  const transferRaw = cell('Transfer');
-  const isTransfer = transferRaw === true || transferRaw === 'TRUE' || transferRaw === 'true';
-  const billId = Object.prototype.hasOwnProperty.call(body, 'billId')
-    ? (normalizeBillId(body.billId) || '')
-    : String(cell(BILL_ID_COLUMN)).trim();
-  const stored = { storedCategory: String(cell(CATEGORY_COLUMN)).trim(), storedCategoryRule: String(cell(CATEGORY_RULE_COLUMN)).trim() };
-  const result = categoryForSave(
-    { type: row[1], isTransfer, billId, notes: row[10], payee: row[0] },
-    { category: body.category, categoryManual: body.categoryManual },
-    stored,
-    ctx,
-  );
-  const cells = categoryCells(result);
-  const unchanged = headerMap[CATEGORY_COLUMN] !== undefined && headerMap[CATEGORY_RULE_COLUMN] !== undefined &&
-    stored.storedCategory === cells.category && stored.storedCategoryRule === cells.rule;
-  if (!unchanged) await writeTransactionCategory(sheets, headerMap, rowNumber, cells);
-  return result;
-}
-
 // WS1: re-derives and writes Kind / Kind Rule (and Source ID, when the
 // request links or unlinks a bill) for a row that was just saved. Reads the
 // row's current Transfer / Kind / Source ID first, so a hand-set Kind or a
 // bill link survives the many edit paths that never mention them (inline
 // cell edits, swipe-to-clear, bulk actions).
-// categoryResult: rewriteCategory()'s result for the same save, if it ran
+// categoryResult: the category decision for the same save, if one was made
 // -- its offset flag makes an Income row Variable. Without it (it failed,
 // or the path never touches category) the row's category is re-derived
 // here, so the stored Kind still matches what readers compute.
@@ -471,107 +428,90 @@ module.exports = async (req, res) => {
 
     const sheets = getWriteSheetsClient();
     const spreadsheetId = process.env.SHEET_ID;
+    const body = req.body || {};
+
+    // One read round, then one write round (api/_lib/txn-save.js): the
+    // header, this row, Categories, Payees and bills come back in one
+    // batchGet; the row, Pending, Category, Kind, Spread Weeks and Steal go
+    // out in one values.batchUpdate, with the Payees registry write beside
+    // it. Before, this was 8–12 Sheets calls one after another.
+    const saveCtx = await readSaveContext(sheets, { rowNumber });
+    const { headerMap } = saveCtx;
 
     // Issue #89: *saving* a transaction through ANY path here (full-sheet
     // edit, inline cell edit, keyboard row edit -- every one of them funnels
     // through this one endpoint) implicitly means the user has reviewed and
-    // confirmed it, regardless of what Cleared ends up being saved as --
-    // saving it back as Uncleared is still a deliberate save, not a no-op,
-    // so Pending must never be left TRUE on a row that's just been saved.
-    // (Originally this was scoped to "saved as Cleared" only; broadened per
-    // the user's follow-up -- see claude/MNAB-live-status.md.) Mirrors the
-    // `confirmPending` action's graceful-no-op handling above: Pending is a
-    // self-provisioned column (see EmailImport.gs / issue #38) that may not
-    // exist on this sheet yet, in which case there's nothing to clear.
-    const headerMap = await getHeaderMap(sheets, spreadsheetId, 'transactions');
-    const pendingCol = headerMap['Pending'] !== undefined ? columnLetter(headerMap['Pending']) : null;
-
-    if (pendingCol) {
-      await sheets.spreadsheets.values.batchUpdate({
-        spreadsheetId,
-        requestBody: {
-          valueInputOption: 'RAW',
-          data: [
-            { range: `transactions!A${rowNumber}:K${rowNumber}`, values: [row] },
-            { range: `transactions!${pendingCol}${rowNumber}`, values: [[false]] },
-          ],
-        },
-      });
-    } else {
-      await sheets.spreadsheets.values.update({
-        spreadsheetId,
-        range: `transactions!A${rowNumber}:K${rowNumber}`,
-        valueInputOption: 'RAW',
-        requestBody: { values: [row] },
-      });
+    // confirmed it, regardless of what Cleared ends up being saved as, so
+    // Pending must never be left TRUE on a row that's just been saved.
+    // Pending is a self-provisioned column (see EmailImport.gs / issue #38)
+    // that may not exist on this sheet yet: nothing to clear then.
+    const data = [{ range: `transactions!A${rowNumber}:K${rowNumber}`, values: [row] }];
+    if (headerMap['Pending'] !== undefined) {
+      data.push({ range: `transactions!${columnLetter(headerMap['Pending'])}${rowNumber}`, values: [[false]] });
     }
 
-    // Payee registry upsert (see issue #52, and its edit-mode follow-up):
-    // the transaction form now offers the same location-pin capture/toggle
-    // on an edit as it does on a new transaction, so this endpoint needs
-    // the same best-effort (non-fatal) coordinate write transactions-add.js
-    // already does -- only overwrites the payee's stored Lat/Lon when the
-    // form actually captured a position AND the toggle was left on for
-    // this save; otherwise it's a no-op (existing-payee-row assumed, since
-    // an edit's payee should already exist from whenever the row was
-    // first added).
-    try {
-      const numLat = Number(lat);
-      const numLon = Number(lon);
-      const hasCoords = updatePayeeLocation === true && Number.isFinite(numLat) && Number.isFinite(numLon);
-      await upsertPayee(sheets, {
-        name: payee,
-        lat: hasCoords ? numLat : undefined,
-        lon: hasCoords ? numLon : undefined,
-      });
-    } catch (payeeErr) {
-      console.error('Payee registry upsert failed (non-fatal):', payeeErr);
-    }
-
-    // WS1 Kind and C3 Category -- best-effort, same as the payee upsert
-    // above. Category first: a spending category on an Income row makes
-    // its Kind Variable (an offset).
+    // WS1 Kind and C3 Category -- planned from the row as it was (the
+    // columns they read sit past K, so the A:K write doesn't change them).
+    // Category first: a spending category on an Income row makes its Kind
+    // Variable (an offset). Best-effort: a planning error skips that part.
+    const cells = [];
     let kindResult = null;
     let categoryResult = null;
     try {
-      categoryResult = await rewriteCategory(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {});
+      const cat = planCategoryForEdit(saveCtx, row, body);
+      categoryResult = cat.result;
+      if (cat.changed) {
+        cells.push({ column: CATEGORY_COLUMN, value: cat.cells.category || '' }, { column: CATEGORY_RULE_COLUMN, value: cat.cells.rule || '' });
+      }
     } catch (catErr) {
-      console.error('Category write failed (non-fatal):', catErr);
+      console.error('Category plan failed (non-fatal):', catErr);
     }
     try {
-      kindResult = await rewriteKind(sheets, spreadsheetId, headerMap, rowNumber, row, req.body || {}, categoryResult);
+      const k = planKindForEdit(saveCtx, row, body, categoryResult);
+      kindResult = k.result;
+      cells.push({ column: KIND_COLUMN, value: kindResult.kind }, { column: KIND_RULE_COLUMN, value: kindResult.rule });
+      if (k.billId !== undefined) cells.push({ column: BILL_ID_COLUMN, value: k.billId || '' });
     } catch (kindErr) {
-      console.error('Kind write failed (non-fatal):', kindErr);
+      console.error('Kind plan failed (non-fatal):', kindErr);
     }
 
-    // Spread income / spread expense (api/_lib/week.js). Only touched when
-    // the request says so -- inline cell edits, swipe-to-clear and bulk
-    // actions never send `spreadWeeks`, so they keep whatever is there.
-    // Kept on Income and Expense rows; readers use it only on plain Income
-    // and Variable Expense rows outside an envelope. Best-effort.
+    // Spread income / spread expense (api/_lib/week.js) and Steal
+    // (api/_lib/txn-steals.js): only touched when the request says so --
+    // inline cell edits, swipe-to-clear and bulk actions never send them.
+    // Clearing a column the sheet doesn't have yet is a no-op.
     let spreadResult;
-    const body = req.body || {};
     if (Object.prototype.hasOwnProperty.call(body, 'spreadWeeks')) {
-      try {
-        const n = row[1] === 'Income' || row[1] === 'Expense' ? parseSpreadWeeks(body.spreadWeeks) : null;
-        await writeTransactionSpread(sheets, rowNumber, n);
-        spreadResult = n;
-      } catch (spreadErr) {
-        console.error('Spread Weeks write failed (non-fatal):', spreadErr);
-      }
+      const n = row[1] === 'Income' || row[1] === 'Expense' ? parseSpreadWeeks(body.spreadWeeks) : null;
+      if (n || headerMap[SPREAD_WEEKS_COLUMN] !== undefined) cells.push({ column: SPREAD_WEEKS_COLUMN, value: n || '' });
+      spreadResult = n;
     }
-
-    // Steal (api/_lib/txn-steals.js): same rule, only when sent.
     let stealResult;
     if (Object.prototype.hasOwnProperty.call(body, 'steal')) {
-      try {
-        const on = body.steal === true && row[1] === 'Expense';
-        await writeTransactionSteal(sheets, rowNumber, on);
-        stealResult = on;
-      } catch (stealErr) {
-        console.error('Steal write failed (non-fatal):', stealErr);
-      }
+      const on = body.steal === true && row[1] === 'Expense';
+      if (on || headerMap[STEAL_COLUMN] !== undefined) cells.push({ column: STEAL_COLUMN, value: on ? true : '' });
+      stealResult = on;
     }
+
+    // Any column this sheet doesn't have yet is added first (rare). If that
+    // fails, the row itself still saves, without the extra cells.
+    try {
+      data.push(...await cellRanges(sheets, headerMap, rowNumber, cells));
+    } catch (colErr) {
+      console.error('Column provisioning failed (non-fatal):', colErr);
+      kindResult = null; categoryResult = null; spreadResult = undefined; stealResult = undefined;
+    }
+
+    // Payee registry upsert (see issue #52): only overwrites the payee's
+    // stored Lat/Lon when the form captured a position AND the toggle was
+    // left on; adds the payee if it's new. Best-effort.
+    const payeeP = Promise.resolve()
+      .then(() => payeeUpsert(sheets, saveCtx.payees, { name: payee, ...payeeCoords({ lat, lon, updatePayeeLocation }) }))
+      .catch((payeeErr) => console.error('Payee registry upsert failed (non-fatal):', payeeErr));
+    const rowP = sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId,
+      requestBody: { valueInputOption: 'RAW', data },
+    });
+    await Promise.all([rowP, payeeP]);
 
     res.status(200).json({
       ok: true,
