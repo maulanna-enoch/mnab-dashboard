@@ -67,10 +67,11 @@ const STEAL_TYPE = 'Penarikan RD/Tbgn';
 const INVESTMENTS_TAB = 'Investments';
 const HEADERS = ['Date', 'Account', 'Type', 'Units', 'Price', 'Amount', 'Notes', 'Steal'];
 const TYPES = ['Buy', 'Sell', 'Income', 'Price', 'Value'];
-// A price older than this is flagged; a balance-only account (deposito,
-// SBN) is typically updated monthly, so it gets longer.
-const STALE_DAYS = 7;
-const STALE_DAYS_BALANCE = 35;
+// Value freshness (the account's dot): green up to FRESH_AMBER_DAYS since
+// the last price or value, amber up to FRESH_RED_DAYS, red after that and
+// when there's none. 3x the Accounts page's reconciled windows (7 / 14).
+const FRESH_AMBER_DAYS = 21;
+const FRESH_RED_DAYS = 42;
 const XIRR_MIN_DAYS = 90;
 const HISTORY_MONTHS = 12;
 
@@ -172,6 +173,13 @@ function priceInKindIncome(rows) {
     }
     r.worth = p == null ? null : Math.round(r.units * p);
   });
+}
+
+// '' (green), 'amber' or 'red' for days since the last price / value
+// (null = never).
+function freshnessOf(days) {
+  if (days == null) return 'red';
+  return days > FRESH_RED_DAYS ? 'red' : days > FRESH_AMBER_DAYS ? 'amber' : '';
 }
 
 // One account's state from its rows (sorted by date, then row) up to and
@@ -324,7 +332,7 @@ function computeInvestments(accounts, activities, options = {}) {
       move = { market, added, withdrawn, income, valueBefore: b.value };
     }
     const staleDays = s.asOf ? Math.round(dayNum(today) - dayNum(s.asOf)) : null;
-    const staleAfter = s.holdings ? STALE_DAYS : STALE_DAYS_BALANCE;
+    const freshness = freshnessOf(staleDays);
     return {
       name: a.name,
       type: a.type,
@@ -333,7 +341,8 @@ function computeInvestments(accounts, activities, options = {}) {
       mode: s.holdings ? 'holdings' : 'balance',
       value: value == null ? null : Math.round(value),
       asOf: s.asOf,
-      stale: staleDays != null && staleDays > staleAfter,
+      freshness,
+      stale: staleDays != null && freshness === 'red',
       staleDays,
       units: s.holdings ? Math.round(s.units * 1e6) / 1e6 : null,
       price: s.holdings ? s.price : null,
@@ -870,8 +879,9 @@ module.exports = {
   deleteAccount,
   HEADERS,
   TYPES,
-  STALE_DAYS,
-  STALE_DAYS_BALANCE,
+  FRESH_AMBER_DAYS,
+  FRESH_RED_DAYS,
+  freshnessOf,
   isInvestmentType,
   classOf,
   parseActivities,
