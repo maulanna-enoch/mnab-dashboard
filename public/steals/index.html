@@ -164,6 +164,7 @@
     .sl-row .kind.spent { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
     .sl-cycles.filtered .sl-head, .sl-cycles.filtered .sl-row { grid-template-columns: 64px minmax(0, 2.6fr) minmax(0, 1.4fr) minmax(0, 1fr) 16px; }
     .sl-cycles.filtered .sl-row .am { display: block; }
+    .sl-cycles.filtered .sl-shead, .sl-cycles.filtered .sl-srow { grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "nm mt tk"; }
     .sl-cycles.filtered .sl-row .tk, .sl-cycles.filtered .sl-row .pb, .sl-cycles.filtered .sl-row .ha { display: none; }
     .sl-shead, .sl-srow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "nm mt tk pb nt"; column-gap: 14px; align-items: center; }
     .sl-srow { min-height: 42px; padding: 0; }
@@ -465,27 +466,36 @@
       </button>`;
   }
 
-  // Group by Source: one line per source, flagged transactions together.
+  // Group by Source: one line per source -- a Steals-tab row's Source (else
+  // its Type), a flagged transaction's account (sof). Under a filter the
+  // table is Source · Entries · one amount column.
   function sourcesHtml(list) {
     const by = new Map();
     list.forEach((r) => {
       const k = kindOf(r);
-      const name = r.fromTransaction ? 'Spent from the hole' : (r.source || r.type || '(no source)');
-      if (!by.has(name)) by.set(name, { name, spent: !!r.fromTransaction, out: 0, back: 0, nOut: 0, nBack: 0, nOther: 0 });
-      const g = by.get(name);
+      const name = r.fromTransaction ? (r.sof || '(no account)') : (r.source || r.type || '(no source)');
+      const key = `${r.fromTransaction ? 'tx' : 'log'}|${name}`;
+      if (!by.has(key)) by.set(key, { name, spent: !!r.fromTransaction, out: 0, back: 0, nOut: 0, nBack: 0, nOther: 0 });
+      const g = by.get(key);
       const a = Number(r.amount) || 0;
       if (k === 'back') { g.back += a; g.nBack += 1; } else if (k === 'other') g.nOther += 1; else { g.out += a; g.nOut += 1; }
     });
     const rows = [...by.values()].sort((x, y) => (y.out + y.back) - (x.out + x.back)).map((g) => {
-      const meta = [g.nOut ? `${g.nOut} ${g.spent ? `transaction${g.nOut === 1 ? '' : 's'}` : 'taken'}` : '',
+      const meta = [g.nOut ? `${g.nOut} ${g.spent ? 'spent' : 'taken'}` : '',
         g.nBack ? `${g.nBack} put back` : '', g.nOther ? `${g.nOther} other` : ''].filter(Boolean).join(' · ');
       const net = g.out - g.back;
+      if (filter !== 'all') {
+        const v = g.out + g.back;
+        return `<div class="sl-srow"><span class="nm">${esc(g.name)}</span><span class="mt">${esc(meta)}</span>
+          <span class="pk-amt tk ${filter === 'back' ? 'pk-good' : 'pk-bad'}">${filter === 'back' ? '+' : ''}${esc(rp(v))}</span></div>`;
+      }
       return `<div class="sl-srow"><span class="nm">${esc(g.name)}</span><span class="mt">${esc(meta)}</span>
           <span class="pk-amt tk pk-bad">${g.out ? esc(rp(g.out)) : ''}</span>
           <span class="pk-amt pb pk-good">${g.back ? `+${esc(rp(g.back))}` : ''}</span>
           <span class="pk-amt nt ${net > 0 ? 'pk-bad' : 'pk-good'}">${esc(Money.full(net, { signed: true }))}</span></div>`;
     }).join('');
-    return `<div class="sl-shead" aria-hidden="true"><span>Source</span><span>Entries</span><span class="r">Taken</span><span class="r">Put back</span><span class="r">Net</span></div>${rows}`;
+    const cols = filter === 'all' ? '<span class="r">Taken</span><span class="r">Put back</span><span class="r">Net</span>' : `<span class="r">${KINDS[filter]}</span>`;
+    return `<div class="sl-shead" aria-hidden="true"><span>Source</span><span>Entries</span>${cols}</div>${rows}`;
   }
 
   const sumOf = (list) => list.reduce((t, r) => t + (Number(r.amount) || 0), 0);
