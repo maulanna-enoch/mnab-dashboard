@@ -286,6 +286,8 @@ async function actionWhere(req, res) {
       asOf: q.date ? String(q.date) : undefined,
       category: q.category ? String(q.category) : undefined,
       ...ctx.weekOptions,
+      // Spent from the hole: a month counts it too (tagged).
+      holeRows: ctx.holeRows,
     });
     // A week also brings its allowance view (the Allowance sheet), so the
     // page needs no second request.
