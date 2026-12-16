@@ -951,7 +951,8 @@ async function fetchEnvelopeTabs(sheetsClient) {
 // Returns { settings, settingsWarnings, rows (budget view: split rows
 //           become one row per line), ledgerRows (one per transactions
 //           row), stealRows (flagged items as Steals rows,
-//           txn-steals.js), splitWarnings, envelopes (summary),
+//           txn-steals.js), holeRows (the same items as budget rows,
+//           for Where it went's month), splitWarnings, envelopes (summary),
 //           weekOptions (pass to computeWeek), dayToDayFor(month),
 //           billRows, isCardRow(row), billsFor(month),
 //           envelopesAsOf(asOf) -> applyEnvelopes() as of that date }.
@@ -982,6 +983,7 @@ async function fetchBudgetContext(options = {}) {
     rows,
     ledgerRows,
     stealRows,
+    holeRows: expanded.filter(isStealRow),
     splitWarnings: classified.splitWarnings,
     envelopes: applied.summary,
     weekOptions: applied.weekOptions,

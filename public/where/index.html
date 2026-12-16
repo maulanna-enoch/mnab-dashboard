@@ -59,6 +59,7 @@
   .top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; }
   .pill { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
   .pill.env { border-color: var(--blue); color: var(--blue-text); }
+  .pill.hole { border-color: var(--warn); color: var(--warn); }
   .top:has(.pills) h1 { flex: 0 0 auto; }
   .top .pills { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .line2 .nw, .row-meta .nw, .row-meta .delta { white-space: nowrap; }
@@ -147,6 +148,7 @@
   .row-amt.neg { color: var(--accent); }
   .tag-offset { border: 1px solid var(--accent); color: var(--accent); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .tag-split { border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
+  .tag-hole { background: var(--warn); border: 1px solid var(--warn); color: #fff; border-radius: 999px; padding: 0 6px; font-size: 0.68rem; white-space: nowrap; }
   .tag-pending { border: 1px solid var(--up); color: var(--up); border-radius: 999px; padding: 0 6px; font-size: 0.68rem; }
   .set-btn {
     flex: none; background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--accent);
@@ -462,13 +464,16 @@
   }
 
   // ---- main screen ------------------------------------------------------
-  function mainHeadHtml() {
+  // d (optional): the loaded period, so a month with spending from the
+  // hole also gets a Hole pill.
+  function mainHeadHtml(d) {
+    const holePill = d && d.period === 'month' && d.hole && d.hole.count ? '<span class="pill hole">Hole</span>' : '';
     return `
       <div class="top">
         <a class="icon-btn" href="/" aria-label="Back to Home">${ICON.back}</a>
         <h1>Where it went</h1>
         ${state.period === 'month'
-          ? '<span class="pills"><span class="pill">Weekly budget</span><span class="pill env">Envelopes</span></span>'
+          ? `<span class="pills"><span class="pill">Weekly budget</span><span class="pill env">Envelopes</span>${holePill}</span>`
           : `<span class="pill">${state.period === 'avg' ? 'Variable spending' : 'Weekly budget'}</span>`}
       </div>`;
   }
@@ -519,7 +524,7 @@
           <div class="row-main">
             <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num${c.amount < 0 ? ' neg' : ''}">${esc(rp(c.amount))}</span></div>
             <div class="bar"><span style="width:${barPct(c.amount, maxCat)}%;background:${esc(fill(c.name))}"></span></div>
-            <div class="row-meta"><span class="lhs">${c.envelope ? `<span class="tag-env">${esc(c.envelope)}</span>` : ''}<span class="nw">${txns(c.count)}${pct === null ? (c.amount < 0 ? ' · refunds' : '') : ' · ' + pct + '%'}</span></span>${delta}</div>
+            <div class="row-meta"><span class="lhs">${c.envelope ? `<span class="tag-env">${esc(c.envelope)}</span>` : ''}${c.holeAmount ? '<span class="tag-hole">Hole</span>' : ''}<span class="nw">${txns(c.count)}${pct === null ? (c.amount < 0 ? ' · refunds' : '') : ' · ' + pct + '%'}</span></span>${delta}</div>
           </div>
           ${ICON.chev}
         </a>`;
@@ -560,12 +565,17 @@
       : (isMonth
         ? (d.inProgress ? 'Nothing spent this month yet.' : 'No spending this month.')
         : (d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`));
-    // A month's split between the weekly budget and envelopes.
-    const splitLine = isMonth && env
-      ? `<div class="line2"><span class="nw">Weekly budget ${esc(rp(d.budgetTotal))}</span> · <span class="nw">Envelopes ${esc(rp(env.total))}</span></div>`
+    // A month's split between the weekly budget, envelopes and the hole.
+    const hole = isMonth && d.hole && d.hole.count ? d.hole : null;
+    const splitLine = isMonth && (env || hole)
+      ? `<div class="line2">${[
+        `Weekly budget ${rp(d.budgetTotal)}`,
+        env ? `Envelopes ${rp(env.total)}` : '',
+        hole ? `From the hole ${rp(hole.total)}` : '',
+      ].filter(Boolean).map((t) => `<span class="nw">${esc(t)}</span>`).join(' · ')}</div>`
       : '';
     const note = isMonth
-      ? `Day-to-day spending per pay cycle (25th–24th): Variable spending from the weekly budget and envelopes. Fixed bills, installments and card statement payments are left out; spread expenses count in full in the month bought. Card swipes count on the swipe date; pending and uncleared rows are included.`
+      ? `Variable spending per pay cycle (25th–24th), from the weekly budget, envelopes and the hole (tagged Hole). Fixed bills, installments and card statement payments are left out; spread expenses count in full in the month bought. Card swipes count on the swipe date; pending and uncleared rows are included.`
       : `Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}, and spread expenses come off the allowance instead. Card swipes count on the swipe date; pending and uncleared rows are included.`;
     const list = !cats.length
       ? `<div class="panel"><div class="empty">${emptyMsg}</div></div>`
@@ -578,7 +588,7 @@
       : '';
 
     app.innerHTML = `
-      ${mainHeadHtml()}
+      ${mainHeadHtml(d)}
       ${periodSegHtml()}
       <div class="period">
         <button class="icon-btn" id="prev" aria-label="Previous ${word}">${ICON.back}</button>
@@ -590,7 +600,7 @@
       </div>
       <div class="two-col">
         <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
-          <div class="eyebrow">${d.future ? 'Committed' : (isMonth ? 'Day-to-day spent' : (env ? 'Weekly budget spent' : 'Variable spent'))}</div>
+          <div class="eyebrow">${d.future ? 'Committed' : (isMonth ? (hole ? 'Spent' : 'Day-to-day spent') : (env ? 'Weekly budget spent' : 'Variable spent'))}</div>
           <div class="big-row"><span class="big num">${esc(rp(total))}</span>${deltaHtml(total, d.compare.total, d)}</div>
           ${splitLine}
           ${refundsLine}
@@ -897,7 +907,7 @@
           <div class="txn-day"><div>${esc(fmt(t.date, { weekday: 'short' }))}</div><div>${esc(fmt(t.date, { day: 'numeric' }))}</div></div>
           <div class="row-main">
             <div class="row-name">${esc(Money.payee(t.payee) || '(no payee)')}</div>
-            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}${t.splitLine ? `<span class="tag-split">Split ${t.splitLine}/${t.splitCount}</span>` : ''}${t.splitMemo ? `<span>${esc(t.splitMemo)}</span>` : ''}</span></div>
+            <div class="row-meta"><span class="lhs"><span>${esc(t.sof || '')}</span>${t.isPending ? '<span class="tag-pending">Pending</span>' : ''}${t.offset ? '<span class="tag-offset">Refund</span>' : ''}${t.envelope ? `<span class="tag-env">${esc(t.envelope)}</span>` : ''}${t.hole ? '<span class="tag-hole">Hole</span>' : ''}${t.splitLine ? `<span class="tag-split">Split ${t.splitLine}/${t.splitCount}</span>` : ''}${t.splitMemo ? `<span>${esc(t.splitMemo)}</span>` : ''}</span></div>
             ${t.spread ? `<div class="row-meta spread-note">week ${t.spread.weekNumber} of ${t.spread.weeks} · ${esc(rp(t.spread.total))}</div>` : ''}
           </div>
           <span class="row-amt num${t.amount < 0 ? ' neg' : ''}" style="font-weight:500">${esc(rp(t.amount))}</span>
@@ -919,7 +929,7 @@
             ? (x.envelopeAmount === x.amount
               ? `Paid from the ${esc(x.envelope)} envelope, not the weekly budget`
               : `${esc(rp(x.envelopeAmount))} paid from the ${esc(x.envelope)} envelope, the rest from the weekly budget`)
-            : (share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s ${d.future ? 'committed' : 'weekly-budget'} spending`)} · ${txns(x.count)}</div>
+            : (share === null ? (x.amount < 0 ? 'Refunds outweigh spending here' : `No Variable spending this ${word}`) : `${share}% of this ${word}'s ${d.future ? 'committed' : (d.period === 'month' ? '' : 'weekly-budget ')}spending`)}${x.holeAmount ? ` · ${esc(rp(x.holeAmount))} from the hole` : ''} · ${txns(x.count)}</div>
           <div class="hist-head"><span class="eyebrow" style="font-size:0.75rem">Last ${hist.length} ${word}s</span><span>avg ${esc(rp(avg))}</span></div>
           <div class="hist" role="img" aria-label="${esc(x.name)} spending over the last ${hist.length} ${word}s">
             ${avg ? `<div class="avg" style="bottom:${Math.round((avg / maxH) * 84)}px"></div>` : ''}
