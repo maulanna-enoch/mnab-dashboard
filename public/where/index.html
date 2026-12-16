@@ -56,8 +56,13 @@
   .icon-btn:disabled { color: var(--border); cursor: default; }
   .icon-btn svg { width: 22px; height: 22px; }
   .top .icon-btn { margin-left: -10px; }
-  .top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; min-width: 0; }
+  .top h1 { margin: 0; font-size: 1.3rem; font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; }
   .pill { font-size: 0.75rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  .pill.env { border-color: var(--blue); color: var(--blue-text); }
+  .top:has(.pills) h1 { flex: 0 0 auto; }
+  .top .pills { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .line2 .nw, .row-meta .nw, .row-meta .delta { white-space: nowrap; }
+  .top .pills .pill { padding: 3px 9px; }
 
   .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: var(--card); border-radius: 12px; padding: 4px; }
   .seg button {
@@ -381,9 +386,11 @@
     return d.period === 'month' ? 'month' : 'week';
   }
   function titleFor(d) {
+    // A month is a pay cycle (25th-24th), named after its payday's month.
     if (d.period === 'month') {
       if (d.offset === 0) return 'This month';
-      return fmt(d.start, { month: 'long', year: 'numeric' });
+      if (d.offset === -1) return 'Last month';
+      return d.label || fmt(d.start, { month: 'long', year: 'numeric' });
     }
     if (d.offset === 0) return 'This week';
     if (d.offset === -1) return 'Last week';
@@ -394,7 +401,7 @@
     const a = fmt(d.start, { weekday: 'short', day: 'numeric', month: 'short' });
     const b = fmt(d.end, { weekday: 'short', day: 'numeric', month: 'short' });
     if (d.period === 'month') {
-      const r = fmt(d.start, { day: 'numeric' }) + ' – ' + fmt(d.end, { day: 'numeric', month: 'short', year: 'numeric' });
+      const r = fmt(d.start, { day: 'numeric', month: 'short' }) + ' – ' + fmt(d.end, { day: 'numeric', month: 'short', year: 'numeric' });
       return d.inProgress ? `${r} · day ${d.daysElapsed} of ${d.daysTotal}` : r;
     }
     return `${a} – ${b}`;
@@ -460,7 +467,9 @@
       <div class="top">
         <a class="icon-btn" href="/" aria-label="Back to Home">${ICON.back}</a>
         <h1>Where it went</h1>
-        <span class="pill">${state.period === 'avg' ? 'Variable spending' : 'Weekly budget'}</span>
+        ${state.period === 'month'
+          ? '<span class="pills"><span class="pill">Weekly budget</span><span class="pill env">Envelopes</span></span>'
+          : `<span class="pill">${state.period === 'avg' ? 'Variable spending' : 'Weekly budget'}</span>`}
       </div>`;
   }
   function periodSegHtml() {
@@ -474,6 +483,8 @@
 
   function renderMain(d) {
     const word = periodWord(d);
+    // A month counts envelope spending too; a week only the weekly budget.
+    const isMonth = d.period === 'month';
     const cats = d.categories || [];
     const total = d.total || 0;
     const maxCat = cats.reduce((m, c) => Math.max(m, c.amount), 0) || 1;
@@ -508,7 +519,7 @@
           <div class="row-main">
             <div class="row-head"><span class="row-name">${esc(c.name)}</span><span class="row-amt num${c.amount < 0 ? ' neg' : ''}">${esc(rp(c.amount))}</span></div>
             <div class="bar"><span style="width:${barPct(c.amount, maxCat)}%;background:${esc(fill(c.name))}"></span></div>
-            <div class="row-meta"><span>${txns(c.count)}${pct === null ? (c.amount < 0 ? ' · refunds' : '') : ' · ' + pct + '%'}</span>${delta}</div>
+            <div class="row-meta"><span class="lhs">${c.envelope ? `<span class="tag-env">${esc(c.envelope)}</span>` : ''}<span class="nw">${txns(c.count)}${pct === null ? (c.amount < 0 ? ' · refunds' : '') : ' · ' + pct + '%'}</span></span>${delta}</div>
           </div>
           ${ICON.chev}
         </a>`;
@@ -541,12 +552,21 @@
           </div>
           ${ICON.chev}
         </a>`).join('')).join('') : '';
-    const envSection = env && state.view === 'cat'
+    const envSection = env && state.view === 'cat' && !isMonth
       ? `<h2 class="h2">From envelopes · ${esc(rp(env.total))}</h2><section class="panel list" aria-label="From envelopes">${envRows}</section>`
       : '';
     const emptyMsg = d.future
       ? 'Nothing committed to this week yet.'
-      : (d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`);
+      : (isMonth
+        ? (d.inProgress ? 'Nothing spent this month yet.' : 'No spending this month.')
+        : (d.inProgress ? `Nothing spent from the weekly budget this ${word} yet.` : `No weekly-budget spending this ${word}.`));
+    // A month's split between the weekly budget and envelopes.
+    const splitLine = isMonth && env
+      ? `<div class="line2"><span class="nw">Weekly budget ${esc(rp(d.budgetTotal))}</span> · <span class="nw">Envelopes ${esc(rp(env.total))}</span></div>`
+      : '';
+    const note = isMonth
+      ? `Day-to-day spending per pay cycle (25th–24th): Variable spending from the weekly budget and envelopes. Fixed bills, installments and card statement payments are left out; spread expenses count in full in the month bought. Card swipes count on the swipe date; pending and uncleared rows are included.`
+      : `Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}, and spread expenses come off the allowance instead. Card swipes count on the swipe date; pending and uncleared rows are included.`;
     const list = !cats.length
       ? `<div class="panel"><div class="empty">${emptyMsg}</div></div>`
       : (state.view === 'payee'
@@ -570,8 +590,9 @@
       </div>
       <div class="two-col">
         <section class="panel" aria-label="Summary" style="position:sticky;top:12px">
-          <div class="eyebrow">${d.future ? 'Committed' : (env ? 'Weekly budget spent' : 'Variable spent')}</div>
+          <div class="eyebrow">${d.future ? 'Committed' : (isMonth ? 'Day-to-day spent' : (env ? 'Weekly budget spent' : 'Variable spent'))}</div>
           <div class="big-row"><span class="big num">${esc(rp(total))}</span>${deltaHtml(total, d.compare.total, d)}</div>
+          ${splitLine}
           ${refundsLine}
           ${total ? `<div class="stack" role="img" aria-label="Share of spending by category">${stack}</div><div class="legend">${legend}</div>` : ''}
           ${alwRow}
@@ -585,7 +606,7 @@
           ${envSection}
         </div>
       </div>
-      <p class="note">Counts what the weekly budget counts: Variable spending only, so fixed bills, installments and card statement payments are left out, spending paid from an envelope is listed apart${state.view === 'payee' && env ? ' (not in Top payees)' : ''}, and spread expenses come off the allowance instead. Card swipes count on the swipe date; pending and uncleared rows are included.${uncatNote}</p>`;
+      <p class="note">${note}${uncatNote}</p>`;
     bindCommon();
   }
 
