@@ -1516,8 +1516,8 @@
         const asOf = row.querySelector('[data-invest-asof]');
         const m = a && a.asOf ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.asOf) : null;
         asOf.textContent = m ? `as of ${m[3]}/${m[2]}/${m[1]}` : 'No value yet';
-        // Value freshness, like Reconciled: green up to 21 days since the
-        // last price / value, amber up to 42, red after and never
+        // Value freshness, like Reconciled: green up to 14 days since the
+        // last price / value, amber up to 28, red after and never
         // (freshnessOf in api/_lib/investments.js).
         const fresh = investFreshLabel(a);
         const dot = row.querySelector('[data-invest-dot]');

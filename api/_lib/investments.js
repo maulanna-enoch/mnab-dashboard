@@ -69,9 +69,9 @@ const HEADERS = ['Date', 'Account', 'Type', 'Units', 'Price', 'Amount', 'Notes',
 const TYPES = ['Buy', 'Sell', 'Income', 'Price', 'Value'];
 // Value freshness (the account's dot): green up to FRESH_AMBER_DAYS since
 // the last price or value, amber up to FRESH_RED_DAYS, red after that and
-// when there's none. 3x the Accounts page's reconciled windows (7 / 14).
-const FRESH_AMBER_DAYS = 21;
-const FRESH_RED_DAYS = 42;
+// when there's none. 2x the Accounts page's reconciled windows (7 / 14).
+const FRESH_AMBER_DAYS = 14;
+const FRESH_RED_DAYS = 28;
 const XIRR_MIN_DAYS = 90;
 const HISTORY_MONTHS = 12;
 
