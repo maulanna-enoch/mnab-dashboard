@@ -2284,8 +2284,8 @@
   // C on a highlighted row toggles Cleared/Uncleared directly -- no full
   // row-edit session and no confirmation dialog (issue #88), mirroring the
   // Transactions page. Instant, like the status column and the swipe: the
-  // row is patched in place, so the highlight stays put. Transfer legs are
-  // skipped by the caller -- undo-payment is the way to unwind one.
+  // row is patched in place, so the highlight stays put. Transfer legs
+  // included: Cleared is per leg, so it never touches the linked pair.
   function dtxKbdHandleClear(txn) {
     toggleDetailCleared(txn);
   }
@@ -2574,10 +2574,9 @@
 
       // Instant: flips on mouse-down, saves in the background
       // (shared/cleared-toggle.js), no refetch or re-render. Linked
-      // transfer legs: use the pencil button's undo-payment menu instead.
-      ClearedToggle.bindTap(row.querySelector('td.dtx-status-col'), () => {
-        if (!isLinkedLeg(txn)) toggleDetailCleared(txn);
-      });
+      // transfer legs too: Cleared is per leg (only this row's cell is
+      // written, api/_lib/cleared.js), so it can't desync the pair.
+      ClearedToggle.bindTap(row.querySelector('td.dtx-status-col'), () => toggleDetailCleared(txn));
 
       row.querySelector('.dtx-open-btn').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -4319,9 +4318,8 @@
         const txn = dtxCurrentHighlightedTxn();
         if (!txn) return;
         e.preventDefault();
-        // Transfer legs: use Enter's undo-payment menu (or the pencil
-        // button) instead -- same as the status column's own click handler.
-        if (isLinkedLeg(txn)) return;
+        // Transfer legs clear too -- Cleared is per leg, like the status
+        // column's own tap handler.
         dtxKbdHandleClear(txn);
       } else if (e.key === 'Backspace') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Delete)
