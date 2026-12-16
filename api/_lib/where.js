@@ -45,6 +45,12 @@
 // does). `envelopes` still says how much of the total came from envelopes,
 // and `budgetTotal` how much from the weekly budget.
 //
+// Spent from the hole (api/_lib/txn-steals.js): flagged items are out of
+// the weekly budget and envelopes, so a week never sees them. A month
+// counts them too (options.holeRows, fetchBudgetContext().holeRows), whole
+// on their date, each line `hole: true`; `hole` totals them and each
+// category says how much of it was (`holeAmount`).
+//
 // Spread expenses (api/_lib/week.js spreadExpenseLines): since Dec 2026 a
 // spread purchase's weekly parts come off each week's allowance and are not
 // spending, exactly as the weekly budget counts them -- so they're left out
@@ -88,14 +94,15 @@ function byCategory(lines, withEnvelope) {
   const map = new Map();
   lines.forEach((l) => {
     const name = lineCategory(l);
-    const c = map.get(name) || { name, group: l.category ? (l.categoryGroup || null) : null, amount: 0, count: 0, envs: new Set(), envAmount: 0 };
+    const c = map.get(name) || { name, group: l.category ? (l.categoryGroup || null) : null, amount: 0, count: 0, envs: new Set(), envAmount: 0, holeAmount: 0 };
     c.amount += l.amount;
     c.count += 1;
     if (l.envelope) { c.envs.add(l.envelope); c.envAmount += l.amount; }
+    if (l.hole) c.holeAmount += l.amount;
     map.set(name, c);
   });
-  return Array.from(map.values()).map(({ envs, envAmount, ...c }) => (withEnvelope
-    ? { ...c, envelope: envs.size ? [...envs].join(', ') : null, envelopeAmount: envAmount }
+  return Array.from(map.values()).map(({ envs, envAmount, holeAmount, ...c }) => (withEnvelope
+    ? { ...c, envelope: envs.size ? [...envs].join(', ') : null, envelopeAmount: envAmount, holeAmount }
     : c)).sort((a, b) => {
     if ((a.name === UNCATEGORISED) !== (b.name === UNCATEGORISED)) return a.name === UNCATEGORISED ? 1 : -1;
     return b.amount - a.amount || a.name.localeCompare(b.name);
@@ -183,7 +190,10 @@ function computeWhere(rows, settings, options = {}) {
   // What the period counts: a week, the weekly budget's lines; a month,
   // every day-to-day line, spread purchases whole on their date.
   const isMonth = period === 'month';
-  const counted = isMonth ? budgetRaw.concat(envAll) : all;
+  const holeAll = isMonth && Array.isArray(options.holeRows)
+    ? variableLines(options.holeRows).lines.map((l) => ({ ...l, hole: true }))
+    : [];
+  const counted = isMonth ? budgetRaw.concat(envAll, holeAll) : all;
   const pool = isMonth ? counted : everything;
 
   const cur = periodBounds(period, today, offset, weekStartIndex);
@@ -275,7 +285,9 @@ function computeWhere(rows, settings, options = {}) {
     count: lines.length,
     // How much of total came from the weekly budget (a month also counts
     // envelopes; a week counts only this).
-    budgetTotal: isMonth ? sum(lines.filter((l) => !l.envelope)) : sum(lines),
+    budgetTotal: isMonth ? sum(lines.filter((l) => !l.envelope && !l.hole)) : sum(lines),
+    // Spent from the hole this period (a month only; a week never counts it).
+    hole: (() => { const h = lines.filter((l) => l.hole); return { total: sum(h), count: h.length }; })(),
     compare: {
       start: isoFromDay(prev.start),
       end: isoFromDay(prevEnd),
@@ -330,6 +342,7 @@ function computeWhere(rows, settings, options = {}) {
       // weekly budget), and how much of it came from there.
       envelope: mineEnvelopes.length ? mineEnvelopes.join(', ') : null,
       envelopeAmount: sum(mine.filter((l) => l.envelope)),
+      holeAmount: sum(mine.filter((l) => l.hole)),
       history,
       payees: byPayee(mine).map(({ category, ...p }) => p),
       transactions: mine
