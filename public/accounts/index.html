@@ -110,7 +110,6 @@
   .acct-balance.positive { color: var(--accent); }
   .acct-num, .acct-recon { display: none; }
   .acct-sub { font-size: 0.7rem; color: var(--muted); font-weight: 400; margin-top: 2px; }
-  .acct-sub.stale { color: var(--uncleared); }
   /* Reconciled freshness: green up to 7 days, amber up to 14, red after
      (and never). The full "Last reconciled …" text is the dot's title. */
   .acct-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
@@ -1361,7 +1360,7 @@
 
     els.invest.innerHTML = groups.invest.map((a, i) => `<div class="acct-row" data-invest="${escAcct(a.name)}" data-i="${i}">
         <button type="button" class="acct-handle" data-i="${i}" tabindex="-1" aria-label="Move ${escAcct(a.name)}. Arrow keys move it.">${ACCT_GRIP}</button>
-        <span class="acct-dot none"></span>
+        <span class="acct-dot none" data-invest-dot></span>
         <div class="acct-name">${escAcct(a.name)}</div>
         <div class="acct-balance"><span data-invest-value>…</span><div class="acct-sub" data-invest-asof></div></div>
         <div class="acct-num"></div><div class="acct-num"></div>
@@ -1498,6 +1497,14 @@
   }
 
   // Values for the Investments section (GET ?action=investments).
+  function investFreshLabel(a) {
+    if (!a || !a.asOf || a.staleDays == null) return { text: 'No value yet', short: 'Never', level: 'red' };
+    const d = a.staleDays;
+    const rel = d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+    const short = d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d}d ago`;
+    return { text: `Value updated ${rel}`, short, level: a.freshness || '' };
+  }
+
   async function loadInvestmentValues() {
     try {
       const res = await fetch('/api/accounts-list?action=investments', { cache: 'no-store' });
@@ -1509,9 +1516,18 @@
         const asOf = row.querySelector('[data-invest-asof]');
         const m = a && a.asOf ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(a.asOf) : null;
         asOf.textContent = m ? `as of ${m[3]}/${m[2]}/${m[1]}` : 'No value yet';
-        asOf.classList.toggle('stale', !!(a && a.stale));
+        // Value freshness, like Reconciled: green up to 14 days since the
+        // last price / value, amber up to 28, red after and never
+        // (freshnessOf in api/_lib/investments.js).
+        const fresh = investFreshLabel(a);
+        const dot = row.querySelector('[data-invest-dot]');
+        dot.className = `acct-dot ${fresh.level}`;
+        dot.title = fresh.text;
         const wide = row.querySelector('[data-invest-asof-wide]');
-        if (wide) { wide.textContent = asOf.textContent; wide.style.color = a && a.stale ? 'var(--uncleared)' : ''; }
+        if (wide) {
+          wide.title = fresh.text;
+          wide.innerHTML = `<span>${fresh.short}</span><span class="acct-dot ${fresh.level}"></span>`;
+        }
       });
     } catch (err) {
       document.querySelectorAll('#acct-list-invest [data-invest-value]').forEach((el) => { el.textContent = '–'; });

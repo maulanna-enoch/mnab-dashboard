@@ -108,12 +108,23 @@
   .iv-gbar i { display: block; height: 100%; background: var(--gc); border-radius: 2px; }
   .iv-gcard.none .iv-ghr .n { color: var(--muted); }
   .iv-cols { display: none; }
+  /* Value freshness (api/_lib/investments.js freshnessOf): green up to 14
+     days since the last price / value, amber up to 28, red after (and
+     never). Same colours and place as the Accounts page's reconciled dot:
+     at the row's right end, with "5d ago" beside it from 1024px. */
+  .iv-fresh { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+  .sub > .iv-fresh { margin-right: 8px; }
+  .iv-upd { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 7px; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+  .iv-ago { display: none; }
+  .iv-fresh.amber { background: var(--yellow); }
+  .iv-fresh.red { background: var(--negative); }
   .iv-row .pk-amt > small:empty { display: none; }
   /* From 1024px: one line per account, in columns
      Account · Holding · Value · Gain · chevron. Group headers and the
      column header use the same grid so subtotals sit under Value. */
   @media (min-width: 1024px) {
-    .iv-row, .iv-cols, .iv-ghr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr) 16px; gap: 16px; align-items: center; }
+    .iv-row, .iv-cols, .iv-ghr { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.7fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr); gap: 16px; align-items: center; }
+    .iv-ago { display: inline; }
     .iv-row { min-height: 44px; padding: 8px 0; }
     .iv-row .pk-main, .iv-row .pk-amt { display: contents; }
     .iv-row .pk-name { font-size: 0.9rem; }
@@ -121,6 +132,8 @@
     .iv-row .pk-meta > span:last-child { overflow: hidden; text-overflow: ellipsis; }
     .iv-row .pk-amt > .iv-amt, .iv-row .pk-amt > small { text-align: right; white-space: nowrap; }
     .iv-row .pk-amt > small { display: block; margin-top: 0; font-size: 0.82rem; }
+    /* Keep an empty Gain cell, so Updated stays in its own column. */
+    .iv-row .pk-amt > small:empty { display: block; }
     .iv-cols { padding: 10px 0 6px; border-bottom: 1px solid var(--line); font-size: 0.7rem; color: var(--muted); }
     .iv-cols span:nth-child(n+3) { text-align: right; }
     .iv-gh { padding: 12px 0 10px; }
@@ -289,7 +302,7 @@
 
   function accountsListHtml() {
     const list = data.accounts.slice();
-    const cols = '<div class="iv-cols" aria-hidden="true"><span>Account</span><span>Holding</span><span>Value</span><span>Gain</span><span></span></div>';
+    const cols = '<div class="iv-cols" aria-hidden="true"><span>Account</span><span>Holding</span><span>Value</span><span>Gain</span><span>Updated</span></div>';
     const flat = (rows) => `<div class="pk-panel list">${cols}${rows.map((a) => rowHtml(a, true)).join('')}</div>`;
     if (sortBy === 'name') return flat(list.sort(byName));
     if (sortBy !== 'purpose') return flat(list.sort(bySize));
@@ -388,11 +401,27 @@
     return a.asOf ? `Value as of ${dmy(a.asOf)}` : 'No value yet';
   }
 
+  // The freshness dot; its title says how old the value is.
+  function freshText(a) {
+    if (!a.asOf) return 'No value yet';
+    const d = a.staleDays;
+    return d <= 0 ? 'Updated today' : d === 1 ? 'Updated yesterday' : `Updated ${d} days ago`;
+  }
+  function freshShort(a) {
+    if (!a.asOf) return 'Never';
+    const d = a.staleDays;
+    return d <= 0 ? 'Today' : d === 1 ? 'Yesterday' : `${d}d ago`;
+  }
+  function freshDot(a) {
+    const t = freshText(a);
+    return `<i class="iv-fresh ${a.freshness || ''}" title="${t}" role="img" aria-label="${t}"></i>`;
+  }
+
   function rowHtml(a, showPurpose) {
-    const stale = a.stale ? ` <span style="color:var(--warn)">· ${a.staleDays} days old</span>` : '';
     return `<button class="pk-row iv-row" data-acct="${esc(a.name)}">
-        <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta">${showPurpose && a.purpose ? tag(a.purpose) : ''}<span>${esc(priceLine(a))}${stale}</span></div></div>
-        <div class="pk-amt">${amt(money(a.value))}<small class="${a.gain ? goodBad(a.gain) : ''}">${a.gain ? amt(money(a.gain, true)) : ''}</small></div>${icon.chev}
+        <div class="pk-main"><div class="pk-name">${esc(a.name)}</div><div class="pk-meta">${showPurpose && a.purpose ? tag(a.purpose) : ''}<span>${esc(priceLine(a))}</span></div></div>
+        <div class="pk-amt">${amt(money(a.value))}<small class="${a.gain ? goodBad(a.gain) : ''}">${a.gain ? amt(money(a.gain, true)) : ''}</small></div>
+        <div class="iv-upd"><span class="iv-ago">${freshShort(a)}</span>${freshDot(a)}</div>
       </button>`;
   }
 
@@ -407,7 +436,7 @@
 
   function accountHtml(a) {
     const holdings = a.mode === 'holdings';
-    const stale = a.stale ? `<span style="color:var(--warn)"> · ${a.staleDays} days old</span>` : '';
+    const stale = a.freshness && a.asOf ? `<span style="color:var(--muted)"> · ${a.staleDays} days old</span>` : '';
     const stats = holdings
       ? `<div>Avg cost<strong>${a.avgCost == null ? '–' : esc(num(a.avgCost, 2))}</strong></div>`
       : `<div>Contributed<strong>${amt(money(a.contributed))}</strong></div>`;
@@ -430,7 +459,7 @@
         <div class="iv-name"><span style="font-size:1.1rem;font-weight:600">${esc(a.name)}</span><button class="pk-pill" data-edit-acct>Edit</button></div>
         <div class="sub" style="margin-top:2px">${esc([a.type, a.purpose, holdings ? 'units × price' : 'balance'].filter(Boolean).join(' · '))}</div>
         <div class="big" style="margin-top:12px">${a.value == null ? '–' : amt(esc(rp(a.value)))}</div>
-        <div class="sub">${esc(priceLine(a))}${stale}</div>
+        <div class="sub">${freshDot(a)}${esc(priceLine(a))}${stale}</div>
         <div class="iv-stats">
           ${stats}
           <div>Gain<strong class="${goodBad(a.gain)}">${a.gain == null ? '–' : amt(money(a.gain, true))}</strong></div>

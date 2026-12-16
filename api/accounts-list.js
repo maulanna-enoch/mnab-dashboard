@@ -52,7 +52,7 @@ async function actionInvestments(req, res) {
   const accounts = investments.accountsFromValues(await fetchTabWithHeader(getSheetsClient(), `'${investments.ACCOUNTS_TAB}'!A1:AZ`));
   const data = await readInvestments(accounts, { today, since });
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ ...data, types: investments.TYPES, staleDays: investments.STALE_DAYS, updatedAt: new Date().toISOString() });
+  res.status(200).json({ ...data, types: investments.TYPES, freshDays: { amber: investments.FRESH_AMBER_DAYS, red: investments.FRESH_RED_DAYS }, updatedAt: new Date().toISOString() });
 }
 
 async function actionInvestmentWrite(req, res, action) {
