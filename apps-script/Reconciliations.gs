@@ -222,9 +222,11 @@ function buildDialogHtml(accounts) {
     <label for="addDate">Date</label>
     <input type="date" id="addDate">
 
-    <label for="addMonth">Billing month</label>
-    <input type="month" id="addMonth">
-    <p class="muted" style="margin-top:2px;">Defaults to a guess (day 1&ndash;12 of the month &rarr; that month, later &rarr; the next month) since statement cycles don't line up with calendar months &mdash; override if that's wrong for this one.</p>
+    <div id="addMonthGroup">
+      <label for="addMonth">Billing month</label>
+      <input type="month" id="addMonth">
+      <p class="muted" style="margin-top:2px;">Defaults to a guess (day 1&ndash;12 of the month &rarr; that month, later &rarr; the next month) since statement cycles don't line up with calendar months &mdash; override if that's wrong for this one.</p>
+    </div>
 
     <label for="addAmount">Amount</label>
     <input type="text" id="addAmount" placeholder="e.g. 150000">
@@ -375,33 +377,16 @@ function buildDialogHtml(accounts) {
     if (proceed) insertAdjustment(statementAmount);
   }
 
-  // Rough default only -- statement cycles vary per account and there's no
-  // firm cutoff, so this is a starting guess the "Billing month" field lets
-  // you override, not an authoritative rule. Two heuristics depending on the
-  // account (mirrors public/shared/transaction-form.js's
-  // guessBillingMonth() in the dashboard repo):
-  //   - Credit cards (isCash falsy): day 1-12 -> that same month, day 13+ ->
-  //     the next month.
-  //   - Cash/bank accounts (isCash truthy): statement cycle runs the 25th of
-  //     a month through the 24th of the next one, named after the month it
-  //     starts in -- day 1-24 belongs to the previous month, day 25+ belongs
-  //     to this one.
-  // Snap to day 1 before adjusting the month in both branches -- otherwise a
-  // late day-of-month can overflow (e.g. Aug 31 + 1 month lands in October,
-  // not September; Jan 31 - 1 month lands on Jan 3, not December).
+  // Only credit cards have billing months; other accounts leave it blank.
+  // Card guess: day 1-12 -> that month, 13+ -> the next (snap to day 1
+  // first, or Aug 31 rolls into October). Mirrors the dashboard's
+  // TransactionForm.guessBillingMonth().
   function guessBillingMonth(dateStr, isCash) {
+    if (isCash || !dateStr) return '';
     const d = new Date(dateStr + 'T00:00:00');
-    if (isCash) {
-      if (d.getDate() < 25) {
-        d.setDate(1);
-        d.setMonth(d.getMonth() - 1);
-      } else {
-        d.setDate(1);
-      }
-    } else if (d.getDate() > 12) {
-      d.setDate(1);
-      d.setMonth(d.getMonth() + 1);
-    }
+    const day = d.getDate();
+    d.setDate(1);
+    if (day > 12) d.setMonth(d.getMonth() + 1);
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
   }
 
@@ -418,6 +403,7 @@ function buildDialogHtml(accounts) {
     document.getElementById('addType').value = 'Expense';
     document.getElementById('addDate').value = lastCalc.asOfDate;
     document.getElementById('addMonth').value = guessBillingMonth(lastCalc.asOfDate, currentAccountIsCash());
+    document.getElementById('addMonthGroup').style.display = currentAccountIsCash() ? 'none' : ''; // cards only
     addMonthTouched = false;
     document.getElementById('addForm').style.display = 'block';
   }
@@ -519,7 +505,7 @@ function buildDialogHtml(accounts) {
 
     if (!name) { alert('Enter a name for the transaction.'); return; }
     if (!dateStr) { alert('Pick a date.'); return; }
-    if (!monthStr) { alert('Pick a billing month.'); return; }
+    if (!monthStr && !currentAccountIsCash()) { alert('Pick a billing month.'); return; }
     if (isNaN(amount) || amount <= 0) { alert('Enter a positive amount.'); return; }
 
     // Only a FUTURE date is a problem now. There used to be a tooOld check
@@ -766,21 +752,12 @@ function rc_addTransaction(accountName, name, type, dateStr, amount, monthStr) {
 
     const ss = SpreadsheetApp.getActiveSpreadsheet();
 
-    // monthStr ("YYYY-MM") comes from the dialog's editable "Billing month"
-    // field -- falls back to the day-of-month guess if it's missing for any
-    // reason, but the field should always be filled in by the client. Which
-    // guess heuristic applies depends on whether accountName is a cash
-    // account or a credit card.
-    let month = monthStr ? parseISOMonth(monthStr) : null;
-    if (!month) {
-      const accountsSheet = ss.getSheetByName(RECONCILE_CONFIG.accountsSheet);
-      const account = getAccountRows(accountsSheet).find(
-        (a) => a.name.toLowerCase() === String(accountName).toLowerCase()
-      );
-      const isCash = !((account && account.type) || '').toLowerCase().includes('credit');
-      month = billingMonthForDate(date, isCash);
+    // Blank off cards; on a card, the dialog's "Billing month" or the guess.
+    let month = '';
+    if (isCreditCardAccount(accountName)) {
+      month = monthStr ? parseISOMonth(monthStr) : billingMonthForDate(date, false);
+      if (!month) return { error: 'Invalid billing month.' };
     }
-    if (!month) return { error: 'Invalid billing month.' };
 
     const txnSheet = ss.getSheetByName(RECONCILE_CONFIG.transactionsSheet);
     if (!txnSheet) return { error: `Couldn't find sheet "${RECONCILE_CONFIG.transactionsSheet}"` };
@@ -1341,9 +1318,7 @@ function appendAdjustmentRow(txnSheet, colIndex, { account, type, amount, date, 
   if ('Income/Expense' in colIndex) row[colIndex['Income/Expense']] = type;
   if ('SOF' in colIndex) row[colIndex['SOF']] = account;
   if ('Date' in colIndex) row[colIndex['Date']] = date;
-  // No dedicated field for this on the auto-inserted adjustment row (it's
-  // not driven by the "Add transaction" form), so fall back to the same
-  // day-of-month guess used there.
+  // The card guess, blank off cards.
   if ('Month' in colIndex) row[colIndex['Month']] = billingMonthForDate(date, isCash);
   if ('Cleared' in colIndex) row[colIndex['Cleared']] = 'Cleared';
   if ('Amount' in colIndex) row[colIndex['Amount']] = amount;
@@ -1364,7 +1339,7 @@ function appendAdjustmentRow(txnSheet, colIndex, { account, type, amount, date, 
  * Unlike appendAdjustmentRow, this is a real transaction with a real name,
  * not a synthetic "Reconciliation" plug row.
  */
-function appendPlainTransactionRow(txnSheet, colIndex, { name, sof, type, amount, date, month, isCash }) {
+function appendPlainTransactionRow(txnSheet, colIndex, { name, sof, type, amount, date, month }) {
   const rowNumber = txnSheet.getLastRow() + 1;
   const width = txnSheet.getLastColumn();
   const row = new Array(width).fill('');
@@ -1374,11 +1349,8 @@ function appendPlainTransactionRow(txnSheet, colIndex, { name, sof, type, amount
   if ('Income/Expense' in colIndex) row[colIndex['Income/Expense']] = type;
   if ('SOF' in colIndex) row[colIndex['SOF']] = sof;
   if ('Date' in colIndex) row[colIndex['Date']] = date;
-  // Passed in explicitly from the dialog's editable "Billing month" field
-  // (falls back to the day-of-month guess server-side if it's ever missing)
-  // -- statement cycles don't line up with calendar months, so this should
-  // not just be derived from Date.
-  if ('Month' in colIndex) row[colIndex['Month']] = month || billingMonthForDate(date, isCash);
+  // From rc_addTransaction: the card's billing month, or blank off cards.
+  if ('Month' in colIndex) row[colIndex['Month']] = month || '';
   if ('Cleared' in colIndex) row[colIndex['Cleared']] = 'Cleared';
   if ('Amount' in colIndex) row[colIndex['Amount']] = amount;
   const expense = type === 'Expense' ? amount : 0;
@@ -1501,42 +1473,39 @@ function firstOfMonth(date) {
 }
 
 /**
- * Rough default for which billing month a transaction belongs to. This is a
- * starting guess, not a firm rule -- statement cycles vary per account/card
- * and don't line up with calendar months. Used only as a fallback / seed
- * value; the "Add transaction" form exposes an editable field so it can be
- * corrected per row.
- *
- * Two heuristics depending on the account (mirrors the dashboard repo's
- * public/shared/transaction-form.js guessBillingMonth() and
- * api/_lib/reconcile.js's billingMonthForDate()):
- *   - Credit cards (isCash falsy): dates early in the month (day <= 12) stay
- *     in that calendar month; later dates roll into the next one.
- *   - Cash/bank accounts (isCash truthy): statement cycle runs the 25th of
- *     a month through the 24th of the next one, named after the month it
- *     starts in -- day 1-24 belongs to the previous month, day 25+ belongs
- *     to this one.
- * Snapping to day 1 before adjusting the month (via firstOfMonth, or before
- * setMonth in the cash branch) avoids the overflow bug this function used to
- * have: setMonth() on a date still holding a late day-of-month can overflow
- * into the wrong month (e.g. Aug 31 + 1 month lands in October, not
- * September; Jan 31 - 1 month lands on Jan 3, not December).
+ * Billing month for a row. Only credit cards have one (a card statement is
+ * worked out from its rows' Month); cash, bank and investment rows leave it
+ * blank, so this returns '' when isCash. Card guess: day 1-12 -> that month,
+ * 13+ -> the next. Snap to day 1 before moving the month, or Aug 31 rolls
+ * into October. Mirrors the dashboard's api/_lib/reconcile.js
+ * billingMonthForDate() and TransactionForm.guessBillingMonth().
  */
 function billingMonthForDate(date, isCash) {
-  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  if (isCash) {
-    if (d.getDate() < 25) {
-      const prev = firstOfMonth(d);
-      prev.setMonth(prev.getMonth() - 1);
-      return prev;
+  if (isCash) return '';
+  const d = firstOfMonth(date);
+  if (date.getDate() > 12) d.setMonth(d.getMonth() + 1);
+  return d;
+}
+
+/**
+ * True when the Accounts row called `name` is a credit card (its Type
+ * contains "credit"; blank or unknown reads as not a card). Read once per
+ * run. Used by the importers to leave Month blank off cards.
+ */
+var RC_CARD_ACCOUNTS_ = null;
+function isCreditCardAccount(name) {
+  if (!RC_CARD_ACCOUNTS_) {
+    RC_CARD_ACCOUNTS_ = {};
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(RECONCILE_CONFIG.accountsSheet);
+    if (sheet && sheet.getLastRow() >= 2) {
+      const map = headerIndexMap(sheet);
+      sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).getValues().forEach((row) => {
+        const n = String(row[map['Name']] || '').trim().toLowerCase();
+        if (n && map['Type'] !== undefined && String(row[map['Type']] || '').toLowerCase().includes('credit')) RC_CARD_ACCOUNTS_[n] = true;
+      });
     }
-    return firstOfMonth(d);
   }
-  if (d.getDate() > 12) {
-    d.setDate(1);
-    d.setMonth(d.getMonth() + 1);
-  }
-  return firstOfMonth(d);
+  return !!RC_CARD_ACCOUNTS_[String(name || '').trim().toLowerCase()];
 }
 
 function parseISOMonth(text) {

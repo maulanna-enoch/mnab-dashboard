@@ -14,7 +14,7 @@
  * DEPENDS ON helpers already defined in Reconcile.gs -- every .gs file in
  * an Apps Script project shares one global namespace, so this reuses
  * headerIndexMap(), ensureColumn(), payeeHeaderName(), billingMonthForDate(),
- * and formatDate() rather than redefining them. Keep this file in the same
+ * isCreditCardAccount() and formatDate() rather than redefining them. Keep this file in the same
  * project as Reconcile.gs.
  *
  * installmentsbills columns: A Name | B SOF | C Amount | D is_active |
@@ -39,10 +39,10 @@
  *                     15th already passed this month); Day of Month 25 ->
  *                     Aug 25 (hasn't happened yet this month); Day of
  *                     Month 19 -> Aug 19 (today itself).
- *   Month          <- the same "day 1-12 -> this calendar month, day 13+
- *                     -> next month" billing-month guess used everywhere
- *                     else in this sheet (billingMonthForDate in
- *                     Reconcile.gs), applied to the Date computed above.
+ *   Month          <- on a credit card, the "day 1-12 -> this calendar
+ *                     month, day 13+ -> next month" guess (billingMonthForDate
+ *                     in Reconcile.gs) for the Date above; blank on any other
+ *                     account (only cards have billing months).
  *   Cleared        <- "Uncleared"
  *   Pending        <- TRUE -- same self-provisioned boolean column
  *                     EmailImport.gs uses (see issue #38); an auto-inserted
@@ -371,7 +371,9 @@ function runInstallmentsBillsCopy_(triggerType) {
       notes = 'Auto-insert ' + pad2(current) + '/' + pad2(total);
     }
 
-    const month = billingMonthForDate(date); // from Reconcile.gs -- Month column only, unrelated to the cycle-window dedup above
+    // From Reconcile.gs: the card guess, blank off cards. Month column only,
+    // unrelated to the cycle-window dedup above.
+    const month = billingMonthForDate(date, !isCreditCardAccount(sof));
 
     const txnRow = new Array(txnSheet.getLastColumn()).fill('');
     if (payeeHeader) txnRow[colIndex[payeeHeader]] = name;

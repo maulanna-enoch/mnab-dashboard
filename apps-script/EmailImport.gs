@@ -576,7 +576,9 @@ function manualReviewRow_(message, labelKey, reasonNote) {
 function writeRow_(row, headerMap, dryRun) {
   var amount = Number(row.amount) || 0;
   var isExpense = (row.type || 'Expense') === 'Expense';
-  var monthGuess = billingMonthGuess_(row.date);
+  // Only credit cards have billing months (Reconcile.gs): blank off cards.
+  var monthGuess = row.date instanceof Date && !isNaN(row.date.getTime())
+    ? billingMonthForDate(row.date, !isCreditCardAccount(row.sof)) : '';
 
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET_NAME);
   if (!sheet) throw new Error('Could not find a sheet tab named "' + TRANSACTIONS_SHEET_NAME + '".');
@@ -752,20 +754,6 @@ function loadImportedMessageIds_(sheet, headerMap) {
     if (id) ids[String(id).trim()] = true;
   });
   return ids;
-}
-
-// Day 1–12 → same month; day 13+ → next month. Day-overflow-safe (setDate(1)
-// before incrementing month) — see the known "billing-month overflow bug"
-// in MNAB-project-state.md. Always a starting guess, editable like every
-// other billing-month guess in this project.
-function billingMonthGuess_(date) {
-  if (!(date instanceof Date) || isNaN(date.getTime())) return '';
-  var d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  if (d.getDate() > 12) {
-    d.setDate(1);
-    d.setMonth(d.getMonth() + 1);
-  }
-  return Utilities.formatDate(d, Session.getScriptTimeZone(), 'MMMM yyyy');
 }
 
 function formatIdr_(amount) {

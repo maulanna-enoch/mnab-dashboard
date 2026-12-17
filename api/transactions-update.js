@@ -2,6 +2,7 @@ const {
   getWriteSheetsClient,
   buildTransactionRow,
   dateToSerial,
+  monthToSerial,
   getHeaderMap,
   columnLetter,
   getSheetGridId,
@@ -401,8 +402,8 @@ module.exports = async (req, res) => {
       return;
     }
 
-    if (!rowNumber || !payee || !type || !sof || !date || !month || !cleared || amount === undefined || amount === null) {
-      res.status(400).json({ error: 'Missing required field: rowNumber, payee, type, sof, date, month, cleared, amount are all required' });
+    if (!rowNumber || !payee || !type || !sof || !date || !cleared || amount === undefined || amount === null) {
+      res.status(400).json({ error: 'Missing required field: rowNumber, payee, type, sof, date, cleared, amount are all required' });
       return;
     }
 
@@ -413,7 +414,7 @@ module.exports = async (req, res) => {
     }
 
     const dateSerial = dateToSerial(new Date(`${date}T00:00:00Z`));
-    const monthSerial = dateToSerial(new Date(`${month}-01T00:00:00Z`));
+    const monthSerial = monthToSerial(month); // blank off cards
 
     const row = buildTransactionRow({
       payee,

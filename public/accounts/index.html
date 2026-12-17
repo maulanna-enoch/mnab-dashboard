@@ -467,8 +467,10 @@
       </div>
       <label class="rc-field-label">Date</label>
       <input type="date" class="rc-field" id="rc-add-date">
-      <label class="rc-field-label">Billing month</label>
-      <input type="month" class="rc-field" id="rc-add-month">
+      <div id="rc-add-month-group">
+        <label class="rc-field-label">Billing month</label>
+        <input type="month" class="rc-field" id="rc-add-month">
+      </div>
       <label class="rc-field-label">Amount</label>
       <input type="text" inputmode="numeric" class="rc-field" id="rc-add-amount" placeholder="e.g. 150000">
       <p class="rc-hint">Always logged as Cleared for this account. Picked up by the next recalculation.</p>
@@ -1434,27 +1436,8 @@
     );
   }
 
-  // Same two-heuristic guess as TransactionForm.guessBillingMonth() (see
-  // that file's comment) -- a separate copy because this dialog fills in the
-  // reconcile "Add transaction"/"Add adjustment" forms for whichever account
-  // is currently being reconciled, without mounting the shared form. `isCash`
-  // is resolved from currentAccountMeta.type at each call site below, since
-  // this dialog is always scoped to currentAccount.
-  function guessBillingMonth(dateStr, isCash) {
-    const d = new Date(dateStr + 'T00:00:00');
-    if (isCash) {
-      if (d.getDate() < 25) {
-        d.setDate(1);
-        d.setMonth(d.getMonth() - 1);
-      } else {
-        d.setDate(1);
-      }
-    } else if (d.getDate() > 12) {
-      d.setDate(1);
-      d.setMonth(d.getMonth() + 1);
-    }
-    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-  }
+  // Only credit cards have billing months ('' for any other account).
+  const guessBillingMonth = (dateStr, isCash) => TransactionForm.guessBillingMonth(dateStr, isCash);
 
   function currentAccountIsCash() {
     return TransactionForm.isCashAccountType(currentAccountMeta && currentAccountMeta.type);
@@ -1482,6 +1465,7 @@
     rcSetAddType('Expense');
     document.getElementById('rc-add-date').value = rcState.asOfDate;
     document.getElementById('rc-add-month').value = guessBillingMonth(rcState.asOfDate, currentAccountIsCash());
+    document.getElementById('rc-add-month-group').hidden = currentAccountIsCash(); // cards only
     addMonthTouched = false;
     document.getElementById('rc-add-form').style.display = 'block';
     document.getElementById('rc-add-form').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -1577,7 +1561,7 @@
 
     if (!name) { showAlert('Enter a name for the transaction.'); return; }
     if (!dateStr) { showAlert('Pick a date.'); return; }
-    if (!monthStr) { showAlert('Pick a billing month.'); return; }
+    if (!monthStr && !currentAccountIsCash()) { showAlert('Pick a billing month.'); return; }
     if (isNaN(amount) || amount <= 0) { showAlert('Enter a positive amount.'); return; }
 
     // Only a FUTURE date is a problem now. There used to be a `tooOld` check

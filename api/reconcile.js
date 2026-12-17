@@ -34,6 +34,7 @@ const {
   parseISODate,
   parseISOMonth,
   billingMonthForDate,
+  legMonth,
   isCashAccountType,
   formatISODate,
   todayWIBDate,
@@ -279,17 +280,10 @@ async function actionAddTransaction(body, res) {
 
   const sheets = getWriteSheetsClient();
 
-  let month = monthStr ? parseISOMonth(monthStr) : null;
-  if (!month) {
-    // monthStr should always be filled in by the client (it pre-fills the
-    // dialog's editable "Billing month" field), but fall back to the
-    // day-of-month guess if it's ever missing -- which heuristic applies
-    // depends on whether accountName is a cash account or a credit card.
-    const { accounts } = await fetchAccountsForReconcile(sheets);
-    const account = findAccount(accounts, accountName);
-    month = billingMonthForDate(date, isCashAccountType(account && account.type));
-  }
-  if (!month) {
+  // Blank off cards; on a card, the dialog's month or the guess.
+  const { accounts } = await fetchAccountsForReconcile(sheets);
+  const month = legMonth(findAccount(accounts, accountName), date, monthStr);
+  if (month === undefined) {
     res.status(400).json({ error: 'Invalid billing month.' });
     return;
   }
@@ -460,9 +454,8 @@ async function actionMoveBalance(body, res) {
     res.status(400).json({ error: 'Invalid date.' });
     return;
   }
-  // Card rule on both legs (billingMonthForDate's default), not the cash one.
-  const month = monthStr ? parseISOMonth(monthStr) : shiftMonth(billingMonthForDate(date, false), -1);
-  const toMonth = toMonthStr ? parseISOMonth(toMonthStr) : billingMonthForDate(date, false);
+  const month = monthStr ? parseISOMonth(monthStr) : shiftMonth(billingMonthForDate(date), -1);
+  const toMonth = toMonthStr ? parseISOMonth(toMonthStr) : billingMonthForDate(date);
   if (!month || !toMonth) {
     res.status(400).json({ error: 'Invalid statement month.' });
     return;
@@ -552,11 +545,10 @@ async function actionTransfer(body, res) {
     return;
   }
 
-  // Each leg's month defaults to ITS OWN account's heuristic -- always pass
-  // the isCash flag explicitly (billingMonthForDate's default is the card rule).
-  const fromMonth = fromMonthStr ? parseISOMonth(fromMonthStr) : billingMonthForDate(date, isCashAccountType(from.type));
-  const toMonth = toMonthStr ? parseISOMonth(toMonthStr) : billingMonthForDate(date, isCashAccountType(to.type));
-  if (!fromMonth || !toMonth) {
+  // A month only on a card leg.
+  const fromMonth = legMonth(from, date, fromMonthStr);
+  const toMonth = legMonth(to, date, toMonthStr);
+  if (fromMonth === undefined || toMonth === undefined) {
     res.status(400).json({ error: 'Invalid billing month.' });
     return;
   }
@@ -586,7 +578,7 @@ async function actionTransfer(body, res) {
 // convertRowToTransfer.
 //
 // A cash/bank -> credit card move is a card payment (replaces the old
-// convert-to-card-payment action): both legs take `month` as the card
+// convert-to-card-payment action): the card leg takes `month` as the
 // statement being paid, which is what makes it count towards that
 // statement (api/_lib/statements.js). Field values come from the edit form
 // so anything the user changed before converting is saved too.
@@ -652,20 +644,20 @@ async function actionConvertToTransfer(body, res) {
   const to = type === 'Expense' ? other : acct;
   const cardPayment = isCashAccountType(from.type) && !isCashAccountType(to.type);
 
-  // Card payment: one month for both legs -- the card statement being paid,
-  // defaulting (like actionPayCard) to the card rule's guess minus one.
-  // Otherwise each leg defaults to ITS OWN account's heuristic (always pass
-  // isCash explicitly -- billingMonthForDate defaults to the card rule).
+  // A month only on a card leg. Card payment: the card leg's month is the
+  // statement being paid, defaulting (like actionPayCard) to the card
+  // guess minus one; it arrives as `month`.
   let month;
   let otherMonth;
   if (cardPayment) {
-    month = monthStr ? parseISOMonth(monthStr) : shiftMonth(billingMonthForDate(date), -1);
-    otherMonth = month;
+    const statement = monthStr ? parseISOMonth(monthStr) || undefined : shiftMonth(billingMonthForDate(date), -1);
+    month = isCashAccountType(acct.type) ? null : statement;
+    otherMonth = isCashAccountType(other.type) ? null : statement;
   } else {
-    month = monthStr ? parseISOMonth(monthStr) : billingMonthForDate(date, isCashAccountType(acct.type));
-    otherMonth = otherMonthStr ? parseISOMonth(otherMonthStr) : billingMonthForDate(date, isCashAccountType(other.type));
+    month = legMonth(acct, date, monthStr);
+    otherMonth = legMonth(other, date, otherMonthStr);
   }
-  if (!month || !otherMonth) {
+  if (month === undefined || otherMonth === undefined) {
     res.status(400).json({ error: 'Invalid billing month.' });
     return;
   }
@@ -693,7 +685,7 @@ async function actionConvertToTransfer(body, res) {
     return;
   }
 
-  const statement = cardPayment ? await statementAfterWrite(sheets, to.name, month) : null;
+  const statement = cardPayment ? await statementAfterWrite(sheets, to.name, month || otherMonth) : null;
   res.status(200).json({
     ok: true,
     ...result,

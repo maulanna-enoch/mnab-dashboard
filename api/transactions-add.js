@@ -2,6 +2,7 @@ const {
   getWriteSheetsClient,
   buildTransactionRow,
   dateToSerial,
+  monthToSerial,
   upsertPayee,
   writeTransactionSpread,
   writeTransactionSteal,
@@ -33,8 +34,8 @@ module.exports = async (req, res) => {
   try {
     const { payee, type, sof, date, month, cleared, amount, notes, lat, lon, updatePayeeLocation, kind, kindManual, billId, category, categoryManual, spreadWeeks, split, steal } = req.body || {};
 
-    if (!payee || !type || !sof || !date || !month || !cleared || amount === undefined || amount === null) {
-      res.status(400).json({ error: 'Missing required field: payee, type, sof, date, month, cleared, amount are all required' });
+    if (!payee || !type || !sof || !date || !cleared || amount === undefined || amount === null) {
+      res.status(400).json({ error: 'Missing required field: payee, type, sof, date, cleared, amount are all required' });
       return;
     }
 
@@ -44,9 +45,9 @@ module.exports = async (req, res) => {
       return;
     }
 
-    // date and month arrive as "YYYY-MM-DD" / "YYYY-MM" from the form.
+    // date and month arrive as "YYYY-MM-DD" / "YYYY-MM" (month blank off cards).
     const dateSerial = dateToSerial(new Date(`${date}T00:00:00Z`));
-    const monthSerial = dateToSerial(new Date(`${month}-01T00:00:00Z`));
+    const monthSerial = monthToSerial(month); // blank off cards
 
     const row = buildTransactionRow({
       payee,

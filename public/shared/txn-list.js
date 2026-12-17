@@ -382,7 +382,10 @@
       cycleSelEl.value = r.period.startsWith('cycle') ? r.period : '';
       cycleSelEl.classList.toggle('tfl-set', !!cycleSelEl.value);
     }
+    let stmtRowsSeen = [];
     function fillStmtSelect(rows) {
+      stmtRowsSeen = rows;
+      rows = rows.filter(txtIsCardRow); // statement months are cards' only
       const r = currentPeriod();
       const keys = Array.from(new Set(rows.map((t) => t.month).filter(Boolean))).sort().reverse();
       if (r.type === 'stmt' && r.month !== Periods.NO_MONTH && !keys.includes(r.month)) keys.unshift(r.month);
@@ -1005,6 +1008,13 @@
       const acct = txtAccountsCache.find((a) => a.name === sofName);
       return TransactionForm.isCashAccountType(acct ? acct.type : undefined);
     }
+    // Only credit-card rows keep a Month; any other row saves it blank.
+    function txtIsCardRow(t) {
+      return txtAccountsCache.length > 0 && !txtAccountIsCash(t.sof);
+    }
+    function txtMonthFor(sofName, month) {
+      return txtAccountIsCash(sofName) ? '' : month;
+    }
 
     async function loadAccountFilterOptions() {
       try {
@@ -1022,6 +1032,10 @@
           txtFilterEls.sof.value = wantedAccount;
           wantedAccount = '';
           if (transactions.length) renderList();
+        } else if (transactions.length && currentPeriod().type === 'stmt') {
+          renderList(); // a statement month needs to know which rows are cards'
+        } else {
+          fillStmtSelect(stmtRowsSeen);
         }
       } catch (err) {
         // Filter dropdown is a nice-to-have -- a failed fetch just leaves it
@@ -1550,7 +1564,7 @@
         sof: draft.sof,
         amount: draft.amount,
         date: draft.date,
-        month: draft.month,
+        month: txtMonthFor(draft.sof, draft.month),
         notes: draft.notes,
         cleared: draft.cleared,
       };
@@ -1616,7 +1630,7 @@
         sof: draft.sof,
         amount: draft.amount,
         date: draft.date,
-        month: draft.month,
+        month: txtMonthFor(draft.sof, draft.month),
         notes: draft.notes,
         cleared: draft.cleared,
       };
@@ -2126,7 +2140,7 @@
         sof: txn.sof,
         amount: txn.amount,
         date: txn.date,
-        month: txn.month,
+        month: txtMonthFor(txn.sof, txn.month),
         notes: txn.notes,
         cleared: txn.cleared,
       };
@@ -2246,6 +2260,7 @@
         cleared: txn.cleared,
         ...overrides,
       };
+      payload.month = txtMonthFor(payload.sof, payload.month);
       const res = await fetch('/api/transactions-update', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2291,7 +2306,7 @@
               sof: txn.sof,
               amount: txn.amount,
               date: txn.date,
-              month: txn.month,
+              month: txtMonthFor(txn.sof, txn.month),
               notes: txn.notes,
               cleared: txn.cleared,
               updatePayeeLocation: false,
@@ -2335,7 +2350,7 @@
           await bulkUpdateRow(txn, { date: inputValue, month });
         }
       } else if (key === 'changeBillingMonth') {
-        for (const txn of rows) {
+        for (const txn of rows.filter(txtIsCardRow)) { // only cards have one
           await bulkUpdateRow(txn, { month: inputValue });
         }
       } else if (key === 'setCategory') {
@@ -2676,7 +2691,7 @@
       paintPeriodChips();
       visible = visible.filter((t) => CategoryUI.matches(t, categoryFilter));
       const period = currentPeriod();
-      visible = visible.filter((t) => Periods.matches(t, period));
+      visible = visible.filter((t) => Periods.matches(t, period) && (period.type !== 'stmt' || txtIsCardRow(t)));
       visible = visible.filter(rowMatchesExtras);
       const searchTerm = lstSearchEl.value.trim().toLowerCase();
       visible = visible.filter((t) => searchMatches(t, searchTerm));
