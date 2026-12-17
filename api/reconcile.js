@@ -49,6 +49,45 @@ const {
 const { attachSplits, splitForList } = require('./_lib/splits');
 const { buildCategoryContext, DEFAULT_CATEGORIES } = require('./_lib/categories');
 const { classifyKind, payeeKindMap } = require('./_lib/kinds');
+const investments = require('./_lib/investments');
+
+// A Transfer (or Convert to transfer) to or from an investment account can
+// also log the Buy / Sell on /investments, linked to the pair by its Payment
+// ID (api/_lib/invest-links.js). body.investment = { log, units, price,
+// notes }; log false (or no investment) = transfer only. Checked before the
+// pair is written: returns { input, names } to save afterwards, null when
+// there's nothing to log, or throws a ManageError for a bad entry.
+function planInvestment(body, accounts, from, to, dateStr, amount) {
+  const inv = body && body.investment;
+  if (!inv || inv.log === false) return null;
+  const side = investments.investSideOf(from, to);
+  if (!side) return null;
+  const names = accounts.filter((a) => investments.isInvestmentType(a.type)).map((a) => a.name);
+  const input = {
+    account: side.account,
+    type: side.type,
+    date: dateStr,
+    amount,
+    units: inv.units,
+    price: inv.price,
+    notes: inv.notes || '',
+  };
+  investments.cleanActivity(input, names);
+  return { input, names };
+}
+
+// After the pair is written: the activity, best-effort (the transfer stands
+// either way; the reply says what happened).
+async function saveInvestment(sheets, plan, paymentId) {
+  if (!plan) return {};
+  try {
+    const r = await investments.saveActivity(sheets, { rowNumber: null, activity: plan.input }, plan.names, { paymentId });
+    return { investment: { account: r.activity.account, type: r.activity.type, rowNumber: r.rowNumber } };
+  } catch (err) {
+    console.error('Investment activity after a transfer failed:', err);
+    return { investmentError: err.message, investmentType: plan.input.type };
+  }
+}
 
 // After a card payment is written or undone: the statement it belongs to,
 // worked out from transactions. Best-effort -- never fails the request.
@@ -553,6 +592,14 @@ async function actionTransfer(body, res) {
     return;
   }
 
+  let investPlan;
+  try {
+    investPlan = planInvestment(body, accounts, from, to, String(dateStr).trim(), numAmount);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+
   const result = await appendTransferRows(sheets, {
     fromAccount: from.name,
     toAccount: to.name,
@@ -564,7 +611,7 @@ async function actionTransfer(body, res) {
     notes,
   });
 
-  res.status(200).json({ ok: true, ...result });
+  res.status(200).json({ ok: true, ...result, ...(await saveInvestment(sheets, investPlan, result.paymentId)) });
 }
 
 // "Convert to transfer" from the Edit transaction sheet (its Transfer
@@ -662,6 +709,14 @@ async function actionConvertToTransfer(body, res) {
     return;
   }
 
+  let investPlan;
+  try {
+    investPlan = cardPayment ? null : planInvestment(body, accounts, from, to, String(dateStr).trim(), numAmount);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+    return;
+  }
+
   let result;
   try {
     result = await convertRowToTransfer(sheets, {
@@ -685,10 +740,12 @@ async function actionConvertToTransfer(body, res) {
     return;
   }
 
+  const investSaved = await saveInvestment(sheets, investPlan, result.paymentId);
   const statement = cardPayment ? await statementAfterWrite(sheets, to.name, month || otherMonth) : null;
   res.status(200).json({
     ok: true,
     ...result,
+    ...investSaved,
     cardPayment,
     fromAccount: from.name,
     toAccount: to.name,
@@ -756,12 +813,20 @@ async function actionUndoPayment(body, res) {
   // account-to-account transfer ('trf_', or a converted 'cvt*_' one -- see
   // paymentIdKind) isn't a statement payment, so there's no statement to
   // report even when its "to" leg is a credit card.
+  // A pair linked to an investment Buy / Sell: the activity stays, unlinked.
+  let investmentUnlinked = 0;
+  try {
+    investmentUnlinked = await investments.unlinkPayment(sheets, paymentId);
+  } catch (err) {
+    console.error('Unlinking the investment activity failed (non-fatal):', err);
+  }
   const statement = cardAccount && month && !isTransferPaymentId(paymentId)
     ? await statementAfterWrite(sheets, cardAccount, month)
     : null;
   res.status(200).json({
     deletedCount,
     revertedCount,
+    investmentUnlinked,
     statement,
     statementReopened: !!statement && statement.status === STATUS_BILLED,
   });

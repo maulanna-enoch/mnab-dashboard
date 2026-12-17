@@ -1,5 +1,6 @@
 const { fetchAccountRows, fetchTransactionRows, fetchTabWithHeader, getWriteSheetsClient } = require('./_lib/sheets');
-const { getSheetsClient, getLastReconciledTimestamps } = require('./_lib/reconcile');
+const { getSheetsClient, getLastReconciledTimestamps, fetchTransactionsForReconcile, parseISODate } = require('./_lib/reconcile');
+const links = require('./_lib/invest-links');
 const { jakartaToday, isoFromDay } = require('./_lib/week');
 const investments = require('./_lib/investments');
 const { ManageError } = require('./_lib/manage');
@@ -10,8 +11,14 @@ const { reorderAccounts } = require('./_lib/account-order');
 //                                 investment accounts also carry `value`
 // GET  ?action=investments     -> the /investments page (api/_lib/investments.js)
 //      &since=YYYY-MM-DD       -> also the market move since that day
-// POST ?action=investment-save   { rowNumber | null, original, activity, steal }
-// POST ?action=investment-delete { rowNumber, original }
+// GET  ?action=investment-cash-candidates&type=Buy|Sell&amount=&date=[&account=]
+//                              -> imported rows that could be a Buy's / Sell's
+//                                 cash leg (api/_lib/invest-links.js)
+// GET  ?action=investment-cash&paymentId= -> a linked activity's Transfer legs
+// POST ?action=investment-save   { rowNumber | null, original, activity, steal, cash }
+//      cash = { account, amount?, linkRowNumber? } also writes (or links) the
+//      Transfer pair for a Buy / Sell; { amount } on a linked edit moves it
+// POST ?action=investment-delete { rowNumber, original, deleteTransfer }
 // POST ?action=investment-account-save   { original | null, name, class, purpose, start, dryRun }
 //      (an edit with a new name renames the account everywhere it's stored)
 // POST ?action=investment-account-delete { name }
@@ -55,6 +62,32 @@ async function actionInvestments(req, res) {
   res.status(200).json({ ...data, types: investments.TYPES, freshDays: { amber: investments.FRESH_AMBER_DAYS, red: investments.FRESH_RED_DAYS }, updatedAt: new Date().toISOString() });
 }
 
+async function actionCashCandidates(req, res) {
+  const q = req.query || {};
+  const amount = Number(q.amount);
+  const date = parseISODate(q.date);
+  if ((q.type !== 'Buy' && q.type !== 'Sell') || !(amount > 0) || !date) {
+    res.status(400).json({ error: 'type (Buy or Sell), amount and date are required.' });
+    return;
+  }
+  const [accounts, { rows }] = await Promise.all([fetchAccountRows(), fetchTransactionsForReconcile(getSheetsClient())]);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({
+    candidates: links.cashCandidates(rows, accounts, { type: q.type, amount, date, account: q.account }).slice(0, 8),
+    days: links.CANDIDATE_DAYS,
+  });
+}
+
+async function actionCashLegs(req, res) {
+  const paymentId = String((req.query && req.query.paymentId) || '').trim();
+  if (!paymentId) {
+    res.status(400).json({ error: 'paymentId is required.' });
+    return;
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json(await investments.cashLegs(getSheetsClient(), paymentId));
+}
+
 async function actionInvestmentWrite(req, res, action) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -67,7 +100,7 @@ async function actionInvestmentWrite(req, res, action) {
     if (action === 'investment-save') {
       const accounts = await fetchAccountRows();
       const names = accounts.filter((a) => investments.isInvestmentType(a.type)).map((a) => a.name);
-      result = await investments.saveActivity(sheets, req.body || {}, names);
+      result = await investments.saveActivity(sheets, req.body || {}, names, { accounts });
     } else if (action === 'investment-delete') {
       result = await investments.deleteActivity(sheets, req.body || {});
     } else if (action === 'investment-account-save') {
@@ -112,6 +145,8 @@ module.exports = async (req, res) => {
   try {
     const action = req.query && req.query.action;
     if (action === 'investments') return await actionInvestments(req, res);
+    if (action === 'investment-cash-candidates') return await actionCashCandidates(req, res);
+    if (action === 'investment-cash') return await actionCashLegs(req, res);
     if (/^investment-(account-)?(save|delete)$/.test(action || '')) return await actionInvestmentWrite(req, res, action);
     if (action === 'account-reorder') return await actionAccountReorder(req, res);
 
