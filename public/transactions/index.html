@@ -1410,6 +1410,26 @@
           col.style.width = w + 'px';
         }
       });
+      txtHideCollapsedCells();
+    }
+
+    // A collapsed <col> only takes the column's width to 0: its cells'
+    // contents still paint, spilling over the next column (a hidden Pending
+    // column drew its round ✓ on top of Date). Hide those cells too, by
+    // position, so it holds for every row however it was drawn.
+    function txtHideCollapsedCells() {
+      let style = document.getElementById('txt-col-hide-style');
+      if (!style) {
+        style = document.createElement('style');
+        style.id = 'txt-col-hide-style';
+        document.head.appendChild(style);
+      }
+      const cols = [...document.querySelectorAll('#txt-colgroup col')];
+      style.textContent = cols
+        .map((col, i) => (txtColumnLayout.visible[col.dataset.col] === false
+          ? `#txt-table tr > :nth-child(${i + 1}) { visibility: hidden; }`
+          : ''))
+        .join('\n');
     }
 
     // Keeps every column on screen: if the visible fixed-width columns plus
