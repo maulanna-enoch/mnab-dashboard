@@ -1,4 +1,8 @@
-const { google } = require('googleapis');
+// @googleapis/sheets, not the whole googleapis package: requiring googleapis
+// costs ~0.5s of CPU on every cold start (it loads every Google API), which
+// was most of the dashboard's Vercel Fluid Active CPU. The Sheets-only
+// package loads in ~0.06s and has the same sheets() / auth.GoogleAuth API.
+const { sheets: sheetsApi, auth: googleAuth } = require('@googleapis/sheets');
 const { wrapClient } = require('./read-batcher');
 const { SETTINGS_TAB, SETTINGS_RANGE, SETTINGS_SCHEMA, parseSettings, settingCellValue, normalizeKey: normalizeSettingKey } = require('./settings');
 const {
@@ -103,14 +107,14 @@ let writeClient = null;
 
 function getSheetsClient() {
   if (readClient) return readClient;
-  const auth = new google.auth.GoogleAuth({
+  const auth = new googleAuth.GoogleAuth({
     credentials: {
       client_email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
       private_key: (process.env.GOOGLE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
     },
     scopes: ['https://www.googleapis.com/auth/spreadsheets.readonly'],
   });
-  readClient = wrapClient(google.sheets({ version: 'v4', auth }));
+  readClient = wrapClient(sheetsApi({ version: 'v4', auth }));
   return readClient;
 }
 
@@ -119,14 +123,14 @@ function getSheetsClient() {
 // this app uses getSheetsClient() above and can never write.
 function getWriteSheetsClient() {
   if (writeClient) return writeClient;
-  const auth = new google.auth.GoogleAuth({
+  const auth = new googleAuth.GoogleAuth({
     credentials: {
       client_email: process.env.GOOGLE_WRITE_SERVICE_ACCOUNT_EMAIL,
       private_key: (process.env.GOOGLE_WRITE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
     },
     scopes: ['https://www.googleapis.com/auth/spreadsheets'],
   });
-  writeClient = wrapClient(google.sheets({ version: 'v4', auth }));
+  writeClient = wrapClient(sheetsApi({ version: 'v4', auth }));
   return writeClient;
 }
 
