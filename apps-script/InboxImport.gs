@@ -239,6 +239,8 @@ function inbox_import_(ui) {
     const account = accounts[sof];
     const isCash = !String(account.type || '').toLowerCase().includes('credit');
     const monthRaw = 'Month' in inCol ? r[inCol['Month']] : '';
+    // Only credit cards have billing months: blank off cards, even if staged.
+    const month = isCash ? '' : (monthRaw instanceof Date ? monthRaw : billingMonthForDate(date, false));
     toWrite.push({
       inboxRow: inboxRow,
       id: id,
@@ -247,7 +249,7 @@ function inbox_import_(ui) {
         type: type,
         sof: sof,
         date: date,
-        month: monthRaw instanceof Date ? monthRaw : billingMonthForDate(date, isCash),
+        month: month,
         cleared: 'Cleared' in inCol && String(r[inCol['Cleared']]).trim() === 'Uncleared' ? 'Uncleared' : 'Cleared',
         amount: Number(r[inCol['Amount']]),
         transfer: 'Transfer' in inCol && r[inCol['Transfer']] === true,

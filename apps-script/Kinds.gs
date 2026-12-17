@@ -257,7 +257,8 @@ function kinds_plan_(sheet, payeeKinds) {
       plan.changes.push({ row: i + 2, payee: payee, from: storedKind || '(blank)', to: res.kind, rule: res.rule });
     }
 
-    var month = get(r, 'Month');
+    // Billing month on cards; other accounts have none, so their Date's month.
+    var month = get(r, 'Month') || get(r, 'Date');
     if (month && typeof month.getFullYear === 'function' && !isNaN(month.getTime())) {
       var key = month.getFullYear() + '-' + ('0' + (month.getMonth() + 1)).slice(-2);
       var m = plan.byMonth[key] || (plan.byMonth[key] = { Fixed: 0, Variable: 0, Transfer: 0, Income: 0 });

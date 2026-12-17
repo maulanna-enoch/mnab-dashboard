@@ -79,35 +79,29 @@ function todayWIBDate() {
   return new Date(Date.UTC(wibNow.getUTCFullYear(), wibNow.getUTCMonth(), wibNow.getUTCDate()));
 }
 
-// Rough default for which billing month a transaction belongs to. Two
-// heuristics, mirroring public/shared/transaction-form.js's
-// guessBillingMonth():
-//   - Credit cards (isCash falsy, the default -- see callers below): dates
-//     early in the month (day <= 12) stay in that calendar month; later
-//     dates roll into the next one. Fixed version of a bug that also existed
-//     here and client-side: snap to day 1 *before* incrementing the month,
-//     otherwise a date like Aug 31 overflows into October (September only
-//     has 30 days) instead of landing on September.
-//   - Cash/bank accounts (isCash truthy): the statement cycle runs the 25th
-//     of a month through the 24th of the next one, and the whole cycle is
-//     named after the month it *starts* in -- day 1-24 belongs to the
-//     previous month, day 25+ belongs to this one.
-function billingMonthForDate(date, isCash) {
-  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-  if (isCash) {
-    if (d.getUTCDate() < 25) {
-      d.setUTCDate(1);
-      d.setUTCMonth(d.getUTCMonth() - 1);
-    } else {
-      d.setUTCDate(1);
-    }
-  } else if (d.getUTCDate() > 12) {
-    d.setUTCDate(1);
-    d.setUTCMonth(d.getUTCMonth() + 1);
-  } else {
-    d.setUTCDate(1);
-  }
+// Only credit cards have billing months: a card statement is worked out
+// from its rows' Month (api/_lib/statements.js). Cash, bank and investment
+// rows leave Month blank -- nothing reads it.
+//
+// The card guess: day 1-12 -> that month, 13+ -> the next. Snap to day 1
+// *before* moving the month, or Aug 31 overflows into October.
+function billingMonthForDate(date) {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
+  if (date.getUTCDate() > 12) d.setUTCMonth(d.getUTCMonth() + 1);
   return d;
+}
+
+// The Month for a leg on `account`: null off cards; on a card, `monthStr`
+// (YYYY-MM) or the guess for `date`. undefined = monthStr isn't a month.
+function legMonth(account, date, monthStr) {
+  if (isCashAccountType(account && account.type)) return null;
+  if (!monthStr) return billingMonthForDate(date);
+  return parseISOMonth(monthStr) || undefined;
+}
+
+// A Month cell: the serial, or blank for no month.
+function monthCell(month) {
+  return month ? dateToSerial(month) : '';
 }
 
 // Same "is this a credit card?" check used throughout the client-side pages
@@ -412,7 +406,7 @@ async function appendAdjustmentRow(sheets, map, amountHeader, payeeHeader, { acc
   if ('Income/Expense' in map) row[map['Income/Expense']] = type;
   if ('SOF' in map) row[map['SOF']] = account;
   if ('Date' in map) row[map['Date']] = dateToSerial(date);
-  if ('Month' in map) row[map['Month']] = dateToSerial(billingMonthForDate(date, isCash));
+  if ('Month' in map) row[map['Month']] = isCash ? '' : monthCell(billingMonthForDate(date));
   if ('Cleared' in map) row[map['Cleared']] = 'Cleared';
   const expense = type === 'Expense' ? amount : 0;
   const income = type === 'Income' ? amount : 0;
@@ -437,7 +431,7 @@ async function appendAdjustmentRow(sheets, map, amountHeader, payeeHeader, { acc
 // Appends a real, un-reconciled Cleared transaction -- something forgotten
 // from the sheet. Reconciled/Reconciled Date deliberately left blank so it
 // flows through the normal matching logic on the next recalculation.
-async function appendPlainTransactionRow(sheets, map, amountHeader, payeeHeader, { name, sof, type, amount, date, month, isCash }) {
+async function appendPlainTransactionRow(sheets, map, amountHeader, payeeHeader, { name, sof, type, amount, date, month }) {
   const spreadsheetId = process.env.SHEET_ID;
   const width = Math.max(...Object.values(map)) + 1;
   const row = new Array(width).fill('');
@@ -446,7 +440,7 @@ async function appendPlainTransactionRow(sheets, map, amountHeader, payeeHeader,
   if ('Income/Expense' in map) row[map['Income/Expense']] = type;
   if ('SOF' in map) row[map['SOF']] = sof;
   if ('Date' in map) row[map['Date']] = dateToSerial(date);
-  if ('Month' in map) row[map['Month']] = dateToSerial(month || billingMonthForDate(date, isCash));
+  if ('Month' in map) row[map['Month']] = monthCell(month);
   if ('Cleared' in map) row[map['Cleared']] = 'Cleared';
   const expense = type === 'Expense' ? amount : 0;
   const income = type === 'Income' ? amount : 0;
@@ -602,9 +596,7 @@ async function appendCardPaymentRows(sheets, { cardAccount, cashAccount, amount,
 
   const paymentId = generatePaymentId();
   const dateSerial = dateToSerial(date);
-  const monthSerial = dateToSerial(month);
-
-  function buildLeg(sof, type, payeeText) {
+  function buildLeg(sof, type, payeeText, monthSerial) {
     const width = Math.max(...Object.values(map)) + 1;
     const row = new Array(width).fill('');
     if (payeeHeader) row[map[payeeHeader]] = payeeText;
@@ -625,8 +617,8 @@ async function appendCardPaymentRows(sheets, { cardAccount, cashAccount, amount,
     return row;
   }
 
-  const cashLeg = buildLeg(cashAccount, 'Expense', `Payment to ${cardAccount}`);
-  const cardLeg = buildLeg(cardAccount, 'Income', `Payment from ${cashAccount}`);
+  const cashLeg = buildLeg(cashAccount, 'Expense', `Payment to ${cardAccount}`, '');
+  const cardLeg = buildLeg(cardAccount, 'Income', `Payment from ${cashAccount}`, monthCell(month));
   const width = Math.max(...Object.values(map)) + 1;
   const range = `${RECONCILE_SHEETS.transactions}!A:${columnLetter(width - 1)}`;
 
@@ -688,7 +680,7 @@ async function appendTransferRows(sheets, { fromAccount, toAccount, amount, date
     if ('Income/Expense' in map) row[map['Income/Expense']] = type;
     row[map['SOF']] = sof;
     row[map['Date']] = dateSerial;
-    if ('Month' in map) row[map['Month']] = dateToSerial(month);
+    if ('Month' in map) row[map['Month']] = monthCell(month);
     row[map['Cleared']] = clearedValue;
     const expense = type === 'Expense' ? amount : 0;
     const income = type === 'Income' ? amount : 0;
@@ -829,8 +821,8 @@ async function convertRowToTransfer(sheets, {
   const keep = linkRow ? 'b' : (type === 'Income' ? 'i' : 'e');
   const paymentId = generatePaymentId(convertedPaymentPrefix({ cardPayment: !!cardPayment, keep }));
   const dateSerial = dateToSerial(date);
-  const thisMonthSerial = dateToSerial(month);
-  const otherMonthSerial = dateToSerial(cardPayment ? month : otherMonth);
+  const thisMonthSerial = monthCell(month);
+  const otherMonthSerial = monthCell(otherMonth);
   const clearedValue = cleared === 'Cleared' ? 'Cleared' : 'Uncleared';
   const expense = type === 'Expense' ? amount : 0;
   const income = type === 'Income' ? amount : 0;
@@ -1239,6 +1231,7 @@ module.exports = {
   todayWIBDate,
   parseISOMonth,
   billingMonthForDate,
+  legMonth,
   isCashAccountType,
   fetchAccountsForReconcile,
   findAccount,

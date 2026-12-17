@@ -623,7 +623,8 @@ function categories_plan_(sheet, ss) {
       storedKind: get(r, 'Kind'), storedRule: get(r, 'Kind Rule'), offset: res.offset
     }, payeeKinds).kind : 'Variable';
     if (kind !== 'Variable') return;
-    var month = get(r, 'Month');
+    // Billing month on cards; other accounts have none, so their Date's month.
+    var month = get(r, 'Month') || get(r, 'Date');
     if (!(month && typeof month.getFullYear === 'function' && !isNaN(month.getTime()))) return;
     var key = month.getFullYear() + '-' + ('0' + (month.getMonth() + 1)).slice(-2);
     var m = plan.byMonth[key];

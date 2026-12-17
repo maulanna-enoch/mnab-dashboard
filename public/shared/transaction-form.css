@@ -665,6 +665,8 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
   .txf-panel[data-panel="date"] .txf-date-rows { order: 2; gap: 8px; margin: 4px 0 14px; }
   .txf-date-rows > label.txf-date-row { display: none; }
   .txf-panel[data-panel="date"] .txf-month-native { display: none !important; }
+  /* No billing month off cards: drop the empty steppers' margin too. */
+  .txf-panel[data-panel="date"] .txf-date-rows:has(> #txf-month-steps:empty) { display: none; }
   .txf-month-step { min-height: 40px; font-size: 14px; }
   .txf-month-step .txf-stepper button { width: 34px; height: 34px; }
   .txf-native-sof { display: block; }

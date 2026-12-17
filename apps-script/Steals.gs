@@ -8,7 +8,7 @@
  *
  * A pay cycle runs from payday (the 25th) to the 24th and is named after the
  * month it starts in: 25 Nov – 24 Dec 2026 is "Nov 2026". That matches the
- * cash/bank billing month and the envelope pay cycles elsewhere in MNAB.
+ * envelope pay cycles elsewhere in MNAB.
  *
  * The menu item creates (or repairs) two tabs. It never touches rows you've
  * typed into the log.

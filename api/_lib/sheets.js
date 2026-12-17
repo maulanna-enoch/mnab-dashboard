@@ -62,6 +62,12 @@ function dateToSerial(date) {
   return Math.round((date.getTime() - epoch) / (24 * 60 * 60 * 1000));
 }
 
+// A Month cell from "YYYY-MM": the serial, or blank. Only credit-card rows
+// carry a month (see billingMonthForDate in api/_lib/reconcile.js).
+function monthToSerial(ym) {
+  return /^\d{4}-\d{2}$/.test(String(ym || '')) ? dateToSerial(new Date(`${ym}-01T00:00:00Z`)) : '';
+}
+
 // Finds the numeric grid sheetId for a tab by name -- needed for row-delete
 // batchUpdate requests, which address sheets by id rather than name.
 async function getSheetGridId(sheets, spreadsheetId, sheetName) {
@@ -1042,6 +1048,7 @@ module.exports = {
   serialToDate,
   dateToSerial,
   monthKey,
+  monthToSerial,
   monthLabel,
   BILL_YEAR_THRESHOLD,
 };

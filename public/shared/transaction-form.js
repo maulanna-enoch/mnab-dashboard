@@ -249,39 +249,18 @@
     return !(type || '').toLowerCase().includes('credit');
   }
 
-  // Billing-month pre-fill. Two different heuristics depending on the
-  // account (see issue -- "billing month guess ignores cash-account
-  // statement cycles"):
-  //   - Credit cards (isCash === false): day 1-12 of the month -> that same
-  //     month, day 13+ -> the next month. Same heuristic used in
-  //     Reconcile.gs and the reconciliation dialog.
-  //   - Cash/bank accounts (isCash === true, also the default when the
-  //     account's type can't be determined yet): statement cycle runs the
-  //     25th of a month through the 24th of the next one, and the whole
-  //     cycle is named after the month it *starts* in -- day 1-24 belongs
-  //     to the previous month, day 25+ belongs to this one.
-  // Either way this is only a starting guess, always fully editable -- a
-  // "touched" flag stops it from overwriting a manual edit once you've
-  // changed it yourself.
+  // Billing-month pre-fill. Only credit cards have billing months (a card
+  // statement is worked out from its rows' Month, api/_lib/statements.js);
+  // cash, bank and investment rows leave Month blank, so this returns ''
+  // for them. On a card: day 1-12 -> that month, 13+ -> the next (snap to
+  // day 1 before moving the month, or Aug 31 rolls into October). Always
+  // editable; a "touched" flag stops it overwriting a hand-picked month.
   function guessBillingMonth(dateStr, isCash) {
+    if (isCash || !dateStr) return '';
     const d = new Date(dateStr + 'T00:00:00');
-    if (isCash) {
-      // Snap to day 1 first in both branches -- setMonth() on a date still
-      // holding a late day-of-month can overflow into the wrong month (e.g.
-      // Jan 31 minus one month would land on Jan 3, not Dec 1).
-      if (d.getDate() < 25) {
-        d.setDate(1);
-        d.setMonth(d.getMonth() - 1);
-      } else {
-        d.setDate(1);
-      }
-    } else if (d.getDate() > 12) {
-      // Snap to day 1 before incrementing the month -- otherwise a date like
-      // Aug 31 rolls into October (September only has 30 days), overshooting
-      // the guess by an extra month.
-      d.setDate(1);
-      d.setMonth(d.getMonth() + 1);
-    }
+    const day = d.getDate();
+    d.setDate(1);
+    if (day > 12) d.setMonth(d.getMonth() + 1);
     return monthValue(d);
   }
 
@@ -396,7 +375,7 @@
   //
   // A cash/bank -> credit card conversion is a card payment (this replaces
   // the old "Convert to card payment" link): the Billing month field becomes
-  // the card statement being paid (both legs get it, same as Add Payment),
+  // the card statement being paid (the card leg gets it, same as Add Payment),
   // and that statement counts as Paid once its card payments cover it
   // (worked out from transactions, see api/_lib/statements.js).
   function canConvertToTransfer() {
@@ -507,7 +486,7 @@
     state.linkRow = cand || null;
     // A linked row already has its own billing month -- use it as the
     // other-leg month unless the user set that field by hand.
-    if (cand && cand.month && !state.toMonthTouched) state.toMonthInput.value = cand.month;
+    if (cand && cand.month && !state.toMonthTouched && !toAccountIsCash()) state.toMonthInput.value = cand.month;
     if (!cand && !state.toMonthTouched) refreshToMonthGuess();
   }
 
@@ -705,10 +684,18 @@
       return err(`Choose the account this ${convertThisIsFrom() ? 'went to' : 'came from'}.`, state.transferToEl);
     }
     if (payload.otherAccount === payload.sof) return err('From and To must be different accounts.');
-    if (!payload.amount || Number(payload.amount) <= 0 || !payload.date || !payload.month || !payload.otherMonth) {
-      return err(card
-        ? 'Amount, date and card statement month are required.'
-        : 'Amount, date and both billing months are required.');
+    if (card) {
+      if (!payload.month) return err('Amount, date and card statement month are required.');
+    } else {
+      // A month only on a card leg.
+      if (currentSofIsCash()) payload.month = '';
+      if (toAccountIsCash()) payload.otherMonth = '';
+      if ((!currentSofIsCash() && !payload.month) || (!toAccountIsCash() && !payload.otherMonth)) {
+        return err('Pick the card’s billing month.');
+      }
+    }
+    if (!payload.amount || Number(payload.amount) <= 0 || !payload.date) {
+      return err('Amount and date are required.');
     }
     if (state.linkRow && Math.abs(Number(payload.amount) - state.linkRow.amount) >= 0.5) {
       return err(`The amount no longer matches the ${payload.otherAccount} entry you linked.`);
@@ -1505,9 +1492,8 @@
   // is the from-leg; a second select picks the to-leg. Payee is hidden --
   // each leg's payee is generated ("Transfer to X" / "Transfer from Y"),
   // same convention as Add Payment's "Payment to/from" -- so these never
-  // land in the Payees registry either. Each leg gets its own billing month,
-  // since the two accounts can follow different heuristics (cash 25th-cycle
-  // vs. card day-13); the existing Billing month field is the from-leg's.
+  // land in the Payees registry either. Only a card leg gets a billing
+  // month; the existing Billing month field is the from-leg's.
   function isTransferMode() {
     return getToggle('txf-type-toggle', 'type') === 'Transfer';
   }
@@ -1536,7 +1522,7 @@
   }
 
   function refreshToMonthGuess() {
-    if (state.toMonthTouched) return;
+    if (state.toMonthTouched && state.toMonthInput.value) return;
     state.toMonthInput.value = state.transferToEl.value && state.dateInput.value
       ? guessBillingMonth(state.dateInput.value, toAccountIsCash())
       : '';
@@ -1616,8 +1602,8 @@
       toAccount: state.transferToEl.value,
       amount: digitsOnly(state.amountInput.value),
       date: state.dateInput.value,
-      fromMonth: state.monthInput.value,
-      toMonth: state.toMonthInput.value,
+      fromMonth: currentSofIsCash() ? '' : state.monthInput.value,
+      toMonth: toAccountIsCash() ? '' : state.toMonthInput.value,
       cleared: getToggle('txf-status-toggle', 'status'),
       notes: state.notesEl.value.trim(),
     };
@@ -1632,8 +1618,9 @@
       state.formError.style.display = 'block';
       return;
     }
-    if (!payload.fromAccount || !payload.amount || Number(payload.amount) <= 0 || !payload.date || !payload.fromMonth || !payload.toMonth) {
-      state.formError.textContent = 'Accounts, amount, date, and both billing months are required.';
+    if (!payload.fromAccount || !payload.amount || Number(payload.amount) <= 0 || !payload.date
+      || (!currentSofIsCash() && !payload.fromMonth) || (!toAccountIsCash() && !payload.toMonth)) {
+      state.formError.textContent = 'Accounts, amount, date, and the card’s billing month are required.';
       state.formError.style.display = 'block';
       return;
     }
@@ -1660,8 +1647,8 @@
     }
   }
 
-  // Whether the currently-selected SOF is a cash/bank account (vs. a credit
-  // card) -- see guessBillingMonth(). Defaults to true (cash) when the
+  // Whether the currently-selected SOF is a cash/bank/investment account
+  // (vs. a credit card) -- see guessBillingMonth(). Defaults to true when the
   // accounts list hasn't loaded yet or the selected name isn't found, same
   // "unknown reads as cash" convention as isCashAccountType() itself.
   function currentSofIsCash() {
@@ -1917,7 +1904,7 @@
         state.monthTouched = false; // follow the date if they change it
       } else {
         state.dateInput.value = txn.date || todayStr;
-        state.monthInput.value = txn.month || guessBillingMonth(state.dateInput.value, currentSofIsCash());
+        state.monthInput.value = currentSofIsCash() ? '' : (txn.month || guessBillingMonth(state.dateInput.value, false));
         state.monthTouched = true; // editing an existing row -- don't override its saved month on open
       }
       setToggle('txf-type-toggle', 'type', txn.type);
@@ -2040,7 +2027,7 @@
     state.amountInput.value = formatAmountDisplay(digitsOnly(String(r.amount || '')));
     state.notesEl.value = r.notes || '';
     if (r.date) state.dateInput.value = r.date;
-    if (r.month) { state.monthInput.value = r.month; state.monthTouched = true; }
+    if (r.month && !currentSofIsCash()) { state.monthInput.value = r.month; state.monthTouched = true; }
     if (r.cleared) setToggle('txf-status-toggle', 'status', r.cleared);
     if (r.categoryManual && r.category) { state.catManual = true; state.catChoice = r.category; state.catTouched = true; }
     if (r.kindManual && r.kind) { state.kindManual = true; state.kindChoice = r.kind; state.kindTouched = true; }
@@ -2172,7 +2159,7 @@
     }
     // The billing month only shows when it isn't the date's own month.
     const iso = state.dateInput.value;
-    const mv = state.monthInput.value;
+    const mv = state.statementMonthApplied || !currentSofIsCash() ? state.monthInput.value : '';
     const ownMonth = iso ? iso.slice(0, 7) : '';
     const monthNote = mv && mv !== ownMonth ? ` · for ${SHORT_MONTHS[Number(mv.slice(5, 7)) - 1]}` : '';
     setChip(date, 'Date', dayLabel(iso) + monthNote);
@@ -2281,8 +2268,11 @@
     const quick = [0, -1, -2].map(isoOffset);
     state.otherDateVal.textContent = iso && !quick.includes(iso) ? `${dayLabel(iso)} ›` : 'Pick ›';
     state.otherDateInput.value = iso || '';
-    const rows = [[state.monthInput, state.monthLabel.textContent, 'from']];
-    if (isTransferMode() && state.toMonthRow.style.display !== 'none') rows.push([state.toMonthInput, state.toMonthLabel.textContent, 'to']);
+    // Only a card leg has a month: a card payment's statement month, the
+    // account's own on a card, the other leg's on a transfer to a card.
+    const rows = [];
+    if (state.statementMonthApplied || !currentSofIsCash()) rows.push([state.monthInput, state.monthLabel.textContent, 'from']);
+    if (isTransferMode() && state.toMonthRow.style.display !== 'none' && !toAccountIsCash()) rows.push([state.toMonthInput, state.toMonthLabel.textContent, 'to']);
     // Re-rendering replaces the buttons: keep keyboard focus on the one
     // that was pressed.
     const focused = document.activeElement && state.monthStepsEl.contains(document.activeElement)
@@ -2428,7 +2418,7 @@
       sof: state.sofEl.value,
       amount: digitsOnly(state.amountInput.value),
       date: state.dateInput.value,
-      month: state.monthInput.value,
+      month: currentSofIsCash() ? '' : state.monthInput.value, // cards only
       cleared: getToggle('txf-status-toggle', 'status'),
       notes: state.notesEl.value.trim(),
     };
@@ -2451,7 +2441,7 @@
     addSpreadToPayload(payload, isEdit);
     addStealToPayload(payload, isEdit);
 
-    if (!payload.payee || !payload.sof || !payload.amount || !payload.date || !payload.month) {
+    if (!payload.payee || !payload.sof || !payload.amount || !payload.date || (!currentSofIsCash() && !payload.month)) {
       state.formError.textContent = 'Payee, account, amount, date, and month are required.';
       state.formError.style.display = 'block';
       return;
@@ -2808,12 +2798,10 @@
     state.dateInput.addEventListener('change', () => {
       if (!state.monthTouched) state.monthInput.value = guessBillingMonth(state.dateInput.value, currentSofIsCash());
     });
-    // Switching the account can flip which billing-month heuristic applies
-    // (cash's 25th-cycle rule vs. a card's day-13 rule) -- re-guess from the
-    // already-chosen date so the Month field doesn't keep a guess computed
-    // for the previous account's rule.
+    // Switching to a card fills in its month if there's none (only cards
+    // have one).
     state.sofEl.addEventListener('change', () => {
-      if (!state.monthTouched && state.dateInput.value) {
+      if ((!state.monthTouched || !state.monthInput.value) && state.dateInput.value) {
         state.monthInput.value = guessBillingMonth(state.dateInput.value, currentSofIsCash());
       }
       // The To list excludes whatever From now is (and drops the To pick if
