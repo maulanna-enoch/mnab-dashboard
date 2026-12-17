@@ -186,23 +186,22 @@
   .hm-streak { font-size: 0.85rem; color: var(--accent); font-weight: 600; }
   .hm-streak.zero { color: var(--muted); font-weight: 500; }
   .hm-strip {
-    position: relative;
     display: flex;
-    align-items: flex-end;
+    align-items: stretch;
     gap: 4px;
-    height: 72px;
+    height: 88px;
     border-bottom: 1px solid var(--line);
   }
-  /* The allowance line: a full bar reaches exactly to it. */
-  .hm-strip::before {
-    content: '';
-    position: absolute;
-    left: 0; right: 0;
-    bottom: calc(72px * 0.66);
-    border-top: 1px dashed var(--border-strong);
+  /* One column per week, all on the same rupiah scale: the dashed box is
+     that week's available budget, the bar inside it is what was spent. */
+  .hm-col { position: relative; flex: 1; min-width: 0; }
+  .hm-cap {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    border: 1px dashed var(--border-strong); border-bottom: none;
+    border-radius: 3px 3px 0 0;
     pointer-events: none;
   }
-  .hm-bar { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: var(--border); }
+  .hm-bar { position: absolute; left: 3px; right: 3px; bottom: 0; border-radius: 3px 3px 0 0; background: var(--border); }
   .hm-bar.kept { background: var(--accent); }
   .hm-bar.over { background: var(--negative); }
   .hm-bar.current { opacity: 0.55; }
@@ -666,9 +665,11 @@
       }).join('');
     }
 
-    // Last completed weeks (oldest first) plus the current one, as bars of
-    // spent / available. The dashed line is 100% of what was available; a
-    // bar is capped at 1.5x so one bad week doesn't flatten the rest.
+    // Last completed weeks (oldest first) plus the current one. Every week is
+    // drawn on one rupiah scale: a dashed box for what was available that
+    // week (it moves with rollover, spread income and spread expenses) and a
+    // bar for what was spent. The scale stops at 1.5x the biggest budget so
+    // one bad week doesn't flatten the rest; a bar past it is clipped.
     const STRIP_CAP = 1.5;
     function renderStrip(data) {
       const card = document.getElementById('hm-strip-card');
@@ -680,18 +681,24 @@
       card.hidden = false;
       const all = weeks.concat([{ ...data.week, current: true }]);
       const strip = document.getElementById('hm-strip');
+      const maxAvail = Math.max(0, ...all.map((w) => w.available || 0));
+      const maxSpent = Math.max(0, ...all.map((w) => w.spent || 0));
+      const scale = Math.max(maxAvail, Math.min(maxSpent, maxAvail * STRIP_CAP)) || 1;
+      const pct = (v) => Math.min(100, Math.max(0, v) / scale * 100);
       strip.innerHTML = all.map((w) => {
-        const ratio = w.available > 0 ? w.spent / w.available : (w.spent > 0 ? STRIP_CAP : 0);
-        const h = Math.max(3, Math.min(STRIP_CAP, ratio) / STRIP_CAP * 100);
+        const spent = w.spent || 0;
+        const h = spent > 0 ? Math.max(3, pct(spent)) : 0;
+        const capH = pct(w.available || 0);
         const cls = w.current ? (w.left >= 0 ? 'kept current' : 'over current') : (w.kept ? 'kept' : 'over');
         const boost = w.boost > 0 ? w.boost : 0;
         const boostNote = boost ? `, incl. ${formatIDR(boost)} spread income` : '';
-        const title = `${shortDay(w.start)}: spent ${formatIDR(w.spent)} of ${formatIDR(w.available)}${boostNote}${w.current ? ' (so far)' : ''}`;
+        const title = `${shortDay(w.start)}: spent ${formatIDR(spent)} of ${formatIDR(w.available)}${boostNote}${w.current ? ' (so far)' : ''}`;
         // Striped top = the share of this week's spending the boost covered.
-        const boostShare = boost && w.spent > 0 ? Math.min(w.spent, boost) / w.spent * 100 : 0;
+        const boostShare = boost && spent > 0 ? Math.min(spent, boost) / spent * 100 : 0;
         const boostCls = boostShare > 0 ? ' boosted' : '';
         const boostVar = boostShare > 0 ? `;--boost-h:${boostShare.toFixed(1)}%` : '';
-        return `<div class="hm-bar ${cls}${boostCls}" style="height:${h.toFixed(1)}%${boostVar}" title="${escapeHtml(title)}"></div>`;
+        return `<div class="hm-col" title="${escapeHtml(title)}"><div class="hm-cap" style="height:${capH.toFixed(1)}%"></div>`
+          + `<div class="hm-bar ${cls}${boostCls}" style="height:${h.toFixed(1)}%${boostVar}"></div></div>`;
       }).join('');
       const anyBoost = all.some((w) => w.boost > 0 && w.spent > 0);
       const keptCount = weeks.filter((w) => w.kept).length;
@@ -700,7 +707,7 @@
       const streakEl = document.getElementById('hm-streak');
       streakEl.textContent = data.streak > 0 ? `${data.streak}-week streak` : 'No streak yet';
       streakEl.classList.toggle('zero', !(data.streak > 0));
-      document.getElementById('hm-strip-meta').textContent = `${keptCount} of the last ${weeks.length} week${weeks.length === 1 ? '' : 's'} on budget` +
+      document.getElementById('hm-strip-meta').textContent = `${keptCount} of the last ${weeks.length} week${weeks.length === 1 ? '' : 's'} on budget · dashed = budget` +
         (anyBoost ? ' · striped = paid by spread income' : '');
     }
 
