@@ -22,7 +22,8 @@
 <link rel="stylesheet" href="/shared/cleared-toggle.css" />
 <link rel="stylesheet" href="/shared/bulk-actions.css" />
 <link rel="stylesheet" href="/shared/kind-ui.css" />
-<link rel="stylesheet" href="/shared/list-filters.css" />
+<link rel="stylesheet" href="/shared/filter-drawer.css" />
+<link rel="stylesheet" href="/shared/txn-list.css" />
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <style>
@@ -183,124 +184,6 @@
     padding: 0;
     font-family: inherit;
   }
-
-  .date-header {
-    font-size: 0.7rem;
-    color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    margin: 16px 0 6px;
-  }
-  .date-header:first-of-type { margin-top: 0; }
-  .txn-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    background: var(--card);
-    border-radius: 12px;
-    padding: 12px 14px;
-    margin-bottom: 8px;
-    cursor: pointer;
-  }
-  .txn-row.reconciled > div { opacity: 0.55; }
-  .txn-name { font-size: 0.9rem; }
-  .txn-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
-  .txn-meta .uncleared { color: var(--uncleared); }
-  .txn-meta .reconciled-tag { color: var(--accent); }
-  .txn-meta .transfer-tag { color: var(--upcoming); }
-  .txn-amount { font-size: 0.9rem; white-space: nowrap; }
-  .txn-amount.income { color: var(--accent); }
-  /* Wraps the amount and (for a Pending row) the Confirm button, right-
-     aligned under it -- issue #49. */
-  .txn-amount-block { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
-
-  .upcoming-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--card);
-    border-radius: 10px;
-    padding: 10px 12px;
-    margin-bottom: 14px;
-    font-size: 12.5px;
-    color: var(--muted);
-    cursor: pointer;
-    user-select: none;
-  }
-  .upcoming-toggle .label { display: flex; align-items: center; gap: 6px; }
-  .upcoming-toggle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--upcoming, #60a5fa); }
-  .switch {
-    position: relative;
-    width: 38px;
-    height: 22px;
-    border-radius: 999px;
-    background: var(--border);
-    flex-shrink: 0;
-    transition: background 0.15s;
-  }
-  .switch.on { background: var(--upcoming, #60a5fa); }
-  .switch::after {
-    content: '';
-    position: absolute;
-    top: 2px; left: 2px;
-    width: 18px; height: 18px;
-    border-radius: 50%;
-    background: #fff;
-    transition: transform 0.15s;
-  }
-  .switch.on::after { transform: translateX(16px); }
-  .date-header.upcoming { color: var(--upcoming, #60a5fa); }
-  .txn-row.upcoming { border: 1px dashed rgba(96,165,250,0.4); background: linear-gradient(rgba(96,165,250,0.06), rgba(96,165,250,0.06)), var(--card); }
-  .txn-meta .upcoming-tag { color: var(--upcoming, #60a5fa); }
-
-  /* -- Pending transactions (issue #49) -- auto-imported rows (EmailImport.gs
-     / issue #38) not yet reviewed. Listed after .upcoming so it wins on a
-     row that's both -- same convention as the Transactions page. */
-  .txn-row.pending { border: 1px dashed rgba(167,139,250,0.45); background: linear-gradient(rgba(167,139,250,0.08), rgba(167,139,250,0.08)), var(--card); }
-  .txn-meta .pending-tag { color: var(--pending, #a78bfa); }
-
-  /* -- "Review Pending" mode button (issue #49 feedback follow-up) --
-     Same rationale as the Transactions page: this is a mode switch
-     (browse all vs. review pending), not a show/hide filter like Upcoming,
-     so it gets its own button-shaped affordance instead of reusing
-     .switch, and is hidden entirely when there's nothing to review. */
-  .pending-review-btn {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    background: var(--card);
-    border: 1px dashed rgba(167,139,250,0.5);
-    border-radius: 10px;
-    padding: 10px 12px;
-    margin-bottom: 14px;
-    font-size: 12.5px;
-    font-family: inherit;
-    color: var(--pending, #a78bfa);
-    cursor: pointer;
-    text-align: left;
-  }
-  .pending-review-btn:hover { background: rgba(167,139,250,0.08); }
-  .pending-review-btn .prb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pending, #a78bfa); flex-shrink: 0; }
-  .pending-review-btn.active {
-    background: rgba(167,139,250,0.16);
-    border-style: solid;
-    color: var(--text);
-    font-weight: 600;
-  }
-  .txn-confirm-btn {
-    background: rgba(167,139,250,0.15);
-    color: var(--pending, #a78bfa);
-    border: 1px solid rgba(167,139,250,0.5);
-    border-radius: 6px;
-    padding: 3px 9px;
-    font-size: 0.7rem;
-    font-family: inherit;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .txn-confirm-btn:hover { background: rgba(167,139,250,0.25); }
-  .txn-confirm-btn:disabled { opacity: 0.6; cursor: default; }
 
   .detail-sticky {
     position: sticky;
@@ -465,262 +348,11 @@
      of a border/box-shadow-on-layout so it can't shift row height, and
      outline-offset keeps it from clipping against the row's own
      border-radius corners. Applies equally to .acct-row and .txn-row. */
-  .acct-row.kbd-focus, .txn-row.kbd-focus {
+  .acct-row.kbd-focus {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
 
-  /* Keyboard-triggered clear/unclear (C) and delete (Backspace) busy state
-     -- see issue #63 follow-up. There's no button to swap a spinner into
-     (unlike the swipe actions), so this dims the whole row and swaps its
-     meta line for a spinner + "Clearing…"/"Deleting…" label instead, reusing
-     the .swx-spinner asset from shared/swipe-actions.css. Success needs no
-     cleanup here -- the row is replaced wholesale by the normal list
-     re-render -- only the error path reverts it explicitly. */
-  .txn-row.kbd-row-busy {
-    opacity: 0.6;
-    pointer-events: none;
-  }
-  .txn-row .kbd-busy-meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
-
-  /* -- account-detail wide-viewport data table (issue #86, sibling of
-     transactions' issue #65/#77/#79/#49) -- same conventions as the
-     Transactions page's own wide-viewport table, minus an Account column
-     (every row here already belongs to the one account this page is
-     showing). Below 1024px this is all display:none and the existing
-     mobile card list (#detail-txn-pull) is what renders -- same
-     underlying per-account transaction data, just a different view. No
-     device/viewport JS check needed -- pure CSS, same breakpoint
-     shared/responsive.css itself bumps --page-max-width at. */
-  .dtx-filters, .dtx-table-wrap { display: none; }
-
-  @media (min-width: 1024px) {
-    #detail-txn-pull { display: none; }
-    .dtx-filters {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 14px;
-    }
-    .dtx-filters input,
-    .dtx-filters select {
-      background: var(--card);
-      color: var(--text);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.85rem;
-      font-family: inherit;
-    }
-    .dtx-filters input[type="search"] { flex: 1 1 200px; }
-    .dtx-filters input[type="date"] { flex: 0 1 150px; }
-    .dtx-filter-clear {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .dtx-filter-clear:hover { color: var(--text); border-color: var(--border-hover); }
-
-    .dtx-table-wrap { display: block; overflow-x: auto; }
-    /* Same columns, widths and padding as the Transactions page's
-       .txt-table (public/transactions/index.html): table-layout: fixed +
-       the <colgroup> widths below, Notes (no width set) soaks up whatever's
-       left, and dtxFitColumnsToWidth() shrinks resizable columns if saved
-       widths would overflow. Keep the two tables in step. */
-    .dtx-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.85rem; }
-    .dtx-table th {
-      text-align: left;
-      color: var(--muted);
-      font-weight: 500;
-      font-size: 0.75rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 4px 5px;
-      cursor: pointer;
-      user-select: none;
-      white-space: nowrap;
-      position: relative;
-    }
-    .dtx-table th:hover { color: var(--text); }
-    .dtx-table th .dtx-sort-arrow { margin-left: 3px; opacity: 0.6; }
-    .dtx-table th.dtx-sorted .dtx-sort-arrow { opacity: 1; }
-    .dtx-table td { padding: 4px 5px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
-    .dtx-table td.dtx-amount { text-align: right; }
-    .dtx-table td.dtx-truncate,
-    .dtx-table th.dtx-truncate { overflow: hidden; text-overflow: ellipsis; }
-    .dtx-table td.dtx-status-col,
-    .dtx-table th.dtx-status-col,
-    .dtx-table td.dtx-select-col,
-    .dtx-table th.dtx-select-col { text-align: center; padding-left: 2px; padding-right: 2px; }
-    .dtx-table tbody tr { cursor: default; }
-    .dtx-table tbody tr:hover { background: var(--card); }
-    .dtx-table .dtx-amount.income { color: var(--accent); }
-    .dtx-table .dtx-upcoming-row td { color: var(--upcoming, #60a5fa); }
-    /* Pending row tint (issue #49) -- listed after upcoming so it wins on a
-       row that's both, same convention as the mobile card CSS above. */
-    .dtx-table .dtx-pending-row td { background: rgba(167,139,250,0.08); }
-    .dtx-table .dtx-pending-row:hover td { background: rgba(167,139,250,0.14); }
-    .dtx-table td.dtx-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; }
-    /* Reconciled rows: same dimmed treatment as .txn-row.reconciled on the
-       mobile card list -- still editable (only a transfer/payment row
-       blocks inline editing, see .dtx-transfer-row below). */
-    .dtx-table .dtx-reconciled-row td { opacity: 0.55; }
-    /* Transfer (card payment) legs: inline cell editing is disabled --
-       editing one leg's fields here would silently desync it from its
-       linked pair. The pencil button opens the undo-payment menu instead
-       of the full edit sheet for these rows -- see the script section. */
-    .dtx-table .dtx-transfer-row td.dtx-editable { cursor: default; }
-    .dtx-table .dtx-transfer-row td.dtx-editable:hover { background: none; }
-    .dtx-empty-row td { color: var(--muted); text-align: center; padding: 10px 5px; white-space: normal; }
-
-    /* -- inline cell editing (issue #77-style, single-cell) -- click a cell
-       to edit it in place; the trailing pencil button (.dtx-open-btn) opens
-       the full Add/Edit sheet for anything not covered here, or the
-       undo-payment menu for a transfer row.
-       -- keyboard whole-row editing (issue #86 keyboard follow-up, mirrors
-       the Transactions page's own txtKbd* system) -- Down/Up highlights a
-       row, Space (always) or Enter (only with nothing multi-selected) opens
-       every editable field at once, Tab/Shift-Tab cycles between them,
-       Enter saves the whole row and Escape discards it. See the dtxKbd*
-       functions in the script section below.
-       -- multi-select keyboard bindings (issue #78 follow-up) -- S toggles
-       the highlighted row's checkbox without leaving highlight-nav mode
-       (transfer legs excluded, same as the checkbox itself). Once 1+ rows
-       are selected, C/Backspace/Enter are reinterpreted as the bulk Clear/
-       Delete/Confirm actions instead -- see shared/bulk-actions.js's own
-       keydown listener, which also drives U/D/H/M and the button
-       affordances. */
-    .dtx-table td.dtx-editable { cursor: text; }
-    .dtx-table td.dtx-editable:hover { background: rgba(var(--ov), 0.06); }
-    .dtx-table td.dtx-status-col { cursor: pointer; }
-    .dtx-table td.dtx-editing { padding: 2px 3px; }
-    .dtx-table td.dtx-cell-saving { opacity: 0.5; pointer-events: none; }
-    .dtx-table td.dtx-open-col { text-align: center; padding-left: 1px; padding-right: 1px; }
-    .dtx-table tbody tr.dtx-kbd-highlight { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .dtx-table tbody tr.dtx-kbd-row-saving { opacity: 0.6; }
-    .dtx-cell-checkbox { width: 16px; height: 16px; cursor: pointer; }
-    .dtx-open-btn {
-      background: transparent;
-      border: none;
-      color: var(--muted);
-      font-size: 0.85rem;
-      cursor: pointer;
-      padding: 2px 4px;
-      line-height: 1;
-    }
-    .dtx-open-btn:hover { color: var(--text); }
-    .dtx-open-btn:disabled { opacity: 0.3; cursor: default; }
-    .dtx-table .txn-confirm-btn { padding: 2px 7px; font-size: 0.68rem; }
-    .dtx-cell-input {
-      width: 100%;
-      box-sizing: border-box;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--accent);
-      border-radius: 4px;
-      padding: 4px 6px;
-      font: inherit;
-    }
-
-    /* -- column show/hide + draggable column widths (issue #79-style) --
-       Visibility and width both apply at the <colgroup> level. Hiding uses
-       `visibility: collapse` on the <col>, not `display: none` -- see the
-       Transactions page's own CSS comment (public/transactions/index.html)
-       for why `display: none` on a <col> is a no-op in current browsers. */
-    .dtx-col-resizer {
-      position: absolute;
-      top: 0;
-      right: -4px;
-      width: 8px;
-      height: 100%;
-      cursor: col-resize;
-      z-index: 1;
-      touch-action: none;
-    }
-    .dtx-col-resizer:hover { background: rgba(var(--ov), 0.12); }
-    body.dtx-resizing { cursor: col-resize; user-select: none; }
-    body.dtx-resizing .dtx-col-resizer { background: rgba(var(--ov), 0.12); }
-
-    .dtx-col-picker { position: relative; }
-    .dtx-columns-btn {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .dtx-columns-btn:hover { color: var(--text); border-color: var(--border-hover); }
-    .dtx-columns-panel {
-      display: none;
-      position: absolute;
-      top: calc(100% + 6px);
-      right: 0;
-      z-index: 5;
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 10px 12px;
-      min-width: 160px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    }
-    .dtx-columns-panel.open { display: block; }
-    .dtx-columns-panel label {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.85rem;
-      padding: 4px 0;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .dtx-columns-panel label input { cursor: pointer; }
-    .dtx-columns-reset {
-      display: block;
-      width: 100%;
-      text-align: left;
-      background: transparent;
-      border: none;
-      border-top: 1px solid var(--line);
-      color: var(--muted);
-      font-size: 0.8rem;
-      font-family: inherit;
-      padding: 8px 0 2px;
-      margin-top: 4px;
-      cursor: pointer;
-    }
-    .dtx-columns-reset:hover { color: var(--text); }
-
-    .dtx-sortby-group { display: flex; align-items: center; gap: 0; }
-    .dtx-sortby-group select {
-      border-top-right-radius: 0;
-      border-bottom-right-radius: 0;
-    }
-    .dtx-sortby-dir {
-      background: var(--card);
-      color: var(--muted);
-      border: 1px solid var(--line);
-      border-left: none;
-      border-top-right-radius: 8px;
-      border-bottom-right-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.85rem;
-      font-family: inherit;
-      cursor: pointer;
-    }
-    .dtx-sortby-dir:hover { color: var(--text); }
-  }
 </style>
 </head>
 <body>
@@ -772,110 +404,16 @@
         <button type="button" class="last-recon-link" onclick="openUndo()">View / undo last reconciliation</button>
       </div>
 
-      <div class="upcoming-toggle" id="detail-upcoming-toggle">
-        <span class="label"><span class="dot"></span><span id="detail-upcoming-label">Upcoming</span></span>
-        <div class="switch" id="detail-upcoming-switch"></div>
-      </div>
-
-      <!-- Pending transactions (issue #49): auto-imported by EmailImport.gs
-           (issue #38) and not yet reviewed. Shaped as a mode switch (browse
-           all vs. review pending), not a show/hide filter like Upcoming --
-           see the .pending-review-btn CSS comment above. Hidden by default;
-           renderDetailTxnList() shows it once there's something to review. -->
-      <button type="button" class="pending-review-btn" id="detail-pending-toggle" style="display:none;">
-        <span class="prb-dot"></span><span id="detail-pending-label">Review Pending</span>
-      </button>
-
-      <!-- "Uncategorised only" + statement-month filter
-           (shared/list-filters.js), same row as on the Transactions page.
-           Filters the same `visible` list the card list and the wide table
-           share. Reset when a different account is opened. -->
-      <div id="detail-list-filters"></div>
     </div>
   </div>
 
-  <div class="txn-pull-wrap" id="detail-txn-pull" style="display:none;">
+  <!-- Transactions: shared/txn-list.js (the same list and table as the
+       Transactions page, minus Account). Pull down on the cards to refresh. -->
+  <div class="txn-pull-wrap" id="detail-list" style="display:none;">
     <div class="pull-indicator" id="pull-indicator">
       <span class="pull-spinner"></span><span id="pull-label">Pull to refresh</span>
     </div>
-    <div id="detail-txn-list"></div>
-  </div>
-
-  <!-- Wide-viewport data table (issue #86) -- same view/filters convention
-       as public/transactions/index.html's .txt-table, minus an Account
-       column/filter (redundant here -- every row belongs to this one
-       account). Shares the mobile list's Upcoming/Pending-review state and
-       `visible` row array above; only filters/sorts/columns on top of it. -->
-  <div class="dtx-filters" id="dtx-filters">
-    <input type="search" id="dtx-f-search" placeholder="Search payee or notes" />
-    <select id="dtx-f-type">
-      <option value="">All types</option>
-      <option value="Expense">Expense</option>
-      <option value="Income">Income</option>
-    </select>
-    <select id="dtx-f-cleared">
-      <option value="">Cleared &amp; uncleared</option>
-      <option value="Cleared">Cleared</option>
-      <option value="Uncleared">Uncleared</option>
-    </select>
-    <input type="date" id="dtx-f-from" title="From date" />
-    <input type="date" id="dtx-f-to" title="To date" />
-    <button type="button" class="dtx-filter-clear" id="dtx-f-clear">Clear filters</button>
-
-    <div class="dtx-sortby-group">
-      <select id="dtx-f-sortby" title="Sort by"></select>
-      <button type="button" class="dtx-sortby-dir" id="dtx-f-sortdir" title="Toggle sort direction"></button>
-    </div>
-
-    <div class="dtx-col-picker">
-      <button type="button" class="dtx-columns-btn" id="dtx-columns-btn">Columns ▾</button>
-      <div class="dtx-columns-panel" id="dtx-columns-panel">
-        <div id="dtx-columns-checkboxes"></div>
-        <button type="button" class="dtx-columns-reset" id="dtx-columns-reset">Reset to defaults</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Multi-row select + bulk actions (issue #78) -- mirrors the
-       Transactions page's own "Select all" link/header-checkbox split; see
-       shared/bulk-actions.js's file-level comment for the persistence
-       decision and shared/bulk-actions.css for the styling. -->
-  <div class="blk-select-all-row" id="detail-select-all-row" style="display:none;">
-    <button type="button" class="blk-select-all-link" id="detail-select-all-link"></button>
-  </div>
-
-  <div class="dtx-table-wrap">
-    <table class="dtx-table" id="dtx-table">
-      <colgroup id="dtx-colgroup">
-        <!-- Same columns and default widths as the Transactions table (#txt-colgroup),
-             minus Account: every row here is this account. -->
-        <col data-col="select" style="width: 24px" />  <!-- Row select (issue #78) -->
-        <col data-col="date" style="width: 88px" />    <!-- Date -->
-        <col data-col="payee" style="width: 220px" />  <!-- Payee -->
-        <col data-col="amount" style="width: 110px" /> <!-- Amount -->
-        <col data-col="kind" style="width: 76px" />    <!-- Kind (Variable / Fixed / Transfer / Income) -->
-        <col data-col="category" style="width: 110px" /> <!-- Category: tap to change -->
-        <col data-col="cleared" style="width: 28px" /> <!-- Status (C) -->
-        <col data-col="pending" style="width: 64px" /> <!-- Pending / Confirm (issue #49) -- not part of the show/hide+resize picker, see DTX_COLUMNS comment below -->
-        <col data-col="notes" />                       <!-- Notes: takes the rest -->
-        <col data-col="open" style="width: 24px" />    <!-- Open full sheet / undo-payment menu -->
-      </colgroup>
-      <thead>
-        <tr>
-          <th data-col="select" class="dtx-select-col"><input type="checkbox" class="blk-check" id="dtx-select-all" title="Select all shown" /></th>
-          <th data-sort="date" data-col="date">Date <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="payee" data-col="payee" class="dtx-truncate">Payee <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="amount" data-col="amount">Amount <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="kind" data-col="kind">Kind <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="category" data-col="category">Category <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="cleared" data-col="cleared" class="dtx-status-col" title="Cleared">C <span class="dtx-sort-arrow"></span></th>
-          <th data-sort="pending" data-col="pending" class="dtx-pending-col" title="Pending">Pending <span class="dtx-sort-arrow"></span></th>
-          <th data-col="notes" class="dtx-truncate">Notes</th>
-          <th data-col="open"></th>
-        </tr>
-      </thead>
-      <tbody id="dtx-table-body"></tbody>
-    </table>
+    <div id="txl-root"></div>
   </div>
 </div>
 
@@ -1064,9 +602,11 @@
 <script src="/shared/bulk-actions.js"></script>
 <script src="/shared/txn-match.js"></script>
 <script src="/shared/kind-ui.js"></script>
-<script src="/shared/list-filters.js"></script>
+<script src="/shared/periods.js"></script>
+<script src="/shared/filter-drawer.js"></script>
 <script src="/shared/bottom-nav.js"></script>
 <script src="/shared/keyboard-nav.js"></script>
+<script src="/shared/txn-list.js"></script>
 <script>
   async function apiGet(url) {
     const res = await fetch(url);
@@ -1536,1147 +1076,12 @@
 
   let currentAccount = null;
   let currentAccountMeta = null;
+  // This account's rows as the list has them (reconcile reads them too).
   let currentAccountTxns = [];
-  let showUpcomingDetail = false;
-  let showPendingOnlyDetail = false; // issue #49
-  // Statement month / Uncategorised only (shared/list-filters.js).
-  let detailListFilterState = { uncat: false, month: '' };
-  let detailListFiltersAccount = null;
 
-  // Hardware-keyboard row highlight indexes (issue #63) -- -1 means nothing
-  // highlighted yet. Reset to -1 wherever the underlying row list is
-  // (re)rendered, since the old index may no longer point at the same row
-  // (or may now be out of bounds).
+  // Hardware-keyboard highlight on the accounts list (issue #63) -- -1
+  // means nothing highlighted yet.
   let acctHighlightIndex = -1;
-  let txnHighlightIndex = -1;
-  // Guards the C (clear/unclear) and Backspace (delete) keyboard shortcuts
-  // against firing again while a previous one is still in flight -- the
-  // confirm dialog for Backspace already blocks re-triggering via the
-  // shared `.open` overlay check below, but the async gap AFTER it closes
-  // (and C has no dialog at all) isn't covered by that.
-  let kbdActionBusy = false;
-
-  // -- account-detail wide-viewport data table (issue #86) -- filter/sort
-  // state and the last upcoming/pending-filtered row list handed to it by
-  // renderDetailTxnList(), mirroring the Transactions page's txt* state
-  // (public/transactions/index.html) but scoped to `dtx` and with no
-  // Account column/filter -- every row already belongs to this one account.
-  const dtxFilterEls = {
-    search: document.getElementById('dtx-f-search'),
-    type: document.getElementById('dtx-f-type'),
-    cleared: document.getElementById('dtx-f-cleared'),
-    from: document.getElementById('dtx-f-from'),
-    to: document.getElementById('dtx-f-to'),
-  };
-  const dtxTableBodyEl = document.getElementById('dtx-table-body');
-  let dtxSort = { key: 'date', dir: 'desc' };
-  let dtxLastVisible = [];
-  // Row numbers currently shown in the table AFTER its own filters (issue
-  // #78) -- the scope for its "select all" header checkbox. Excludes
-  // transfer-leg rows (see BulkSelect wiring in renderDetailTable) even
-  // when they'd otherwise match the filter -- those aren't bulk-selectable.
-  let dtxVisibleRowNumbers = [];
-
-  // Column show/hide + draggable widths (issue #79-style), same rationale
-  // as the Transactions page's own COLUMNS: Cleared stays fixed-width
-  // (icon-sized status column), Notes is hideable but not resizable since
-  // it's the one column with no default width (soaks up whatever's left).
-  // Same columns, order and default widths as the Transactions page's
-  // COLUMNS (public/transactions/index.html) minus Account (every row here
-  // is this account) -- keep the two in step.
-  const DTX_COLUMNS = [
-    { key: 'date', label: 'Date', defaultWidth: 88, minWidth: 70, resizable: true },
-    { key: 'payee', label: 'Payee', defaultWidth: 220, minWidth: 100, resizable: true },
-    { key: 'amount', label: 'Amount', defaultWidth: 110, minWidth: 70, resizable: true },
-    { key: 'kind', label: 'Kind', defaultWidth: 76, minWidth: 60, resizable: true },
-    { key: 'category', label: 'Category', defaultWidth: 110, minWidth: 70, resizable: true },
-    { key: 'cleared', label: 'Cleared', defaultWidth: 28, minWidth: 28, resizable: false },
-    { key: 'notes', label: 'Notes', defaultWidth: null, minWidth: 80, resizable: false },
-  ];
-  // Defaults before this table matched Transactions' columns. Showing or
-  // hiding a column saves every width, so a saved width equal to one of
-  // these was never dragged by hand: follow the new default instead.
-  const DTX_LEGACY_DEFAULT_WIDTHS = { date: 90, payee: 300, kind: 92 };
-  const DTX_COLUMN_LAYOUT_KEY = 'mnab-dtx-column-layout-v1'; // separate key from the Transactions page's own layout
-
-  function dtxDefaultColumnLayout() {
-    const visible = {};
-    const widths = {};
-    DTX_COLUMNS.forEach((c) => { visible[c.key] = true; widths[c.key] = c.defaultWidth; });
-    return { visible, widths };
-  }
-
-  function dtxLoadColumnLayout() {
-    const layout = dtxDefaultColumnLayout();
-    try {
-      const raw = localStorage.getItem(DTX_COLUMN_LAYOUT_KEY);
-      if (raw) {
-        const saved = JSON.parse(raw);
-        DTX_COLUMNS.forEach((c) => {
-          if (saved.visible && typeof saved.visible[c.key] === 'boolean') {
-            layout.visible[c.key] = saved.visible[c.key];
-          }
-          if (c.resizable && saved.widths && Number.isFinite(saved.widths[c.key])
-              && saved.widths[c.key] !== DTX_LEGACY_DEFAULT_WIDTHS[c.key]) {
-            layout.widths[c.key] = Math.max(c.minWidth, saved.widths[c.key]);
-          }
-        });
-      }
-    } catch (err) {
-      // Corrupt/unavailable localStorage -- fall back to defaults.
-    }
-    if (!DTX_COLUMNS.some((c) => layout.visible[c.key])) {
-      DTX_COLUMNS.forEach((c) => { layout.visible[c.key] = true; });
-    }
-    return layout;
-  }
-
-  let dtxColumnLayout = dtxLoadColumnLayout();
-
-  function dtxSaveColumnLayout() {
-    try {
-      localStorage.setItem(DTX_COLUMN_LAYOUT_KEY, JSON.stringify(dtxColumnLayout));
-    } catch (err) {
-      // Storage full/unavailable -- layout just won't persist this time.
-    }
-  }
-
-  function dtxApplyColumnLayout() {
-    DTX_COLUMNS.forEach((c) => {
-      const col = document.querySelector(`#dtx-colgroup col[data-col="${c.key}"]`);
-      if (!col) return;
-      col.style.visibility = dtxColumnLayout.visible[c.key] ? '' : 'collapse';
-      if (c.resizable) {
-        const w = dtxColumnLayout.widths[c.key] || c.defaultWidth;
-        col.style.width = w + 'px';
-      }
-    });
-    dtxFitColumnsToWidth();
-  }
-
-  // Same as the Transactions page's txtFitColumnsToWidth(): if the visible
-  // fixed-width columns plus Notes' minimum would overflow the table,
-  // shrink the resizable ones (never below minWidth) in proportion to their
-  // room. Display-only -- the saved layout keeps the user's own widths.
-  function dtxFitColumnsToWidth() {
-    const wrap = document.querySelector('.dtx-table-wrap');
-    if (!wrap || !wrap.clientWidth) return;
-    const cols = [...document.querySelectorAll('#dtx-colgroup col')];
-    const byKey = Object.fromEntries(DTX_COLUMNS.map((c) => [c.key, c]));
-    let fixed = 0;
-    const shrinkable = [];
-    cols.forEach((col) => {
-      const key = col.dataset.col;
-      const meta = byKey[key];
-      if (meta && !dtxColumnLayout.visible[key]) return;
-      if (key === 'notes') { fixed += meta.minWidth; return; }
-      const w = meta && meta.resizable
-        ? (dtxColumnLayout.widths[key] || meta.defaultWidth)
-        : parseInt(col.style.width, 10) || 0;
-      if (meta && meta.resizable) {
-        col.style.width = w + 'px';
-        shrinkable.push({ col, w, min: meta.minWidth });
-      }
-      fixed += w;
-    });
-    const over = fixed - wrap.clientWidth;
-    if (over <= 0) return;
-    const room = shrinkable.reduce((sum, x) => sum + Math.max(0, x.w - x.min), 0);
-    if (room <= 0) return;
-    const ratio = Math.min(1, over / room);
-    shrinkable.forEach((x) => {
-      const next = Math.floor(x.w - Math.max(0, x.w - x.min) * ratio);
-      x.col.style.width = Math.max(x.min, next) + 'px';
-    });
-  }
-  window.addEventListener('resize', () => dtxFitColumnsToWidth());
-
-  function dtxVisibleColumnCount() {
-    // +3 for the always-visible row-select (issue #78), Pending, and
-    // trailing "open" columns, same convention as the Transactions page.
-    return DTX_COLUMNS.filter((c) => dtxColumnLayout.visible[c.key]).length + 3;
-  }
-
-  // Row select (issue #78) -- reflects the header checkbox as
-  // checked/indeterminate/unchecked against dtxVisibleRowNumbers (this
-  // table's own filtered, non-transfer set).
-  function dtxUpdateSelectAllCheckbox() {
-    const cb = document.getElementById('dtx-select-all');
-    if (!cb) return;
-    const allSelected = BulkSelect.isAllVisibleSelected(dtxVisibleRowNumbers);
-    const someSelected = dtxVisibleRowNumbers.some((n) => BulkSelect.isSelected(n));
-    cb.checked = allSelected;
-    cb.indeterminate = someSelected && !allSelected;
-  }
-
-  const DTX_SORT_COLUMNS = [
-    { key: 'date', label: 'Date' },
-    { key: 'payee', label: 'Payee' },
-    { key: 'amount', label: 'Amount' },
-    { key: 'kind', label: 'Kind' },
-    { key: 'category', label: 'Category' },
-    { key: 'cleared', label: 'Cleared' },
-  ];
-
-  function dtxRefreshColumnCheckboxes() {
-    const container = document.getElementById('dtx-columns-checkboxes');
-    container.innerHTML = DTX_COLUMNS.map((c) => `
-      <label>
-        <input type="checkbox" data-col-toggle="${c.key}" ${dtxColumnLayout.visible[c.key] ? 'checked' : ''} />
-        ${c.label}
-      </label>
-    `).join('');
-    container.querySelectorAll('input[data-col-toggle]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const key = cb.dataset.colToggle;
-        const nextVisible = { ...dtxColumnLayout.visible, [key]: cb.checked };
-        if (!DTX_COLUMNS.some((c) => nextVisible[c.key])) {
-          cb.checked = true;
-          return;
-        }
-        dtxColumnLayout.visible[key] = cb.checked;
-        dtxApplyColumnLayout();
-        dtxSaveColumnLayout();
-        renderDetailTable(dtxLastVisible);
-      });
-    });
-  }
-
-  function dtxInitColumnResizers() {
-    let dragCol = null;
-    let dragMinWidth = 0;
-    let dragKey = null;
-    let startX = 0;
-    let startWidth = 0;
-
-    function onMouseMove(e) {
-      if (!dragCol) return;
-      const next = Math.max(dragMinWidth, startWidth + (e.clientX - startX));
-      dragCol.style.width = next + 'px';
-    }
-    function onMouseUp() {
-      if (!dragCol) return;
-      dtxColumnLayout.widths[dragKey] = parseInt(dragCol.style.width, 10);
-      dtxSaveColumnLayout();
-      document.body.classList.remove('dtx-resizing');
-      dragCol = null;
-      dragKey = null;
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
-    }
-
-    DTX_COLUMNS.filter((c) => c.resizable).forEach((c) => {
-      const th = document.querySelector(`#dtx-table th[data-col="${c.key}"]`);
-      if (!th) return;
-      const handle = document.createElement('div');
-      handle.className = 'dtx-col-resizer';
-      handle.addEventListener('click', (e) => e.stopPropagation());
-      handle.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        dragCol = document.querySelector(`#dtx-colgroup col[data-col="${c.key}"]`);
-        dragKey = c.key;
-        dragMinWidth = c.minWidth;
-        startX = e.clientX;
-        startWidth = dragCol.getBoundingClientRect().width;
-        document.body.classList.add('dtx-resizing');
-        document.addEventListener('mousemove', onMouseMove);
-        document.addEventListener('mouseup', onMouseUp);
-      });
-      th.appendChild(handle);
-    });
-  }
-
-  function dtxInitColumnControls() {
-    dtxApplyColumnLayout();
-    dtxRefreshColumnCheckboxes();
-    dtxInitColumnResizers();
-
-    const panel = document.getElementById('dtx-columns-panel');
-    const btn = document.getElementById('dtx-columns-btn');
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      panel.classList.toggle('open');
-    });
-    document.addEventListener('mousedown', (e) => {
-      if (panel.classList.contains('open') && !panel.contains(e.target) && e.target !== btn) {
-        panel.classList.remove('open');
-      }
-    });
-
-    document.getElementById('dtx-columns-reset').addEventListener('click', () => {
-      dtxColumnLayout = dtxDefaultColumnLayout();
-      dtxApplyColumnLayout();
-      dtxSaveColumnLayout();
-      dtxRefreshColumnCheckboxes();
-      renderDetailTable(dtxLastVisible);
-    });
-
-    const sortBySelect = document.getElementById('dtx-f-sortby');
-    sortBySelect.innerHTML = DTX_SORT_COLUMNS.map((c) => `<option value="${c.key}">${c.label}</option>`).join('');
-    sortBySelect.value = dtxSort.key;
-    sortBySelect.addEventListener('change', () => {
-      const key = sortBySelect.value;
-      if (dtxSort.key === key) return;
-      dtxSort = { key, dir: (key === 'date' || key === 'amount') ? 'desc' : 'asc' };
-      renderDetailTable(dtxLastVisible);
-    });
-
-    const sortDirBtn = document.getElementById('dtx-f-sortdir');
-    sortDirBtn.textContent = dtxSort.dir === 'asc' ? '▲' : '▼';
-    sortDirBtn.addEventListener('click', () => {
-      dtxSort.dir = dtxSort.dir === 'asc' ? 'desc' : 'asc';
-      renderDetailTable(dtxLastVisible);
-    });
-  }
-
-  function dtxMatchesFilters(t) {
-    const search = dtxFilterEls.search.value.trim().toLowerCase();
-    if (search) {
-      const haystack = `${t.payee || ''} ${t.notes || ''}`.toLowerCase();
-      if (!haystack.includes(search)) return false;
-    }
-    if (dtxFilterEls.type.value && t.type !== dtxFilterEls.type.value) return false;
-    if (dtxFilterEls.cleared.value) {
-      const wantCleared = dtxFilterEls.cleared.value === 'Cleared';
-      if (!!t.isCleared !== wantCleared) return false;
-    }
-    if (dtxFilterEls.from.value && (!t.date || t.date < dtxFilterEls.from.value)) return false;
-    if (dtxFilterEls.to.value && (!t.date || t.date > dtxFilterEls.to.value)) return false;
-    return true;
-  }
-
-  function dtxSortRows(list) {
-    const { key, dir } = dtxSort;
-    const mul = dir === 'asc' ? 1 : -1;
-    return [...list].sort((a, b) => {
-      let av, bv;
-      if (key === 'amount') {
-        av = Number(a.amount) || 0;
-        bv = Number(b.amount) || 0;
-      } else if (key === 'cleared') {
-        av = a.isCleared ? 1 : 0;
-        bv = b.isCleared ? 1 : 0;
-      } else {
-        av = (a[key] || '').toString().toLowerCase();
-        bv = (b[key] || '').toString().toLowerCase();
-      }
-      if (av < bv) return -1 * mul;
-      if (av > bv) return 1 * mul;
-      return (b.rowNumber || 0) - (a.rowNumber || 0);
-    });
-  }
-
-  function dtxUpdateSortIndicators() {
-    document.querySelectorAll('#dtx-table th[data-sort]').forEach((th) => {
-      const arrow = th.querySelector('.dtx-sort-arrow');
-      const isActive = th.dataset.sort === dtxSort.key;
-      th.classList.toggle('dtx-sorted', isActive);
-      arrow.textContent = isActive ? (dtxSort.dir === 'asc' ? '▲' : '▼') : '';
-    });
-    const sortBySelect = document.getElementById('dtx-f-sortby');
-    const sortDirBtn = document.getElementById('dtx-f-sortdir');
-    if (sortBySelect && sortBySelect.value !== dtxSort.key) sortBySelect.value = dtxSort.key;
-    if (sortDirBtn) sortDirBtn.textContent = dtxSort.dir === 'asc' ? '▲' : '▼';
-  }
-
-  // -- keyboard-driven row editing (issue #86 keyboard follow-up) --
-  // Mirrors the Transactions page's txtKbd* system (public/transactions/
-  // index.html) almost exactly, scoped to `dtxKbd`, with no Account field
-  // (every row here belongs to the current account). Down/Up arrow highlights a row and cycles
-  // through the visible rows; Enter opens every editable cell of the
-  // highlighted row at once (leftmost column first), Tab/Shift-Tab moves
-  // between them (wrapping around), and only Enter (save, whole row in one
-  // request) or Escape (discard) ever touches the network -- nothing is
-  // sent while merely moving between columns. This is a separate editing
-  // surface from the single-cell click-to-edit above: that one auto-saves a
-  // single field on blur, this one is all-or-nothing for the whole row and
-  // is driven entirely from the keyboard.
-  //
-  // Transfer (card payment) legs are never opened for row-edit -- same
-  // restriction as the single-cell editor -- Enter on a highlighted
-  // transfer row opens the undo-payment menu instead (matching the pencil
-  // button and the mobile card list's own Enter behavior).
-  //
-  // Backspace on a highlighted row reuses handleKeyboardDeleteTxn() below
-  // (the same showConfirm-sheet-then-delete path the mobile card list's
-  // Backspace shortcut already uses), just pointed at this table's own
-  // highlight state instead of the card list's.
-  //
-  // -- multi-select keyboard bindings (issue #78 follow-up) --
-  // S toggles the highlighted row into/out of the shared BulkSelect set
-  // without leaving highlight-nav mode (transfer legs excluded -- same rows
-  // the checkbox itself already disables). Once 1+ rows are selected,
-  // C/Backspace/Enter stop meaning clear/delete/edit-row and instead back
-  // off (see the bulkActive checks in the document keydown listener below)
-  // so shared/bulk-actions.js's own keydown listener can run the bulk
-  // Clear/Delete/Confirm actions instead; that module also owns the rest of
-  // the bulk hotkeys (U, D, H, M) and the underlined-letter/glyph button
-  // affordances. Space is unaffected either way -- it always opens the row
-  // for inline editing, selected or not.
-  const DTX_KBD_FIELDS = ['date', 'payee', 'amount', 'cleared', 'notes'];
-  let dtxKbdHighlightIndex = -1;
-  let dtxKbdEditRowNumber = null; // rowNumber currently open for row-edit, or null
-  let dtxKbdEditDraft = null; // uncommitted field values for that row -- never sent until Enter
-  let dtxKbdEditInputs = null; // { field: <input> } for the currently open row
-  let dtxKbdSaving = false;
-  let dtxKbdDeleting = false; // guards a second Backspace while a delete is in flight
-
-  function dtxRowEls() {
-    return Array.from(dtxTableBodyEl.querySelectorAll('tr[data-row]'));
-  }
-
-  function setDtxHighlight(index) {
-    dtxBatches.ensure(Math.min(index, dtxBatches.total() - 1)); // draw down to it first
-    const rows = dtxRowEls();
-    rows.forEach((r) => r.classList.remove('dtx-kbd-highlight'));
-    if (!rows.length) { dtxKbdHighlightIndex = -1; return; }
-    dtxKbdHighlightIndex = Math.max(0, Math.min(index, rows.length - 1));
-    const row = rows[dtxKbdHighlightIndex];
-    row.classList.add('dtx-kbd-highlight');
-    row.scrollIntoView({ block: 'nearest' });
-  }
-
-  function dtxCurrentHighlightedTxn() {
-    const rows = dtxRowEls();
-    if (dtxKbdHighlightIndex < 0 || dtxKbdHighlightIndex >= rows.length) return null;
-    const rowNumber = parseInt(rows[dtxKbdHighlightIndex].dataset.row, 10);
-    return dtxLastVisible.find((t) => t.rowNumber === rowNumber) || null;
-  }
-
-  // Re-finds a row by rowNumber after a renderDetailTable() rebuild (which
-  // always resets the highlight -- see the comment at the top of
-  // renderDetailTable) and re-highlights it, so the keyboard row-edit
-  // save/cancel paths can leave the user right where they were instead of
-  // dropping the highlight.
-  function dtxRestoreHighlightByRowNumber(rowNumber) {
-    if (rowNumber == null) return;
-    dtxBatches.ensureKey(rowNumber);
-    const idx = dtxRowEls().findIndex((r) => parseInt(r.dataset.row, 10) === rowNumber);
-    if (idx !== -1) setDtxHighlight(idx);
-  }
-
-  // Issue #49 keyboard follow-up: the Confirm button sits in the tab cycle
-  // for a pending row (see dtxKbdFieldOrder below), in its actual column
-  // position between Cleared and Notes -- it's a real <button>, not one of
-  // DTX_KBD_FIELDS' inputs, so it's focused directly instead of through
-  // dtxKbdEditInputs.
-  function dtxKbdFocusField(field) {
-    if (field === 'confirm') {
-      const row = dtxRowEls()[dtxKbdHighlightIndex];
-      const btn = row && row.querySelector('.txn-confirm-btn');
-      if (btn) btn.focus();
-      return;
-    }
-    const input = dtxKbdEditInputs && dtxKbdEditInputs[field];
-    if (!input) return;
-    input.focus();
-    if (typeof input.select === 'function' && input.type !== 'checkbox') input.select();
-  }
-
-  // Tab order for the row-edit session, left to right same as the table's
-  // own columns -- 'confirm' (the Confirm button) is only spliced in for a
-  // pending row, right where its column actually sits.
-  function dtxKbdFieldOrder(txn) {
-    const order = ['date', 'payee', 'amount', 'cleared'];
-    if (txn && txn.pending) order.push('confirm');
-    order.push('notes');
-    return order;
-  }
-
-  // Pulls whatever's currently in a field's input into the draft. Called
-  // before moving focus away from a field (Tab/Shift-Tab) and again right
-  // before Enter saves, so the draft always reflects the field the user was
-  // just looking at.
-  function dtxKbdCommitField(field) {
-    const input = dtxKbdEditInputs[field];
-    if (!input) return;
-    if (field === 'cleared') return; // kept in sync live by the checkbox's own change handler
-    if (field === 'amount') {
-      const parsed = parseFloat(String(input.value).replace(/[^\d.]/g, ''));
-      dtxKbdEditDraft.amount = Number.isFinite(parsed) ? parsed : NaN;
-    } else {
-      dtxKbdEditDraft[field] = input.value.trim();
-    }
-  }
-
-  function dtxKbdInputKeydown(e) {
-    const field = e.target.dataset.field;
-    if (e.key === 'Tab') {
-      e.preventDefault();
-      dtxKbdCommitField(field);
-      const order = dtxKbdFieldOrder(dtxLastVisible.find((t) => t.rowNumber === dtxKbdEditRowNumber));
-      const idx = order.indexOf(field);
-      const nextIdx = e.shiftKey
-        ? (idx - 1 + order.length) % order.length
-        : (idx + 1) % order.length;
-      dtxKbdFocusField(order[nextIdx]);
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      dtxKbdCommitField(field);
-      dtxKbdSaveEdit(field);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      dtxKbdCancelEdit();
-    }
-  }
-
-  // Opens every editable cell of the highlighted row at once, starting with
-  // the leftmost column (Date). Nothing here talks to the network -- it
-  // only builds inputs seeded from a cloned draft of the row's current
-  // values, which Tab/Shift-Tab and typing mutate locally until Enter
-  // (save) or Escape (cancel/discard) resolve the whole session.
-  function startDtxKbdEdit(txn) {
-    if (dtxKbdEditRowNumber !== null) return; // already editing a row
-    if (isLinkedLeg(txn)) return; // linked transfer legs aren't editable inline -- see .dtx-transfer-row
-    const row = dtxRowEls()[dtxKbdHighlightIndex];
-    if (!row) return;
-
-    dtxKbdEditRowNumber = txn.rowNumber;
-    dtxKbdEditDraft = {
-      payee: txn.payee, type: txn.type, sof: txn.sof, amount: txn.amount,
-      date: txn.date, month: txn.month, notes: txn.notes,
-      cleared: txn.isCleared ? 'Cleared' : 'Uncleared',
-    };
-
-    const inputs = {};
-    DTX_KBD_FIELDS.forEach((field) => {
-      const td = row.querySelector(`td[data-field="${field}"]`);
-      if (!td) return;
-      td.classList.add('dtx-editing');
-      td.innerHTML = '';
-
-      let input;
-      if (field === 'cleared') {
-        input = document.createElement('input');
-        input.type = 'checkbox';
-        input.className = 'dtx-cell-checkbox';
-        input.checked = dtxKbdEditDraft.cleared === 'Cleared';
-        input.addEventListener('change', () => {
-          dtxKbdEditDraft.cleared = input.checked ? 'Cleared' : 'Uncleared';
-        });
-      } else if (field === 'date') {
-        input = document.createElement('input');
-        input.type = 'date';
-        input.className = 'dtx-cell-input';
-        input.value = dtxKbdEditDraft.date || '';
-      } else if (field === 'amount') {
-        input = document.createElement('input');
-        input.type = 'text';
-        input.inputMode = 'decimal';
-        input.className = 'dtx-cell-input';
-        input.value = dtxKbdEditDraft.amount != null ? String(dtxKbdEditDraft.amount) : '';
-      } else {
-        input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'dtx-cell-input';
-        input.value = dtxKbdEditDraft[field] || '';
-        if (field === 'payee') {
-          // Shared datalist -- see createDtxCellEditor() above.
-          input.setAttribute('list', 'txf-payee-list');
-          input.autocomplete = 'off';
-        }
-      }
-
-      input.dataset.field = field;
-      // The td itself still carries the single-cell click-to-edit listener
-      // from above (its innerHTML was cleared, not the td node) -- stop the
-      // click here so focusing/clicking inside this input can't also
-      // re-trigger that handler or the status column's click-to-toggle
-      // handler underneath it.
-      input.addEventListener('click', (e) => e.stopPropagation());
-      input.addEventListener('keydown', dtxKbdInputKeydown);
-      td.appendChild(input);
-      inputs[field] = input;
-    });
-
-    dtxKbdEditInputs = inputs;
-    // The pencil button would otherwise open the full sheet (or the
-    // undo-payment menu) against the still-unsaved original row data while
-    // this draft is in flight -- disable it for the duration of the edit
-    // session instead of trying to reconcile the two editing surfaces.
-    const openBtn = row.querySelector('.dtx-open-btn');
-    if (openBtn) openBtn.disabled = true;
-
-    dtxKbdFocusField(DTX_KBD_FIELDS[0]); // leftmost column
-  }
-
-  function dtxKbdCancelEdit() {
-    if (dtxKbdEditRowNumber === null) return;
-    const rowNumber = dtxKbdEditRowNumber;
-    dtxKbdEditRowNumber = null;
-    dtxKbdEditDraft = null;
-    dtxKbdEditInputs = null;
-    renderDetailTable(dtxLastVisible); // rebuild -- discards the draft, no save
-    dtxRestoreHighlightByRowNumber(rowNumber);
-  }
-
-  // The only place this whole editing surface ever calls the API -- Enter
-  // committed the field under the cursor into the draft already (see
-  // dtxKbdInputKeydown), so this just validates and sends the full row,
-  // same shape/convention as saveDtxCellEdit() above. `sof` is always this
-  // account -- there's no Account column/field to edit here.
-  async function dtxKbdSaveEdit(focusFieldOnError) {
-    if (dtxKbdEditRowNumber === null || dtxKbdSaving) return;
-    const draft = dtxKbdEditDraft;
-    const rowNumber = dtxKbdEditRowNumber;
-
-    if (!draft.payee || !draft.date) {
-      alert('Payee and Date are required.');
-      dtxKbdFocusField(focusFieldOnError);
-      return;
-    }
-    if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
-      alert('Amount must be a positive number.');
-      dtxKbdFocusField(focusFieldOnError);
-      return;
-    }
-
-    const original = dtxLastVisible.find((t) => t.rowNumber === rowNumber);
-    const payload = {
-      rowNumber,
-      payee: draft.payee,
-      type: draft.type,
-      sof: draft.sof,
-      amount: draft.amount,
-      date: draft.date,
-      month: draft.month,
-      notes: draft.notes,
-      cleared: draft.cleared,
-    };
-    // No Month field in this editing surface either -- same re-guess as the
-    // single-cell Date edit above, only when the date actually changed so
-    // an untouched row keeps its (possibly hand-picked) Month.
-    if (original && draft.date !== original.date) {
-      payload.month = TransactionForm.guessBillingMonth(draft.date, await dtxAccountIsCash(draft.sof));
-    }
-
-    const row = dtxRowEls()[dtxKbdHighlightIndex];
-    dtxKbdSaving = true;
-    if (row) row.classList.add('dtx-kbd-row-saving');
-    try {
-      const res = await fetch('/api/transactions-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      dtxKbdEditRowNumber = null;
-      dtxKbdEditDraft = null;
-      dtxKbdEditInputs = null;
-      await fetchAndRenderAccountDetail(currentAccount);
-      dtxRestoreHighlightByRowNumber(rowNumber);
-    } catch (err) {
-      alert(err.message);
-      if (row) row.classList.remove('dtx-kbd-row-saving');
-      dtxKbdFocusField(focusFieldOnError);
-    } finally {
-      dtxKbdSaving = false;
-    }
-  }
-
-  // Issue #49 keyboard follow-up: reached by tabbing to the Confirm button
-  // during a row-edit session (see dtxKbdFieldOrder above) -- Enter/Space
-  // on it (native button activation, handled by the button's own 'click'
-  // listener in renderDetailTable()) saves whatever's currently filled in
-  // the row AND confirms it (Pending -> FALSE) in one action, so fixing a
-  // mis-parsed import doesn't take two separate steps. Same validation as
-  // dtxKbdSaveEdit; two sequential requests since transactions-update has
-  // no single combined action.
-  async function dtxKbdConfirmAndSaveEdit() {
-    if (dtxKbdEditRowNumber === null || dtxKbdSaving) return;
-    const draft = dtxKbdEditDraft;
-    const rowNumber = dtxKbdEditRowNumber;
-
-    if (!draft.payee || !draft.date) {
-      alert('Payee and Date are required.');
-      return;
-    }
-    if (!Number.isFinite(draft.amount) || draft.amount <= 0) {
-      alert('Amount must be a positive number.');
-      return;
-    }
-
-    const original = dtxLastVisible.find((t) => t.rowNumber === rowNumber);
-    const payload = {
-      rowNumber,
-      payee: draft.payee,
-      type: draft.type,
-      sof: draft.sof,
-      amount: draft.amount,
-      date: draft.date,
-      month: draft.month,
-      notes: draft.notes,
-      cleared: draft.cleared,
-    };
-    if (original && draft.date !== original.date) {
-      payload.month = TransactionForm.guessBillingMonth(draft.date, await dtxAccountIsCash(draft.sof));
-    }
-
-    const row = dtxRowEls()[dtxKbdHighlightIndex];
-    dtxKbdSaving = true;
-    if (row) row.classList.add('dtx-kbd-row-saving');
-    try {
-      const res = await fetch('/api/transactions-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-
-      const confirmRes = await fetch('/api/transactions-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rowNumber, action: 'confirmPending' }),
-      });
-      const confirmData = await confirmRes.json();
-      if (confirmData.error) throw new Error(confirmData.error);
-
-      dtxKbdEditRowNumber = null;
-      dtxKbdEditDraft = null;
-      dtxKbdEditInputs = null;
-      await fetchAndRenderAccountDetail(currentAccount);
-      dtxRestoreHighlightByRowNumber(rowNumber);
-    } catch (err) {
-      if (row) row.classList.remove('dtx-kbd-row-saving');
-      throw err; // surfaced to the caller (the Confirm button's click handler), which shows/resets its own label
-    } finally {
-      dtxKbdSaving = false;
-    }
-  }
-
-  // Backspace on a highlighted row -- analogous to Enter opening it for
-  // edit, but simpler: always confirms first via the same showConfirm sheet
-  // the mobile card list's own Backspace shortcut uses (see
-  // handleKeyboardDeleteTxn below), then reuses deleteDetailTxnViaSwipe
-  // (which already branches on txn.transfer to call the right endpoint and
-  // re-renders both views), same delete path as the mobile list's
-  // swipe-left gesture and the full Add/Edit sheet's own Delete link.
-  function dtxKbdHandleDelete(txn) {
-    const isPayment = isLinkedLeg(txn);
-    const message = isPayment
-      ? SwipeActions.paymentUndoMessage(txn, { withPayee: true })
-      : `Delete "${Money.payee(txn.payee)}"?`;
-    showConfirm(
-      message,
-      async () => {
-        // The confirm sheet has owned the keyboard up to now (via the
-        // shared `.open` check), so the table hasn't changed underneath it
-        // -- dtxKbdHighlightIndex still points at the right row.
-        const index = dtxKbdHighlightIndex;
-        const row = dtxRowEls()[index];
-        dtxKbdDeleting = true;
-        if (row) row.classList.add('dtx-kbd-row-saving');
-        try {
-          await deleteDetailTxnViaSwipe(txn);
-          // deleteDetailTxnViaSwipe() -> fetchAndRenderAccountDetail()
-          // rebuilds the table (renderDetailTable() always resets the
-          // highlight -- see its own comment), so re-highlight by the same
-          // index: the row that slides into the deleted row's spot, or the
-          // new last row if it was last.
-          setDtxHighlight(index);
-        } catch (err) {
-          if (row) row.classList.remove('dtx-kbd-row-saving');
-          showAlert(err.message, isPayment ? 'Undo failed' : 'Delete failed');
-        } finally {
-          dtxKbdDeleting = false;
-        }
-      },
-      {
-        title: isPayment ? 'Undo payment' : 'Delete transaction',
-        confirmLabel: isPayment ? 'Undo Payment' : 'Delete',
-        danger: true,
-        // D/C hotkeys (issue #101, wide-viewport keyboard editing only),
-        // matching the underlined letters setModalBtnLabel() renders --
-        // "Delete"/"Undo Payment" both have a "d" to underline, "Cancel"
-        // always has its "c".
-        hotkeys: { confirm: 'd', cancel: 'c' },
-      }
-    );
-  }
-
-  // C on a highlighted row toggles Cleared/Uncleared directly -- no full
-  // row-edit session and no confirmation dialog (issue #88), mirroring the
-  // Transactions page. Instant, like the status column and the swipe: the
-  // row is patched in place, so the highlight stays put. Transfer legs
-  // included: Cleared is per leg, so it never touches the linked pair.
-  function dtxKbdHandleClear(txn) {
-    toggleDetailCleared(txn);
-  }
-
-  // A click anywhere outside the row currently open for keyboard editing
-  // discards it (same as Escape, no save) -- a click on another field
-  // inside that same row is left alone and just focuses it normally.
-  // mousedown (not click/focusout) is used deliberately: it fires only for
-  // real pointer input, so it can't be tripped by the alert() dialogs above
-  // stealing focus, or by our own Tab handler moving focus between fields
-  // within the row.
-  document.addEventListener('mousedown', (e) => {
-    if (dtxKbdEditRowNumber === null) return;
-    const editingRow = dtxRowEls().find((r) => parseInt(r.dataset.row, 10) === dtxKbdEditRowNumber);
-    if (editingRow && editingRow.contains(e.target)) return;
-    dtxKbdCancelEdit();
-  });
-
-  function dtxEditableColumnLabel(field) {
-    return { date: 'Date', payee: 'Payee', amount: 'Amount', notes: 'Notes' }[field] || field;
-  }
-
-  function createDtxCellEditor(field, txn) {
-    const input = document.createElement('input');
-    input.className = 'dtx-cell-input';
-    if (field === 'date') {
-      input.type = 'date';
-      input.value = txn.date || '';
-    } else if (field === 'amount') {
-      input.type = 'text';
-      input.inputMode = 'decimal';
-      input.value = txn.amount != null ? String(txn.amount) : '';
-    } else {
-      input.type = 'text';
-      input.value = txn[field] || '';
-      if (field === 'payee') {
-        // Reuses the same <datalist> the full Add/Edit sheet populates on
-        // mount (shared/transaction-form.js's loadPayees()).
-        input.setAttribute('list', 'txf-payee-list');
-        input.autocomplete = 'off';
-      }
-    }
-    return input;
-  }
-
-  function startDtxCellEdit(td, txn, field) {
-    if (td.classList.contains('dtx-editing')) return;
-    const input = createDtxCellEditor(field, txn);
-    td.innerHTML = '';
-    td.classList.add('dtx-editing');
-    td.appendChild(input);
-    input.focus();
-    if (typeof input.select === 'function') input.select();
-
-    input.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        commitDtxCellEdit(td, txn, field, input);
-      } else if (e.key === 'Escape') {
-        e.preventDefault();
-        input.dataset.handled = '1';
-        renderDetailTable(dtxLastVisible);
-      }
-    });
-    input.addEventListener('blur', () => commitDtxCellEdit(td, txn, field, input));
-  }
-
-  async function commitDtxCellEdit(td, txn, field, input) {
-    if (input.dataset.handled) return;
-    input.dataset.handled = '1';
-
-    let newValue = input.value;
-    if (field === 'amount') {
-      newValue = parseFloat(String(newValue).replace(/[^\d.]/g, ''));
-    } else {
-      newValue = newValue.trim();
-    }
-
-    const unchanged = field === 'amount'
-      ? Number(newValue) === Number(txn.amount)
-      : newValue === (txn[field] || '');
-    if (unchanged) {
-      renderDetailTable(dtxLastVisible);
-      return;
-    }
-
-    if ((field === 'payee' || field === 'date') && !newValue) {
-      alert(`${dtxEditableColumnLabel(field)} is required.`);
-      renderDetailTable(dtxLastVisible);
-      return;
-    }
-    if (field === 'amount' && (!Number.isFinite(newValue) || newValue <= 0)) {
-      alert('Amount must be a positive number.');
-      renderDetailTable(dtxLastVisible);
-      return;
-    }
-
-    td.classList.add('dtx-cell-saving');
-    input.disabled = true;
-    try {
-      await saveDtxCellEdit(txn, field, newValue);
-      await fetchAndRenderAccountDetail(currentAccount);
-    } catch (err) {
-      alert(err.message);
-      renderDetailTable(dtxLastVisible); // revert to the last-known-good values
-    }
-  }
-
-  // Sends the whole row back -- transactions-update rewrites the full
-  // row. `sof` is always this account (there's no Account column here).
-  async function saveDtxCellEdit(txn, field, newValue) {
-    const payload = {
-      rowNumber: txn.rowNumber,
-      payee: txn.payee,
-      type: txn.type,
-      sof: txn.sof,
-      amount: txn.amount,
-      date: txn.date,
-      month: txn.month,
-      notes: txn.notes,
-      cleared: txn.isCleared ? 'Cleared' : 'Uncleared',
-    };
-
-    if (field === 'date') {
-      payload.date = newValue;
-      payload.month = TransactionForm.guessBillingMonth(newValue, await dtxAccountIsCash(txn.sof));
-    } else {
-      payload[field] = newValue;
-    }
-
-    const res = await fetch('/api/transactions-update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-  }
-
-  // One row's (or a few rows') category from the table's Category cell --
-  // same picker and request as the Transactions page's setCategoryForRows().
-  async function setDetailCategoryForRows(rows) {
-    const live = rows.filter((t) => !t.transfer);
-    if (!live.length) { TransactionForm.toast('Transfers have no category.', 2500); return; }
-    const current = live.length === 1 && live[0].categoryRule === 'manual' ? live[0].category : null;
-    let choice;
-    try {
-      choice = await CategoryUI.pick({
-        title: live.length === 1 ? `Category · ${Money.payee(live[0].payee)}` : `Category for ${live.length} transactions`,
-        current: current || (live.length === 1 ? live[0].category : null),
-        type: CategoryUI.typeFor(live),
-        allowAuto: true,
-        autoLabel: 'Automatic (drop what you set)',
-      });
-    } catch (err) {
-      alert('Couldn’t load categories: ' + err.message);
-      return;
-    }
-    if (!choice) return;
-    try {
-      const result = await CategoryUI.applyBulk(live.map((t) => t.rowNumber), choice);
-      await fetchAndRenderAccountDetail(currentAccount);
-      const note = CategoryUI.bulkSummary(result);
-      if (note) TransactionForm.toast(note, 3500);
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  // Only the view on screen is built (cards below 1024px, the table from
-  // 1024px: the same breakpoint the CSS switches at), and its rows are drawn
-  // a batch at a time as you scroll (shared/row-batches.js), as on
-  // Transactions. Data-level work (filters, select-all row lists) still
-  // covers every row.
-  const DTX_WIDE = window.matchMedia('(min-width: 1024px)');
-  let dtxTodayStr = '';
-  let dtxTxnByRow = new Map();
-  const dtxBatches = RowBatches.create({
-    container: dtxTableBodyEl,
-    html: (t) => dtxRowHTML(t),
-    wire: (els) => dtxWireRows(els),
-    key: (t) => t.rowNumber,
-  });
-
-  function renderDetailTable(sourceList) {
-    dtxLastVisible = sourceList;
-    // Rows are rebuilt from scratch below, so any previous highlight/edit
-    // DOM state is gone -- callers that want to keep the highlight (the
-    // keyboard row-edit save/cancel paths) restore it by rowNumber right
-    // after calling this, via dtxRestoreHighlightByRowNumber().
-    dtxKbdHighlightIndex = -1;
-    dtxFitColumnsToWidth(); // the table may have been hidden when the layout was applied
-    const todayStr = TransactionForm.todayISO();
-    const rows = dtxSortRows(sourceList.filter(dtxMatchesFilters));
-    dtxUpdateSortIndicators();
-    // Transfer legs (credit card payments) are excluded from bulk select
-    // entirely -- see the file-level note on renderDetailTxnList's checkbox
-    // wiring below for why (double-entry pairing an ordinary bulk
-    // delete/duplicate/date-change would silently break).
-    dtxVisibleRowNumbers = rows.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
-    dtxUpdateSelectAllCheckbox();
-
-    if (!DTX_WIDE.matches) {
-      dtxBatches.reset();
-      dtxTableBodyEl.innerHTML = '';
-      return;
-    }
-
-    if (!rows.length) {
-      dtxBatches.reset();
-      dtxTableBodyEl.innerHTML = `<tr class="dtx-empty-row"><td colspan="${dtxVisibleColumnCount()}">No transactions match.</td></tr>`;
-      return;
-    }
-
-    dtxTodayStr = todayStr;
-    dtxTxnByRow = new Map(dtxLastVisible.map((t) => [t.rowNumber, t]));
-    dtxBatches.render(rows);
-  }
-
-  // One table row's markup; dtxBatches draws them a batch at a time.
-  function dtxRowHTML(t) {
-      const todayStr = dtxTodayStr;
-      const isIncome = t.type === 'Income';
-      const isUpcoming = !!(t.date && t.date > todayStr);
-      const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-      const statusHtml = ClearedToggle.markHTML(t);
-      const payee = Money.payee(t.payee || '');
-      const notes = Money.note(t.notes || '');
-      const pendingHtml = t.pending ? '<button type="button" class="txn-confirm-btn" title="Confirm this pending transaction">Confirm</button>' : '';
-      const isTransfer = isLinkedLeg(t);
-      // Transfer legs aren't inline-editable (see the .dtx-transfer-row CSS
-      // comment above) -- .dtx-editable is simply omitted for those rows so
-      // the click-to-edit listeners below have nothing to attach to.
-      const editableCls = isTransfer ? '' : ' dtx-editable';
-      const rowClasses = [
-        isUpcoming ? 'dtx-upcoming-row' : '',
-        t.pending ? 'dtx-pending-row' : '',
-        t.reconciled ? 'dtx-reconciled-row' : '',
-        isTransfer ? 'dtx-transfer-row' : '',
-      ].filter(Boolean).join(' ');
-      // Transfer legs (issue #78) can't be bulk-selected -- see the
-      // dtxVisibleRowNumbers comment above renderDetailTable for why -- so
-      // their checkbox renders disabled rather than just omitted, matching
-      // the visual "this row works differently" language .dtx-transfer-row
-      // already uses elsewhere (the pencil button opens an undo-payment
-      // menu instead of the editor, no .dtx-editable cells, etc.).
-      const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
-      const selectCellHtml = isTransfer
-        ? `<input type="checkbox" class="blk-check" disabled title="Card payment legs can't be bulk-edited -- use this row's own undo option" />`
-        : `<input type="checkbox" class="blk-check dtx-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
-      return `
-        <tr data-row="${t.rowNumber}" class="${rowClasses}">
-          <td class="dtx-select-col">${selectCellHtml}</td>
-          <td class="${editableCls.trim()}" data-field="date">${t.date || ''}</td>
-          <td class="dtx-truncate${editableCls}" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
-          <td class="dtx-amount${editableCls} ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
-          <td class="knd-cell" data-field="kind">${KindUI.cellBadge(t)}</td>
-          <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
-          <td class="dtx-status-col clr-cell" data-field="cleared">${statusHtml}</td>
-          <td class="dtx-pending-col">${pendingHtml}</td>
-          <td class="dtx-truncate${editableCls}" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
-          <td class="dtx-open-col"><button type="button" class="dtx-open-btn" title="${isTransfer ? (SwipeActions.describePayment(t).cardPayment ? 'Card payment options' : 'Transfer options') : 'Open full editor'}">&#9998;</button></td>
-        </tr>
-      `;
-  }
-
-  // Listeners for table rows just drawn (`els`: their <tr>s).
-  function dtxWireRows(els) {
-    const txnByRow = dtxTxnByRow;
-    RowBatches.within(els, 'tr[data-row]').forEach((row) => {
-      const rowNumber = parseInt(row.dataset.row, 10);
-      const txn = txnByRow.get(rowNumber);
-      if (!txn) return;
-
-      row.querySelectorAll('td.dtx-editable').forEach((td) => {
-        td.addEventListener('click', () => startDtxCellEdit(td, txn, td.dataset.field));
-      });
-
-      const checkboxEl = row.querySelector('.dtx-row-check');
-      if (checkboxEl) {
-        checkboxEl.addEventListener('click', (e) => e.stopPropagation());
-        checkboxEl.addEventListener('change', () => {
-          toggleDetailRowSelection(rowNumber); // syncs the mobile card list's checkbox too
-        });
-      }
-
-      // Instant: flips on mouse-down, saves in the background
-      // (shared/cleared-toggle.js), no refetch or re-render. Linked
-      // transfer legs too: Cleared is per leg (only this row's cell is
-      // written, api/_lib/cleared.js), so it can't desync the pair.
-      ClearedToggle.bindTap(row.querySelector('td.dtx-status-col'), () => toggleDetailCleared(txn));
-
-      row.querySelector('.dtx-open-btn').addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
-        else TransactionForm.open(txn);
-      });
-
-      // Category: tap the cell to pick one for just this row, as on
-      // Transactions. A split row opens the form, where its lines are.
-      row.querySelector('td.ctg-cell').addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (txn.split) TransactionForm.open(txn);
-        else setDetailCategoryForRows([txn]);
-      });
-
-      const confirmBtn = row.querySelector('.txn-confirm-btn');
-      if (confirmBtn) {
-        confirmBtn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          // Issue #49 keyboard follow-up: this row is mid keyboard-edit
-          // (tabbed here from an open field, not just moused straight to
-          // Confirm) -- save the draft AND confirm in one action instead
-          // of the plain confirm-only path. A native Enter/Space on this
-          // focused button lands here too (the browser fires 'click' for
-          // both), so this single handler covers mouse and keyboard.
-          const isEditingThisRow = dtxKbdEditRowNumber === txn.rowNumber;
-          confirmBtn.disabled = true;
-          confirmBtn.textContent = isEditingThisRow ? 'Saving…' : 'Confirming…';
-          try {
-            if (isEditingThisRow) {
-              await dtxKbdConfirmAndSaveEdit();
-            } else {
-              await confirmDetailTxnPending(txn);
-            }
-          } catch (err) {
-            alert(err.message);
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = 'Confirm';
-          }
-        });
-        // Tab/Shift-Tab move on to the field on either side of this
-        // button's actual column position (Cleared before it, Notes after
-        // -- see dtxKbdFieldOrder); Escape cancels the edit same as any
-        // other field. Only active while this specific row is the one
-        // being edited -- otherwise this is just a plain button.
-        confirmBtn.addEventListener('keydown', (e) => {
-          if (dtxKbdEditRowNumber !== txn.rowNumber) return;
-          if (e.key === 'Tab') {
-            e.preventDefault();
-            dtxKbdFocusField(e.shiftKey ? 'cleared' : 'notes');
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            dtxKbdCancelEdit();
-          }
-        });
-      }
-    });
-  }
-
-  const detailUpcomingToggleEl = document.getElementById('detail-upcoming-toggle');
-  const detailUpcomingSwitchEl = document.getElementById('detail-upcoming-switch');
-  const detailUpcomingLabelEl = document.getElementById('detail-upcoming-label');
-  detailUpcomingToggleEl.addEventListener('click', () => {
-    showUpcomingDetail = !showUpcomingDetail;
-    renderDetailTxnList(currentAccountTxns);
-  });
-
-  const detailListFilters = ListFilters.mount(document.getElementById('detail-list-filters'), {
-    onChange(state) {
-      detailListFilterState = state;
-      renderDetailTxnList(currentAccountTxns);
-    },
-  });
-  // Category chips on the rows: colours arrive with the category list.
-  CategoryUI.load().then(() => {
-    if (currentAccountTxns && currentAccountTxns.length) renderDetailTxnList(currentAccountTxns);
-  }).catch(() => {});
-
-  const detailPendingToggleEl = document.getElementById('detail-pending-toggle');
-  const detailPendingLabelEl = document.getElementById('detail-pending-label');
-  detailPendingToggleEl.addEventListener('click', () => {
-    showPendingOnlyDetail = !showPendingOnlyDetail;
-    renderDetailTxnList(currentAccountTxns);
-  });
 
   // The detail header's stats, kept so an instant clear can move the
   // cleared balance without a refetch (see adjustDetailClearedTotal()).
@@ -2693,345 +1098,74 @@
     metaEl.innerHTML = `<div>${clearedLine}</div><div>${reconLine}</div>`;
   }
 
-  async function fetchAndRenderAccountDetail(name) {
-    const data = await apiGet('/api/reconcile?action=detail&name=' + encodeURIComponent(name));
-    currentAccountMeta = data.account;
-    const isCredit = (data.account.type || '').toLowerCase().includes('credit');
+  // The list's load (shared/txn-list.js): this account's rows, plus the
+  // header (balance, cleared, last reconciled) from the same answer.
+  let detailLoadError = null;
+  async function loadDetailRows() {
+    const name = currentAccount;
+    detailLoadError = null;
+    try {
+      const data = await apiGet('/api/reconcile?action=detail&name=' + encodeURIComponent(name));
+      currentAccountMeta = data.account;
+      const isCredit = (data.account.type || '').toLowerCase().includes('credit');
 
-    document.getElementById('detail-name').textContent = data.account.name;
-    document.getElementById('detail-type').textContent = data.account.type || '';
+      document.getElementById('detail-name').textContent = data.account.name;
+      document.getElementById('detail-type').textContent = data.account.type || '';
 
-    document.getElementById('detail-pay-btn').style.display = isCredit ? 'block' : 'none';
-    refreshMoveBalanceButton(isCredit, data.account.name);
+      document.getElementById('detail-pay-btn').style.display = isCredit ? 'block' : 'none';
+      refreshMoveBalanceButton(isCredit, data.account.name);
 
-    const balEl = document.getElementById('detail-balance');
-    const isBad = data.stats.runningTotal > 0;
-    const creditSuffix = isCredit && !isBad ? ' CR' : '';
-    balEl.textContent = formatIDR(Math.abs(data.stats.runningTotal)) + creditSuffix;
-    balEl.className = 'acct-header-balance ' + (isCredit ? (isBad ? 'owed' : 'positive') : '');
+      const balEl = document.getElementById('detail-balance');
+      const isBad = data.stats.runningTotal > 0;
+      const creditSuffix = isCredit && !isBad ? ' CR' : '';
+      balEl.textContent = formatIDR(Math.abs(data.stats.runningTotal)) + creditSuffix;
+      balEl.className = 'acct-header-balance ' + (isCredit ? (isBad ? 'owed' : 'positive') : '');
 
-    currentDetailStats = { ...data.stats };
-    currentAccountTxns = ClearedToggle.applyPending(data.transactions, (t) => adjustDetailClearedTotal(t, t.isCleared));
-    renderDetailMeta();
-
-    // Drops any selected rowNumber that isn't one of THIS account's rows --
-    // covers both "deleted elsewhere" and "switched to a different account"
-    // (rowNumber is a raw transactions-tab row index shared across every
-    // account, so a stale selection from another account's detail view
-    // naturally won't match here). See shared/bulk-actions.js's
-    // persistence-decision comment.
-    BulkSelect.pruneToExisting(currentAccountTxns.map((t) => t.rowNumber));
-    renderDetailTxnList(currentAccountTxns);
-    return data;
+      currentDetailStats = { ...data.stats };
+      // A row with no date sorts and filters as '' (before every date).
+      const rows = data.transactions.map((t) => (t.date ? t : { ...t, date: '' }));
+      currentAccountTxns = ClearedToggle.applyPending(rows, (t) => adjustDetailClearedTotal(t, t.isCleared));
+      renderDetailMeta();
+      return currentAccountTxns;
+    } catch (err) {
+      detailLoadError = err;
+      throw err;
+    }
   }
 
   async function openAccountDetail(name) {
+    const switched = currentAccount !== name;
     currentAccount = name;
     setAccountInUrl(name);
-    if (detailListFiltersAccount !== name) {
-      // Months and categories belong to one account: start each one clean.
-      detailListFiltersAccount = name;
-      detailListFilterState = { uncat: false, month: '' };
-      detailListFilters.set(detailListFilterState);
-    }
     goto('detail');
     document.getElementById('detail-title').textContent = name;
 
     const loadingEl = document.getElementById('detail-loading');
     const errorEl = document.getElementById('detail-error');
     const contentEl = document.getElementById('detail-content');
-    const listEl = document.getElementById('detail-txn-pull');
+    const listEl = document.getElementById('detail-list');
     loadingEl.style.display = 'block';
     errorEl.style.display = 'none';
     contentEl.style.display = 'none';
     listEl.style.display = 'none';
 
-    try {
-      await fetchAndRenderAccountDetail(name);
-      loadingEl.style.display = 'none';
-      contentEl.style.display = 'block';
-      // Clear the inline "none" set above (rather than setting an inline
-      // "block") so the issue #86 wide-viewport media query -- which hides
-      // this mobile list at >=1024px in favor of .dtx-table-wrap -- can
-      // still govern it; an inline style would otherwise always win over
-      // that stylesheet rule regardless of viewport.
-      listEl.style.display = '';
-    } catch (err) {
-      loadingEl.style.display = 'none';
-      errorEl.textContent = 'Couldn\'t load this account: ' + err.message;
+    // Another account: filters, search and Review Pending start clean.
+    if (switched) list.reset();
+    await list.reload();
+    loadingEl.style.display = 'none';
+    if (detailLoadError) {
+      errorEl.textContent = 'Couldn\'t load this account: ' + detailLoadError.message;
       errorEl.style.display = 'block';
-    }
-  }
-
-  // The card list's own "select all" scope (see renderDetailTxnList()),
-  // kept so a single-row tick can refresh the link without a re-render.
-  let detailVisibleRowNumbers = [];
-  function detailUpdateSelectAllLink() {
-    const selectAllRow = document.getElementById('detail-select-all-row');
-    const selectAllLink = document.getElementById('detail-select-all-link');
-    const rowNumbers = detailVisibleRowNumbers;
-    if (!rowNumbers.length) {
-      selectAllRow.style.display = 'none';
       return;
     }
-    selectAllRow.style.display = 'flex';
-    const allSelected = BulkSelect.isAllVisibleSelected(rowNumbers);
-    selectAllLink.textContent = allSelected ? 'Deselect all' : `Select all (${rowNumbers.length})`;
-    selectAllLink.onclick = () => {
-      if (BulkSelect.isAllVisibleSelected(rowNumbers)) BulkSelect.deselectAllVisible(rowNumbers);
-      else BulkSelect.selectAllVisible(rowNumbers);
-      renderDetailTxnList(currentAccountTxns);
-    };
+    contentEl.style.display = 'block';
+    listEl.style.display = '';
   }
 
-  // One row ticked or unticked (checkbox in either view, or the S key).
-  // Updates only its checkboxes in both views, the two "select all"
-  // controls and the bulk bar (toggle() does that one), instead of
-  // rebuilding every row of both views -- that made each tick take about
-  // a second on a long account.
-  function toggleDetailRowSelection(rowNumber) {
-    BulkSelect.toggle(rowNumber);
-    BulkSelect.syncRowChecks(rowNumber);
-    dtxUpdateSelectAllCheckbox();
-    detailUpdateSelectAllLink();
-  }
 
-  let detailTodayStr = '';
-  let detailRowsAll = [];
-  const detailBatches = RowBatches.create({
-    container: document.getElementById('detail-txn-list'),
-    html: (t, i, items) => detailRowHTML(t, i, items),
-    wire: (els) => detailWireRows(els),
-    key: (t) => t.rowNumber,
-  });
-
-  // Crossing 1024px swaps which view is on screen; build the new one.
-  DTX_WIDE.addEventListener('change', () => {
-    if (currentAccountTxns && currentAccountTxns.length) renderDetailTxnList(currentAccountTxns);
-  });
-
-  // One card's markup, with a date header above it when the date changes.
-  // detailBatches draws them a batch at a time.
-  function detailRowHTML(t, i, items) {
-      const isUpcoming = !!(t.date && t.date > detailTodayStr);
-      const label = t.date || '(no date)';
-      let html = '';
-      if (i === 0 || (items[i - 1].date || '(no date)') !== label) {
-        html += `<div class="date-header ${isUpcoming ? 'upcoming' : ''}">${label}</div>`;
-      }
-      const isIncome = t.type === 'Income';
-      const amountText = (isIncome ? '+' : '') + formatIDR(t.amount);
-      // Issue #49: lightweight Confirm action, same as the Transactions page.
-      const confirmHtml = t.pending
-        ? `<button type="button" class="txn-confirm-btn" data-row="${t.rowNumber}">Confirm</button>`
-        : '';
-      // Row select (issue #78) -- disabled (not omitted) for a transfer leg,
-      // same reasoning as the wide-viewport table's own selectCellHtml.
-      const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
-      const checkHtml = isLinkedLeg(t)
-        ? `<input type="checkbox" class="blk-check" disabled title="Card payment legs can't be bulk-edited -- use this row's own undo option" />`
-        : `<input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
-      const rowInner = `
-          <label class="blk-row-check-wrap">${checkHtml}</label>
-          <div class="txn-row-main">
-            <div>
-              <div class="txn-name">${Money.payee(t.payee)}</div>
-              <div class="txn-meta">${detailMetaHTML(t, isUpcoming)}</div>
-            </div>
-            <div class="txn-amount-block">
-              <div class="txn-amount ${isIncome ? 'income' : ''}">${amountText}</div>
-              ${confirmHtml}
-            </div>
-          </div>
-      `;
-      html += SwipeActions.rowHTML(t.rowNumber, `txn-row ${t.reconciled ? 'reconciled' : ''} ${isUpcoming ? 'upcoming' : ''} ${t.pending ? 'pending' : ''}`, rowInner, t.isCleared, isLinkedLeg(t));
-      return html;
-  }
-
-  // Listeners for cards just drawn (`els`: their top-level elements).
-  function detailWireRows(els) {
-    RowBatches.within(els, '.txn-row').forEach((row) => {
-      row.addEventListener('click', () => {
-        const rowNumber = parseInt(row.closest('.swx-wrap').dataset.row, 10);
-        const txn = detailRowsAll.find((t) => t.rowNumber === rowNumber);
-        if (!txn) return;
-        if (isLinkedLeg(txn)) {
-          openUndoPaymentMenu(txn);
-        } else {
-          TransactionForm.open(txn);
-        }
-      });
-    });
-
-    // Row select (issue #78) -- stopPropagation keeps a checkbox tap from
-    // also bubbling to the row's own click listener above (which would open
-    // the edit sheet or the undo-payment menu), same convention as
-    // .txn-confirm-btn below. Only non-transfer rows get the live
-    // `.txn-row-check` class (a transfer row's checkbox above is rendered
-    // disabled with no data-row), so this only ever binds real ones.
-    RowBatches.within(els, '.txn-row-check').forEach((cb) => {
-      cb.addEventListener('click', (e) => e.stopPropagation());
-      cb.addEventListener('change', () => {
-        toggleDetailRowSelection(parseInt(cb.dataset.row, 10));
-      });
-    });
-
-    // Issue #49: stopPropagation keeps this from bubbling up to the row's
-    // own click listener above (which would open the edit sheet, or the
-    // undo-payment menu for a transfer leg).
-    RowBatches.within(els, '.txn-confirm-btn').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const rowNumber = parseInt(btn.dataset.row, 10);
-        const txn = detailRowsAll.find((t) => t.rowNumber === rowNumber);
-        if (!txn) return;
-        btn.disabled = true;
-        btn.textContent = 'Confirming…';
-        try {
-          await confirmDetailTxnPending(txn);
-        } catch (err) {
-          alert(err.message);
-          btn.disabled = false;
-          btn.textContent = 'Confirm';
-        }
-      });
-    });
-  }
-
-  function renderDetailTxnList(rows) {
-    txnHighlightIndex = -1;
-    const listEl = document.getElementById('detail-txn-list');
-    const todayStr = TransactionForm.todayISO();
-
-    const upcomingCount = rows.filter((t) => t.date && t.date > todayStr).length;
-    detailUpcomingSwitchEl.classList.toggle('on', showUpcomingDetail);
-    detailUpcomingLabelEl.textContent = showUpcomingDetail
-      ? (upcomingCount ? `Showing ${upcomingCount} upcoming` : 'No upcoming transactions')
-      : (upcomingCount ? `${upcomingCount} upcoming hidden` : 'No upcoming transactions');
-
-    // Issue #49 feedback follow-up: "Review Pending" is a mode switch, not a
-    // show/hide filter -- hide the button entirely when there's nothing to
-    // review, same as the Transactions page (see its own comment for the
-    // full rationale). Stays visible while actively reviewing even if the
-    // last pending row gets confirmed mid-session, so there's still a way
-    // back to the full list.
-    // A pending transaction dated in the future isn't due for review yet, so
-    // it doesn't count toward pendingCount -- a future-only pending set
-    // doesn't pop the banner (see the Transactions page's own comment for
-    // the full rationale, which applies identically here).
-    const pendingCount = rows.filter((t) => t.pending && (!t.date || t.date <= todayStr)).length;
-    if (pendingCount || showPendingOnlyDetail) {
-      detailPendingToggleEl.style.display = '';
-      detailPendingToggleEl.classList.toggle('active', showPendingOnlyDetail);
-      detailPendingLabelEl.textContent = showPendingOnlyDetail
-        ? '← Back to all transactions'
-        : `Review Pending (${pendingCount})`;
-    } else {
-      detailPendingToggleEl.style.display = 'none';
-    }
-
-    let visible = showUpcomingDetail ? rows : rows.filter((t) => !t.date || t.date <= todayStr);
-    if (showPendingOnlyDetail) visible = visible.filter((t) => t.pending);
-    detailListFilters.update(visible);
-    visible = visible.filter((t) => ListFilters.matches(t, detailListFilterState));
-    detailListFilters.summary(visible);
-
-    // Wide-viewport table (issue #86) renders from the same
-    // upcoming/pending-filtered list as the mobile cards, then applies its
-    // own column filters/sort on top -- see renderDetailTable().
-    renderDetailTable(visible);
-
-    // Multi-row select + bulk actions (issue #78) -- this view's own
-    // "select all" scope is `visible` (Upcoming/Pending-filtered), same
-    // convention as the Transactions page, and -- like the table -- never
-    // includes transfer legs (see renderDetailTable's comment on why).
-    detailVisibleRowNumbers = visible.filter((t) => !isLinkedLeg(t)).map((t) => t.rowNumber);
-    detailUpdateSelectAllLink();
-
-    detailRowsAll = rows;
-    if (DTX_WIDE.matches) {
-      detailBatches.reset();
-      listEl.innerHTML = '';
-      return;
-    }
-
-    if (!visible.length) {
-      detailBatches.reset();
-      listEl.innerHTML = (detailListFilterState.uncat || detailListFilterState.month)
-        ? '<div class="sub">No transactions match these filters.</div>'
-        : '<div class="sub">No transactions for this account yet.</div>';
-      return;
-    }
-    detailTodayStr = todayStr;
-    detailBatches.render(visible);
-
-    SwipeActions.init(listEl, {
-      getRow: (rowNumber) => rows.find((t) => t.rowNumber === rowNumber),
-      onDelete: deleteDetailTxnViaSwipe,
-      onToggleClear: toggleDetailCleared,
-      instantClear: true,
-      onError: (err) => alert(err.message),
-    });
-  }
-
-  // Issue #49: sets Pending=FALSE for one row via the lightweight
-  // confirmPending action on transactions-update -- same helper concept as
-  // the Transactions page's confirmPendingTransaction(), just re-fetching
-  // this account's detail view afterward instead of the flat list.
-  async function confirmDetailTxnPending(txn) {
-    const res = await fetch('/api/transactions-update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rowNumber: txn.rowNumber, action: 'confirmPending' }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    await fetchAndRenderAccountDetail(currentAccount);
-  }
-
-  async function deleteDetailTxnViaSwipe(txn) {
-    if (isLinkedLeg(txn)) {
-      await apiPost('/api/reconcile', { action: 'undo-payment', paymentId: txn.paymentId });
-      await fetchAndRenderAccountDetail(currentAccount);
-      return;
-    }
-    const res = await fetch('/api/transactions-delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ rowNumber: txn.rowNumber }),
-    });
-    const data = await res.json();
-    if (data.error) throw new Error(data.error);
-    await fetchAndRenderAccountDetail(currentAccount);
-  }
-
-  // A card's meta line -- also used to patch one card in place after an
-  // instant clear (its "uncleared" / "pending" tags change).
-  function detailMetaHTML(t, isUpcoming) {
-    // Kind badge -- left off transfer legs, whose own transfer tag below
-    // already says the same thing (the table's Kind column still shows it).
-    const kindHtml = t.transfer ? '' : KindUI.badge(t);
-    const metaBits = [];
-    if (!t.isCleared) metaBits.push('<span class="uncleared">uncleared</span>');
-    if (t.reconciled) metaBits.push('<span class="reconciled-tag">reconciled</span>');
-    if (isUpcoming) metaBits.push('<span class="upcoming-tag">upcoming</span>');
-    if (t.transfer) metaBits.push(`<span class="transfer-tag">${transferTagLabel(t)}</span>`);
-    if (t.pending) metaBits.push('<span class="pending-tag">pending</span>');
-    return `${kindHtml} ${CategoryUI.chip(t)} ${metaBits.join(' &middot; ') || (kindHtml ? '' : '&nbsp;')}`;
-  }
-
-  // Clear / unclear one row: the status column, C on a row or card, and
-  // the swipe all come here. Flips at once and saves in the background
-  // (shared/cleared-toggle.js batches quick taps into one request); the row
-  // and the header's cleared balance are patched in place, never refetched.
-  // The row keeps its place under a Cleared filter or a sort by C until
-  // the next re-render.
-  function toggleDetailCleared(txn) {
-    ClearedToggle.toggle(txn, { onChange: patchDetailClearedRow });
-  }
-
-  // Header's cleared balance moves with the tick: the server's stats count
-  // rows dated through today (api/reconcile.js), summing the signed Total.
+  // Header's cleared balance moves with an instant tick: the server's stats
+  // count rows dated through today (api/reconcile.js), summing the signed
+  // Total.
   function adjustDetailClearedTotal(txn, nowCleared) {
     if (!currentDetailStats) return;
     if (txn.date && txn.date > TransactionForm.todayISO()) return;
@@ -3041,57 +1175,16 @@
     currentDetailStats.unclearedTotal = Math.round((currentDetailStats.unclearedTotal - sign * total) * 100) / 100;
   }
 
-  function patchDetailClearedRow(txn, info) {
-    if (info.type !== 'saved') {
-      adjustDetailClearedTotal(txn, ClearedToggle.isCleared(txn));
-      renderDetailMeta();
-    }
-    // A failed save that puts Pending back needs the Confirm buttons and
-    // their listeners again -- rare, so just re-render.
-    if (info.type === 'revert' && txn.pending) { renderDetailTxnList(currentAccountTxns); return; }
-    // Keep the "Review Pending (n)" count honest without a re-render.
-    if (!showPendingOnlyDetail) {
-      const todayStr = TransactionForm.todayISO();
-      const pendingCount = currentAccountTxns.filter((t) => t.pending && (!t.date || t.date <= todayStr)).length;
-      if (pendingCount) detailPendingLabelEl.textContent = `Review Pending (${pendingCount})`;
-      else detailPendingToggleEl.style.display = 'none';
-    }
-    const n = txn.rowNumber;
-    const tr = dtxTableBodyEl.querySelector(`tr[data-row="${n}"]`);
-    if (tr) {
-      const td = tr.querySelector('td.dtx-status-col');
-      td.innerHTML = ClearedToggle.markHTML(txn);
-      if (info.type !== 'saved') ClearedToggle.pop(td.firstElementChild);
-      if (!txn.pending) {
-        tr.classList.remove('dtx-pending-row');
-        const pc = tr.querySelector('td.dtx-pending-col');
-        if (pc) pc.innerHTML = '';
-      }
-    }
-    const wrap = document.querySelector(`#detail-txn-list .swx-wrap[data-row="${n}"]`);
-    if (wrap && info.type !== 'saved') {
-      SwipeActions.setCleared(wrap, ClearedToggle.isCleared(txn));
-      const card = wrap.querySelector('.txn-row');
-      if (card) {
-        const meta = card.querySelector('.txn-meta');
-        if (meta) meta.innerHTML = detailMetaHTML(txn, !!(txn.date && txn.date > TransactionForm.todayISO()));
-        if (!txn.pending) {
-          card.classList.remove('pending');
-          const btn = card.querySelector('.txn-confirm-btn');
-          if (btn) btn.remove();
-        }
-      }
-    }
-  }
-
   const PULL_THRESHOLD = 64;
   const PULL_MAX = 100;
   let pull = null;
 
+  // Pull down on the card list (below 1024px) to refetch this account.
   function setupPullToRefresh() {
-    const wrapEl = document.getElementById('detail-txn-pull');
+    const wrapEl = document.getElementById('detail-list');
     const indicatorEl = document.getElementById('pull-indicator');
     const labelEl = document.getElementById('pull-label');
+    const wide = window.matchMedia('(min-width: 1024px)');
 
     function setPull(px, animate) {
       indicatorEl.style.transition = animate ? 'height 0.2s' : '';
@@ -3100,7 +1193,8 @@
 
     function onPointerDown(e) {
       if (pull && pull.refreshing) return;
-      if (window.scrollY > 0) return;
+      if (wide.matches || window.scrollY > 0) return;
+      if (!e.target.closest || !e.target.closest('#list')) return; // the cards, not the filters
       pull = { startX: e.clientX, startY: e.clientY, pointerId: e.pointerId, dragging: false, refreshing: false };
     }
 
@@ -3131,10 +1225,7 @@
       pull.refreshing = true;
       labelEl.textContent = 'Refreshing…';
       setPull(PULL_THRESHOLD, true);
-      try {
-        await fetchAndRenderAccountDetail(currentAccount);
-      } catch (err) {
-      }
+      await list.reload({ quiet: true });
       pull = null;
       setPull(0, true);
       labelEl.textContent = 'Pull to refresh';
@@ -3466,7 +1557,7 @@
       });
       rcSetBusy(false);
       rcHideClearForm();
-      await fetchAndRenderAccountDetail(currentAccount);
+      await list.reload({ quiet: true });
       rcCalculate();
     } catch (err) {
       rcSetBusy(false);
@@ -3539,17 +1630,6 @@
   async function getCashAccounts() {
     const accounts = await getAllAccounts();
     return accounts.filter((a) => TransactionForm.isCashAccountType(a.type));
-  }
-
-  // Resolves a SOF name against the accounts list to tell guessBillingMonth()
-  // which heuristic to use -- needed anywhere `sof` can be a *different*
-  // account than the one this page is currently showing (the keyboard
-  // row-editor's free-typed Account field). Defaults to cash, same
-  // unknown-reads-as-cash convention as isCashAccountType() itself.
-  async function dtxAccountIsCash(sofName) {
-    const accounts = await getAllAccounts();
-    const acct = accounts.find((a) => a.name === sofName);
-    return TransactionForm.isCashAccountType(acct ? acct.type : undefined);
   }
 
   function monthMinusOne(monthStr) {
@@ -4031,7 +2111,7 @@
       if (r.revertedCount) parts.push(`Turned ${r.revertedCount} original transaction(s) back into normal entries.`);
       const title = SwipeActions.describePayment(txn).cardPayment ? 'Payment undone' : 'Transfer undone';
       showAlert(`${parts.join(' ')}${flipNote}`, title);
-      await fetchAndRenderAccountDetail(currentAccount);
+      await list.reload({ quiet: true });
     } catch (err) {
       showAlert(err.message, 'Undo failed');
     }
@@ -4133,123 +2213,17 @@
     row.scrollIntoView({ block: 'nearest' });
   }
 
-  function txnRowEls() {
-    return Array.from(document.querySelectorAll('#detail-txn-list .txn-row'));
-  }
-
-  function setTxnHighlight(index) {
-    detailBatches.ensure(Math.min(index, detailBatches.total() - 1)); // draw down to it first
-    const rows = txnRowEls();
-    rows.forEach((r) => r.classList.remove('kbd-focus'));
-    if (!rows.length) { txnHighlightIndex = -1; return; }
-    txnHighlightIndex = Math.max(0, Math.min(index, rows.length - 1));
-    const row = rows[txnHighlightIndex];
-    row.classList.add('kbd-focus');
-    row.scrollIntoView({ block: 'nearest' });
-  }
-
-  // Maps the currently-highlighted transaction ROW ELEMENT back to its data
-  // object via the same data-row/rowNumber lookup the row's own click
-  // handler uses (renderDetailTxnList above) -- rows aren't necessarily in
-  // currentAccountTxns' raw array order once the upcoming-filter is applied.
-  function currentHighlightedTxn() {
-    const rows = txnRowEls();
-    if (txnHighlightIndex < 0 || txnHighlightIndex >= rows.length) return null;
-    const wrap = rows[txnHighlightIndex].closest('.swx-wrap');
-    const rowNumber = wrap ? parseInt(wrap.dataset.row, 10) : NaN;
-    return currentAccountTxns.find((t) => t.rowNumber === rowNumber) || null;
-  }
-
-  // Mobile-list counterpart to dtxRestoreHighlightByRowNumber above -- no
-  // equivalent existed before the multi-select keyboard bindings (issue #78
-  // follow-up) because nothing previously needed to survive a
-  // renderDetailTxnList() rebuild by rowNumber; the S select-toggle does.
-  function restoreTxnHighlightByRowNumber(rowNumber) {
-    if (rowNumber == null) return;
-    detailBatches.ensureKey(rowNumber);
-    const idx = txnRowEls().findIndex((r) => {
-      const wrap = r.closest('.swx-wrap');
-      return wrap && parseInt(wrap.dataset.row, 10) === rowNumber;
-    });
-    if (idx !== -1) setTxnHighlight(idx);
-  }
-
-  // Marks the highlighted row as busy (or reverts it) while a keyboard-
-  // triggered C/Backspace action is in flight, so a slow clear/delete
-  // doesn't look like the keypress was dropped. Swaps the row's meta line
-  // for a spinner + label the same way runBusyAction() in
-  // shared/swipe-actions.js does for the swipe buttons, just applied to the
-  // whole row instead of one action button -- there's nothing to swap text
-  // into here otherwise. `busy: false` restores the row's original meta
-  // markup; only called on error, since success replaces the row entirely
-  // via the normal list re-render.
-  function setRowKbdBusy(row, busy, label) {
-    if (!row) return;
-    row.classList.toggle('kbd-row-busy', busy);
-    const meta = row.querySelector('.txn-meta');
-    if (!meta) return;
-    if (busy) {
-      if (meta.dataset.kbdOrig === undefined) meta.dataset.kbdOrig = meta.innerHTML;
-      meta.innerHTML = `<span class="kbd-busy-meta"><span class="swx-spinner" aria-hidden="true"></span>${label}</span>`;
-    } else if (meta.dataset.kbdOrig !== undefined) {
-      meta.innerHTML = meta.dataset.kbdOrig;
-      delete meta.dataset.kbdOrig;
-    }
-  }
-
-  // Backspace on a highlighted transaction -- always confirms first (via the
-  // same showConfirm sheet used everywhere else on this page, rather than a
-  // plain browser confirm()), then reuses deleteDetailTxnViaSwipe, which
-  // already branches on txn.transfer to call the right endpoint (a normal
-  // delete, or reconcile's undo-payment for one leg of a card payment).
-  function handleKeyboardDeleteTxn(txn) {
-    const isPayment = isLinkedLeg(txn);
-    const message = isPayment
-      ? SwipeActions.paymentUndoMessage(txn, { withPayee: true })
-      : `Delete "${Money.payee(txn.payee)}"?`;
-    showConfirm(
-      message,
-      async () => {
-        // The confirm sheet is what's owned the keyboard up to now (via the
-        // shared `.open` check), so the row list hasn't changed underneath
-        // it -- txnHighlightIndex still points at the right row.
-        const row = txnRowEls()[txnHighlightIndex];
-        kbdActionBusy = true;
-        setRowKbdBusy(row, true, isPayment ? 'Undoing…' : 'Deleting…');
-        try {
-          await deleteDetailTxnViaSwipe(txn);
-        } catch (err) {
-          setRowKbdBusy(row, false);
-          showAlert(err.message, isPayment ? 'Undo failed' : 'Delete failed');
-        } finally {
-          kbdActionBusy = false;
-        }
-      },
-      { title: isPayment ? 'Undo payment' : 'Delete transaction', confirmLabel: isPayment ? 'Undo Payment' : 'Delete', danger: true }
-    );
-  }
-
   document.addEventListener('keydown', (e) => {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 
     const t = e.target;
     const tag = t && t.tagName;
     // offsetParent === null also catches a field that's still focused but
-    // now hidden -- none of this page's close*() functions blur their
-    // sheet's input on close, so e.g. closing Reconcile right after typing
-    // in rc-statement-amount would otherwise leave every hotkey silently
-    // swallowed (isTextField still true) until the user clicks elsewhere.
-    // BUTTON included (issue #49 keyboard follow-up) so native Tab focus on
-    // a real button -- the Confirm button, the pencil "open editor" button,
-    // etc. -- gets plain native Enter/Space-activates-the-button behavior
-    // instead of also being intercepted here, which tracks a highlighted
-    // row (mouse/arrow-key driven), not real DOM focus, and could
-    // otherwise fire against a different row than the focused button.
+    // now hidden (closing a sheet doesn't blur its input). BUTTON included
+    // so a focused button keeps its own Enter/Space.
     const isTextField = (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || (t && t.isContentEditable)) && t.offsetParent !== null;
     if (isTextField) return;
-    // Any sheet/overlay (Add/Edit transaction, reconcile, payment, confirm
-    // dialog, undo-last-reconciliation) is currently open -- let it own the
-    // keyboard rather than also acting on the screen underneath it.
+    // Any sheet/overlay is open -- let it own the keyboard.
     if (document.querySelector('.open')) return;
 
     const onAccountsList = document.getElementById('screen-accounts').style.display !== 'none';
@@ -4271,17 +2245,12 @@
     }
 
     if (!onDetail) return;
-
-    const key = e.key.toLowerCase();
-    // Once 1+ rows are selected, several keys are reinterpreted as bulk
-    // actions instead -- see shared/bulk-actions.js's own keydown listener,
-    // which actually handles them. The row-nav branches below just need to
-    // back off (still calling preventDefault) rather than run their
-    // single-row behavior. Up/Down/S keep working identically either way.
-    const bulkActive = BulkSelect.count() > 0;
     // The bulk bar's open "Set kind" row owns V / F / A / Escape (and the
     // bar's own hotkeys) -- without this, V would also open Undo here.
-    if (BulkSelect.ownsKey(e)) { e.preventDefault(); return; }
+    if (BulkSelect.ownsKey(e)) return;
+    // R / P / V here; the rows' own keys (arrows, S, C, Enter, Space,
+    // Backspace) are shared/txn-list.js's.
+    const key = e.key.toLowerCase();
     if (key === 'r') {
       e.preventDefault();
       openReconcile();
@@ -4293,278 +2262,50 @@
     } else if (key === 'v') {
       e.preventDefault();
       openUndo();
-    } else if (getComputedStyle(document.getElementById('detail-txn-pull')).display === 'none') {
-      // Wide-viewport data table (issue #86) is the visible view instead of
-      // the mobile card list (#detail-txn-list) -- Up/Down/Enter/Backspace
-      // here drive the table's own keyboard row-editing (dtxKbd* above),
-      // mirroring the Transactions page's own txtKbd* document handler.
-      if (dtxKbdEditRowNumber !== null) return; // the row's own inputs own the keyboard now (dtxKbdInputKeydown)
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setDtxHighlight(dtxKbdHighlightIndex + 1);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setDtxHighlight(dtxKbdHighlightIndex - 1);
-      } else if (key === 's') {
-        const txn = dtxCurrentHighlightedTxn();
-        if (!txn || isLinkedLeg(txn)) return; // linked transfer legs are excluded from bulk-select entirely (disabled checkbox)
-        e.preventDefault();
-        const rowNumber = txn.rowNumber;
-        toggleDetailRowSelection(rowNumber);
-      } else if (e.key === 'Enter') {
-        if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
-        const txn = dtxCurrentHighlightedTxn();
-        if (!txn) return;
-        e.preventDefault();
-        // Transfer legs aren't editable inline (see startDtxKbdEdit) --
-        // Enter opens the undo-payment menu instead, same as the pencil
-        // button and the mobile card list's own Enter behavior.
-        if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
-        else startDtxKbdEdit(txn);
-      } else if (e.key === ' ') {
-        // Spacebar always edits in-line, selected or not -- only Enter is
-        // reclaimed for bulk Confirm.
-        const txn = dtxCurrentHighlightedTxn();
-        if (!txn) return;
-        e.preventDefault();
-        if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
-        else startDtxKbdEdit(txn);
-      } else if (key === 'c') {
-        if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Clear)
-        const txn = dtxCurrentHighlightedTxn();
-        if (!txn) return;
-        e.preventDefault();
-        // Transfer legs clear too -- Cleared is per leg, like the status
-        // column's own tap handler.
-        dtxKbdHandleClear(txn);
-      } else if (e.key === 'Backspace') {
-        if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Delete)
-        const txn = dtxCurrentHighlightedTxn();
-        if (!txn || dtxKbdDeleting) return;
-        e.preventDefault();
-        dtxKbdHandleDelete(txn);
-      }
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setTxnHighlight(txnHighlightIndex + 1);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setTxnHighlight(txnHighlightIndex - 1);
-    } else if (key === 's') {
-      const txn = currentHighlightedTxn();
-      if (!txn || isLinkedLeg(txn)) return; // linked transfer legs are excluded from bulk-select entirely (disabled checkbox)
-      e.preventDefault();
-      const rowNumber = txn.rowNumber;
-      toggleDetailRowSelection(rowNumber);
-    } else if (e.key === 'Enter') {
-      if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Confirm)
-      const txn = currentHighlightedTxn();
-      if (!txn) return;
-      e.preventDefault();
-      if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
-      else TransactionForm.open(txn);
-    } else if (e.key === ' ') {
-      // Spacebar always edits in-line, selected or not -- only Enter is
-      // reclaimed for bulk Confirm.
-      const txn = currentHighlightedTxn();
-      if (!txn) return;
-      e.preventDefault();
-      if (isLinkedLeg(txn)) openUndoPaymentMenu(txn);
-      else TransactionForm.open(txn);
-    } else if (key === 'c') {
-      if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Clear)
-      const txn = currentHighlightedTxn();
-      if (!txn || kbdActionBusy) return;
-      e.preventDefault();
-      toggleDetailCleared(txn);
-    } else if (e.key === 'Backspace') {
-      if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Delete)
-      const txn = currentHighlightedTxn();
-      if (!txn || kbdActionBusy) return;
-      e.preventDefault();
-      handleKeyboardDeleteTxn(txn);
     }
   });
 
-  document.querySelectorAll('#dtx-table th[data-sort]').forEach((th) => {
-    th.addEventListener('click', () => {
-      const key = th.dataset.sort;
-      if (dtxSort.key === key) {
-        dtxSort.dir = dtxSort.dir === 'asc' ? 'desc' : 'asc';
-      } else {
-        dtxSort = { key, dir: (key === 'date' || key === 'amount') ? 'desc' : 'asc' };
-      }
-      renderDetailTable(dtxLastVisible);
-    });
-  });
 
-  Object.values(dtxFilterEls).forEach((el) => {
-    el.addEventListener('input', () => renderDetailTable(dtxLastVisible));
-  });
-  document.getElementById('dtx-f-clear').addEventListener('click', () => {
-    Object.values(dtxFilterEls).forEach((el) => { el.value = ''; });
-    renderDetailTable(dtxLastVisible);
-  });
-  dtxInitColumnControls();
-
-  // Multi-row select + bulk actions (issue #78), account-detail transaction
-  // list. Mirrors the Transactions page's own bulkUpdateRow/bulkOnAction
-  // (public/transactions/index.html) with two differences: rows come from
-  // `currentAccountTxns` instead of a flat `transactions` array, and the
-  // 'cleared' field is derived from `isCleared` (boolean here vs. this
-  // page's own string convention on the flat page). Transfer legs are
-  // never part of `rows` here -- their checkbox is rendered disabled (see
-  // renderDetailTable), so they can never end up selected in the first
-  // place -- meaning bulk delete on this page never needs the
-  // reconcile.js undo-payment path deleteDetailTxnViaSwipe uses for a
-  // single transfer leg.
-  async function bulkUpdateDetailRow(txn, overrides) {
-    const payload = {
-      rowNumber: txn.rowNumber,
-      payee: txn.payee,
-      type: txn.type,
-      sof: txn.sof,
-      amount: txn.amount,
-      date: txn.date,
-      month: txn.month,
-      notes: txn.notes,
-      cleared: txn.isCleared ? 'Cleared' : 'Uncleared',
-      ...overrides,
-    };
-    await apiPost('/api/transactions-update', payload);
-  }
-
-  async function bulkOnDetailAction(key, rowNumbers, inputValue) {
-    const rows = rowNumbers.map((n) => currentAccountTxns.find((t) => t.rowNumber === n)).filter(Boolean);
-    if (!rows.length) return;
-
-    if (key === 'delete') {
-      // Descending rowNumber order, one request at a time -- see
-      // shared/bulk-actions.js's file-level comment: deleting a sheet row
-      // shifts every row below it up by one, so ascending order (or
-      // parallel calls) would delete the wrong row for every rowNumber
-      // after the first.
-      const sorted = [...rows].sort((a, b) => b.rowNumber - a.rowNumber);
-      for (const txn of sorted) {
-        await apiPost('/api/transactions-delete', { rowNumber: txn.rowNumber });
-      }
-    } else if (key === 'duplicate') {
-      for (const txn of rows) {
-        await apiPost('/api/transactions-add', {
-          payee: txn.payee,
-          type: txn.type,
-          sof: txn.sof,
-          amount: txn.amount,
-          date: txn.date,
-          month: txn.month,
-          notes: txn.notes,
-          cleared: txn.isCleared ? 'Cleared' : 'Uncleared',
-          updatePayeeLocation: false,
-        });
-      }
-    } else if (key === 'confirm') {
-      for (const txn of rows) {
-        await apiPost('/api/transactions-update', { rowNumber: txn.rowNumber, action: 'confirmPending' });
-      }
-    } else if (key === 'clear' || key === 'unclear') {
-      // One request for the whole selection: Cleared + Pending only
-      // (api/_lib/cleared.js), no full-row rewrite per row.
-      const clearedValue = key === 'clear' ? 'Cleared' : 'Uncleared';
-      await ClearedToggle.flush(); // queued single taps first, so they can't land after this
-      await apiPost('/api/transactions-update', {
-        action: 'set-cleared',
-        changes: rows.map((t) => ({ rowNumber: t.rowNumber, cleared: clearedValue })),
-      });
-    } else if (key === 'changeDate') {
-      for (const txn of rows) {
-        const month = TransactionForm.guessBillingMonth(inputValue, await dtxAccountIsCash(txn.sof));
-        await bulkUpdateDetailRow(txn, { date: inputValue, month });
-      }
-    } else if (key === 'changeBillingMonth') {
-      for (const txn of rows) {
-        await bulkUpdateDetailRow(txn, { month: inputValue });
-      }
-    } else if (key === 'setCategory') {
-      // One request for the whole selection (only Category / Category
-      // Rule change), as on Transactions.
-      const result = await CategoryUI.applyBulk(rows.map((t) => t.rowNumber), inputValue);
-      await fetchAndRenderAccountDetail(currentAccount);
-      const note = CategoryUI.bulkSummary(result);
-      if (note) TransactionForm.toast(note, 3500);
-      return;
-    } else if (key === 'setKind') {
-      // One request for the whole selection; Income rows are skipped
-      // server-side (transfer legs can't be selected on this page).
-      const result = await KindUI.applyBulk(rows.map((t) => t.rowNumber), inputValue);
-      await fetchAndRenderAccountDetail(currentAccount);
-      TransactionForm.requestBudgetCheck();
-      const note = KindUI.bulkSummary(result);
-      if (note) TransactionForm.toast(note, 3500);
-      return;
-    } else if (key === 'match') {
-      // Same as the Transactions page: keep one row, move the bill link
-      // onto it, delete the other -- see shared/txn-match.js.
-      const res = await fetch('/api/transactions-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'matchRows', rowNumbers: rows.map((t) => t.rowNumber) }),
-      });
-      const data = await res.json();
-      if (data.error) throw new Error(data.error);
-      await fetchAndRenderAccountDetail(currentAccount);
-      TransactionForm.requestBudgetCheck();
-      TransactionForm.toast(data.billId ? `Matched · bill ${data.billId} marked paid` : 'Matched', 3500);
-      return;
-    }
-
-    await fetchAndRenderAccountDetail(currentAccount);
-  }
-
-  BulkSelect.mount(document.getElementById('blk-root'), {
-    getTxn: (rowNumber) => currentAccountTxns.find((t) => t.rowNumber === rowNumber),
-    formatAmount: formatIDR,
-    entityLabel: 'transaction',
-    entityLabelPlural: 'transactions',
-    actions: [
-      { key: 'delete', label: 'Delete', danger: true, hotkey: 'Backspace', hotkeySymbol: '⌫' },
-      { key: 'clear', label: 'Clear', hotkey: 'c' },
-      { key: 'unclear', label: 'Unclear', hotkey: 'u' },
-      { key: 'duplicate', label: 'Duplicate', hotkey: 'd' },
-      { key: 'confirm', label: 'Confirm', hotkey: 'Enter', hotkeySymbol: '✓' },
-      { key: 'changeDate', label: 'Change date', input: 'date', hotkey: 'h' },
-      { key: 'changeBillingMonth', label: 'Change month', input: 'month', hotkey: 'm' },
-      KindUI.bulkAction,
-      CategoryUI.bulkAction,
-      TxnMatch.bulkAction(formatIDR),
-    ],
-    onAction: bulkOnDetailAction,
-    // Cheap post-clear redraw (see shared/bulk-actions.js's comment on
-    // `refresh`) -- no refetch, just re-renders from `currentAccountTxns`,
-    // which fetchAndRenderAccountDetail() already refreshed a moment earlier.
-    refresh: () => renderDetailTxnList(currentAccountTxns),
-    // Hides the Add-transaction FAB while any row is selected -- same
-    // reasoning as the Transactions page (same bottom-corner clearance).
-    onSelectionChange: (active) => {
-      document.getElementById('txf-fab').style.display = active ? 'none' : '';
+  // The transaction list and table: shared/txn-list.js, the same as the
+  // Transactions page, minus the Account column and filter. Card-payment
+  // legs (linked pairs) are locked: no inline edit or bulk select, and
+  // opening one offers Undo instead.
+  const list = TxnList.mount(document.getElementById('txl-root'), {
+    load: loadDetailRows,
+    urlState: false,
+    showAccount: false,
+    budget: false,
+    layoutKey: 'mnab-dtx-column-layout-v1',
+    refetchAfterSave: true,
+    emptyText: 'No transactions for this account yet.',
+    isActive: () => document.getElementById('screen-detail').style.display !== 'none',
+    locked: isLinkedLeg,
+    openLocked: openUndoPaymentMenu,
+    undoLocked: (txn) => apiPost('/api/reconcile', { action: 'undo-payment', paymentId: txn.paymentId }),
+    lockedTitle: (t) => (SwipeActions.describePayment(t).cardPayment ? 'Card payment options' : 'Transfer options'),
+    cardBits: (t) => {
+      const bits = [];
+      if (!ClearedToggle.isCleared(t)) bits.push('<span class="uncleared">uncleared</span>');
+      if (t.reconciled) bits.push('<span class="reconciled-tag">reconciled</span>');
+      if (t.transfer) bits.push(`<span class="transfer-tag">${transferTagLabel(t)}</span>`);
+      return bits;
     },
-  });
-
-  document.getElementById('dtx-select-all').addEventListener('change', (e) => {
-    if (e.target.checked) BulkSelect.selectAllVisible(dtxVisibleRowNumbers);
-    else BulkSelect.deselectAllVisible(dtxVisibleRowNumbers);
-    renderDetailTxnList(currentAccountTxns);
+    rowClass: (t, view) => (t.reconciled ? (view === 'card' ? 'reconciled' : 'txt-reconciled-row') : ''),
+    // The header's cleared balance moves with each tick, no refetch.
+    onCleared: (txn, info) => {
+      if (info.type === 'saved') return;
+      adjustDetailClearedTotal(txn, ClearedToggle.isCleared(txn));
+      renderDetailMeta();
+    },
   });
 
   TransactionForm.mount(document.getElementById('txf-root'), {
     supportEditDelete: true,
     // Default new transactions' SOF to the account currently being viewed
-    // (issue: was only wired to the FAB's click listener, so it missed the
-    // "N" hardware-keyboard shortcut on wider/desktop viewports -- reading
-    // currentAccount here means TransactionForm.open() applies it uniformly
-    // regardless of how the Add sheet was opened).
+    // (read here so the N shortcut and the + button both get it).
     getDefaultSof: () => currentAccount || null,
-    onSaved: () => { if (currentAccount) fetchAndRenderAccountDetail(currentAccount); },
-    onDeleted: () => { if (currentAccount) fetchAndRenderAccountDetail(currentAccount); },
+    onSaved: (payload, isEdit, info) => { if (currentAccount) list.handleSaved(payload, isEdit, info); },
+    onDeleted: () => { if (currentAccount) list.reload({ quiet: true }); },
   });
 
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'accounts' });
