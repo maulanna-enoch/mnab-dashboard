@@ -310,6 +310,11 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
 .txf-transfer-hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; margin: 0 0 12px; }
 .txf-transfer-hint > div + div { margin-top: 4px; }
 .txf-transfer-hint b { color: var(--text); font-weight: 600; }
+/* A transfer to / from an investment account: also log the buy / sell. */
+.txf-invest { margin: 0 0 12px; }
+.txf-invest-check { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); cursor: pointer; padding: 6px 0; }
+.txf-invest-check input { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--accent); }
+.txf-invest .txf-row-2 { margin-top: 6px; }
 
 /* Payee field + its location-pin toggle (issue #52). The toggle is hidden
    by default (transaction-form.js only reveals it once geolocation actually

@@ -18,7 +18,7 @@
 // ---- The log ------------------------------------------------------------
 //
 // INVESTMENTS_TAB, created on the first save, one row per activity:
-//   Date | Account | Type | Units | Price | Amount | Notes | Steal
+//   Date | Account | Type | Units | Price | Amount | Notes | Steal | Payment ID
 // Type:
 //   Buy    money in.  Amount (Rp) required; Units (and Price per unit)
 //          for an account tracked in units. Price blank = Amount / Units.
@@ -33,6 +33,12 @@
 //          the exchange's sell price, gold's buyback price). Price.
 //   Value  the whole account's value on that date, for an account with
 //          no units (deposito, SBN). Amount.
+// Payment ID (added the first time it's needed): a Buy / Sell saved with the
+// cash it moved -- "Paid from" / "Received into" on the page, or a Transfer
+// to/from an investment account in Add transaction -- holds the Payment ID
+// of that Transfer pair in `transactions` (api/_lib/invest-links.js). Edits
+// and deletes on either side keep the two in step (saveActivity,
+// deleteActivity, syncFromLeg, unlinkPayment below).
 // An account with any Buy/Sell that has Units is a *holdings* account:
 // value = units x the latest price (from a Price row or a Buy/Sell). Any
 // other account is *balance-only*: value = the latest Value row, plus Buys
@@ -58,6 +64,7 @@
 
 const { getTabs, readTab, ensureRows, ensureColumns, ManageError } = require('./manage');
 const steals = require('./steals');
+const links = require('./invest-links');
 
 // Type given to a Steal / Payback logged from here: a withdrawal from an
 // investment is taking from a reserve (debt.js RESERVE_TYPES), so it counts
@@ -65,7 +72,8 @@ const steals = require('./steals');
 const STEAL_TYPE = 'Penarikan RD/Tbgn';
 
 const INVESTMENTS_TAB = 'Investments';
-const HEADERS = ['Date', 'Account', 'Type', 'Units', 'Price', 'Amount', 'Notes', 'Steal'];
+const HEADERS = ['Date', 'Account', 'Type', 'Units', 'Price', 'Amount', 'Notes', 'Steal', 'Payment ID'];
+const PAYMENT_ID = 'Payment ID';
 const TYPES = ['Buy', 'Sell', 'Income', 'Price', 'Value'];
 // Value freshness (the account's dot): green up to FRESH_AMBER_DAYS since
 // the last price or value, amber up to FRESH_RED_DAYS, red after that and
@@ -146,6 +154,7 @@ function parseActivities(values) {
       amount: numOrNull(cell(row, 'Amount')),
       notes: tidy(cell(row, 'Notes')),
       steal: stealRaw === true || key(stealRaw) === 'true',
+      paymentId: tidy(cell(row, PAYMENT_ID)) || null,
     });
   }
   return { rows: out, skipped };
@@ -434,7 +443,7 @@ async function loadLog(sheets) {
     tabs.set(INVESTMENTS_TAB, props);
     await sheets.spreadsheets.values.update({
       spreadsheetId: process.env.SHEET_ID,
-      range: `${quote(INVESTMENTS_TAB)}!A1:H1`,
+      range: `${quote(INVESTMENTS_TAB)}!A1:${colLetter(HEADERS.length - 1)}1`,
       valueInputOption: 'RAW',
       requestBody: { values: [HEADERS] },
     });
@@ -443,7 +452,7 @@ async function loadLog(sheets) {
   if (!values.length || !(values[0] || []).some((c) => tidy(c))) {
     await sheets.spreadsheets.values.update({
       spreadsheetId: process.env.SHEET_ID,
-      range: `${quote(INVESTMENTS_TAB)}!A1:H1`,
+      range: `${quote(INVESTMENTS_TAB)}!A1:${colLetter(HEADERS.length - 1)}1`,
       valueInputOption: 'RAW',
       requestBody: { values: [HEADERS] },
     });
@@ -521,7 +530,28 @@ function currentRow(values, rowNumber) {
   return rows.find((r) => r.rowNumber === rowNumber) || null;
 }
 
-// body: { rowNumber | null, original, activity, steal }.
+// The Payment ID column's index, added after the last header the first time
+// a linked activity is saved.
+async function paymentIdCol(sheets, props, values, col) {
+  if (col[PAYMENT_ID] >= 0) return col[PAYMENT_ID];
+  const header = (values[0] || []);
+  let last = -1;
+  header.forEach((h, i) => { if (tidy(h)) last = i; });
+  const at = Math.max(last + 1, HEADERS.length - 1);
+  await ensureColumns(sheets, props, at);
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: process.env.SHEET_ID,
+    range: `${quote(INVESTMENTS_TAB)}!${colLetter(at)}1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[PAYMENT_ID]] },
+  });
+  col[PAYMENT_ID] = at;
+  return at;
+}
+
+const sameDay = (a, b) => String(a || '') === String(b || '');
+
+// body: { rowNumber | null, original, activity, steal, cash }.
 //   Buy   steal: true logs a Payback in the Steals log -- new rows only.
 //   Sell  steal: true marks the Sell "Covers the hole" (the Steal column),
 //         new or edited; it logs nothing in Steals. The spending it pays
@@ -529,17 +559,28 @@ function currentRow(values, rowNumber) {
 //         (api/_lib/txn-steals.js), so a Steal here would count it twice.
 //         Payday's Withdrawn counts these Sells (payday.js).
 //         Sent without steal, an edit keeps the current mark.
-async function saveActivity(sheets, body, accountNames) {
+//   cash  Buy / Sell only: the money that moved (api/_lib/invest-links.js).
+//         { account, amount?, linkRowNumber? } on a new row, or on an edit
+//         of a row with no cash linked yet: writes the Transfer pair (or
+//         converts the imported row linkRowNumber into its cash leg) and
+//         keeps its Payment ID on the row. { amount } on an edit of a
+//         linked row: the pair's new amount. A linked row moved to another
+//         date moves its pair too. A linked row keeps its account and type.
+// opts: { accounts } -- every Accounts row ({ name, type }), needed for cash;
+//       { paymentId } -- the pair was written by the caller (a Transfer in
+//       Add transaction): just keep its Payment ID on the new row.
+async function saveActivity(sheets, body, accountNames, opts = {}) {
   const b = body || {};
   const activity = cleanActivity(b.activity, accountNames);
-  const { props, values } = await loadLog(sheets);
+  const { props, values, col } = await loadLog(sheets);
   const isEdit = b.rowNumber !== null && b.rowNumber !== undefined && b.rowNumber !== '';
   let rowNumber;
   let keepSteal = false;
+  let current = null;
   if (isEdit) {
     rowNumber = Number(b.rowNumber);
     if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new ManageError('Unknown row.');
-    const current = currentRow(values, rowNumber);
+    current = currentRow(values, rowNumber);
     if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
     keepSteal = current.steal;
   } else {
@@ -549,38 +590,108 @@ async function saveActivity(sheets, body, accountNames) {
     await ensureRows(sheets, props, rowNumber);
   }
 
+  // The cash side, planned before anything is written.
+  const linkedId = current && current.paymentId;
+  const flow = activity.type === 'Buy' || activity.type === 'Sell';
+  const cash = b.cash && typeof b.cash === 'object' ? b.cash : null;
+  let newCash = null; // write a pair
+  let legUpdate = null; // move an existing pair
+  if (linkedId) {
+    if (activity.type !== current.type || key(activity.account) !== key(current.account)) {
+      throw new ManageError(`This ${current.type.toLowerCase()} is linked to a transfer, so it keeps its account and type. Delete it and add it again to change them.`);
+    }
+    const amount = cash && cash.amount !== undefined && cash.amount !== null && cash.amount !== '' ? positive(cash.amount, 'The amount from the account', true) : null;
+    const date = sameDay(activity.date, current.date) ? null : activity.date;
+    if (amount != null || date) legUpdate = { amount: amount == null ? null : Math.round(amount), date };
+  } else if (opts.paymentId) {
+    if (isEdit || !flow) throw new ManageError('Only a new buy or sell can take a transfer.');
+  } else if (cash && cash.account) {
+    if (!flow) throw new ManageError('Only a buy or a sell moves cash.');
+    if (!opts.accounts) throw new ManageError('Accounts are needed to move cash.');
+    try {
+      links.planCash(opts.accounts, activity, cash);
+    } catch (err) {
+      throw new ManageError(err.message, err.status);
+    }
+    newCash = cash;
+  }
+
   const logSteal = !isEdit && !!b.steal && activity.type === 'Buy';
   const hasSteal = Object.prototype.hasOwnProperty.call(b, 'steal');
   const mark = activity.type === 'Sell'
     ? (hasSteal ? !!b.steal : keepSteal)
     : (logSteal || (keepSteal && activity.type === 'Buy'));
-  let steal = null;
-  if (logSteal) {
-    // Written first: if the Steals tab is missing the activity isn't saved
-    // either, so the page can say so and nothing is half-done.
-    steal = await steals.saveSteal(sheets, {
-      rowNumber: null,
-      steal: {
-        date: activity.date,
-        direction: 'Payback',
-        type: STEAL_TYPE,
-        source: activity.account,
-        amount: activity.amount,
-        notes: activity.notes ? `Investments: ${activity.notes}` : 'From Investments',
-      },
-    });
+
+  // Pair moves first: a reconciled leg refuses, and then nothing changes.
+  let legsUpdated = 0;
+  if (legUpdate) {
+    try {
+      legsUpdated = await links.updateLegs(sheets, linkedId, legUpdate);
+    } catch (err) {
+      if (err instanceof links.LinkError) throw new ManageError(err.message, err.status);
+      throw err;
+    }
   }
 
-  await sheets.spreadsheets.values.update({
-    spreadsheetId: process.env.SHEET_ID,
-    range: `${quote(INVESTMENTS_TAB)}!A${rowNumber}:H${rowNumber}`,
-    valueInputOption: 'USER_ENTERED',
-    requestBody: { values: [rowCells(activity, mark)] },
-  });
-  return { rowNumber, created: !isEdit, activity, steal };
+  let paymentId = opts.paymentId || null;
+  let cashResult = null;
+  if (newCash) {
+    try {
+      cashResult = await links.writeCash(sheets, opts.accounts, activity, newCash);
+    } catch (err) {
+      if (err instanceof links.LinkError) throw new ManageError(err.message, err.status);
+      throw err;
+    }
+    paymentId = cashResult.paymentId;
+  }
+
+  let steal = null;
+  try {
+    if (logSteal) {
+      // Written before the activity: if the Steals tab is missing the
+      // activity isn't saved either, so the page can say so.
+      steal = await steals.saveSteal(sheets, {
+        rowNumber: null,
+        steal: {
+          date: activity.date,
+          direction: 'Payback',
+          type: STEAL_TYPE,
+          source: activity.account,
+          amount: activity.amount,
+          notes: activity.notes ? `Investments: ${activity.notes}` : 'From Investments',
+        },
+      });
+    }
+    const data = [{ range: `${quote(INVESTMENTS_TAB)}!A${rowNumber}:H${rowNumber}`, values: [rowCells(activity, mark)] }];
+    if (paymentId) {
+      const pc = await paymentIdCol(sheets, props, values, col);
+      data.push({ range: `${quote(INVESTMENTS_TAB)}!${colLetter(pc)}${rowNumber}`, values: [[paymentId]] });
+    }
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: process.env.SHEET_ID,
+      requestBody: { valueInputOption: 'USER_ENTERED', data },
+    });
+  } catch (err) {
+    // A pair written here for an activity that didn't save is taken back.
+    if (cashResult) {
+      try { await links.removeCash(sheets, cashResult.paymentId); } catch (undoErr) { console.error('Cash undo after a failed activity save failed:', undoErr); }
+    }
+    throw err;
+  }
+  return {
+    rowNumber,
+    created: !isEdit,
+    activity,
+    steal,
+    paymentId: paymentId || linkedId || null,
+    cash: cashResult ? { account: cashResult.cashAccount, linked: cashResult.linked } : null,
+    legsUpdated,
+  };
 }
 
-// body: { rowNumber, original }.
+// body: { rowNumber, original, deleteTransfer }. A linked row's pair goes
+// too unless deleteTransfer is false (a fresh pair is deleted; an imported
+// row that was linked goes back to a plain transaction -- deletePaymentRows).
 async function deleteActivity(sheets, body) {
   const b = body || {};
   const { props, values } = await loadLog(sheets);
@@ -592,7 +703,91 @@ async function deleteActivity(sheets, body) {
     spreadsheetId: process.env.SHEET_ID,
     requestBody: { requests: [{ deleteDimension: { range: { sheetId: props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }] },
   });
-  return { deleted: rowNumber, activity: current };
+  let transfer = null;
+  if (current.paymentId && b.deleteTransfer !== false) {
+    const r = await links.removeCash(sheets, current.paymentId);
+    transfer = { deleted: r.deletedCount || 0, reverted: r.revertedCount || 0 };
+  }
+  return { deleted: rowNumber, activity: current, transfer };
+}
+
+// ---- links from the transactions side ---------------------------------------
+
+// The log, read without creating it: { values, col, rows } or null.
+async function readLog(sheets) {
+  const tabs = await getTabs(sheets);
+  const values = await readTab(sheets, tabs, INVESTMENTS_TAB, 'Z');
+  if (!values || !values.length) return null;
+  const col = columnsOf(values);
+  if (col[PAYMENT_ID] < 0) return null;
+  return { values, col, rows: parseActivities(values).rows };
+}
+
+// For the edit sheet on /investments: the linked pair's legs.
+async function cashLegs(sheets, paymentId) {
+  const legs = await links.readLegs(sheets, paymentId);
+  return { legs };
+}
+
+// One leg of a linked pair was edited in the transaction form
+// (transactions-update.js): the other leg and the activity follow its new
+// amount and date. The activity's amount follows only when it equalled the
+// leg's old amount (with a fee they differ, and the fund's figure stays).
+// Returns null when the pair isn't linked to an activity.
+async function syncFromLeg(sheets, { paymentId, rowNumber, oldAmount, amount, oldDate, date }) {
+  const amountChanged = Math.abs(Number(oldAmount) - Number(amount)) >= 0.5;
+  const dateChanged = !sameDay(oldDate, date);
+  if (!paymentId || (!amountChanged && !dateChanged)) return null;
+  const log = await readLog(sheets);
+  const act = log && log.rows.find((r) => r.paymentId === paymentId);
+  if (!act) return null;
+  await links.updateLegs(sheets, paymentId, {
+    amount: amountChanged ? Math.round(Number(amount)) : null,
+    date: dateChanged ? date : null,
+    exceptRow: rowNumber,
+  });
+  const cells = [];
+  const at = (h) => `${quote(INVESTMENTS_TAB)}!${colLetter(log.col[h])}${act.rowNumber}`;
+  if (amountChanged && log.col.Amount >= 0 && Math.abs((act.amount || 0) - Number(oldAmount)) < 0.5) {
+    cells.push({ range: at('Amount'), values: [[Math.round(Number(amount))]] });
+  }
+  if (dateChanged && log.col.Date >= 0) cells.push({ range: at('Date'), values: [[date]] });
+  if (cells.length) {
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: process.env.SHEET_ID,
+      requestBody: { valueInputOption: 'USER_ENTERED', data: cells },
+    });
+  }
+  return { account: act.account, type: act.type, rowNumber: act.rowNumber, amountFollowed: cells.some((c) => c.range === at('Amount')) };
+}
+
+// The pair was undone from the transactions side (undo-payment): the
+// activity stays, unlinked. Returns how many rows were unlinked.
+async function unlinkPayment(sheets, paymentId) {
+  if (!paymentId) return 0;
+  const log = await readLog(sheets);
+  if (!log) return 0;
+  const hits = log.rows.filter((r) => r.paymentId === String(paymentId).trim());
+  if (!hits.length) return 0;
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: {
+      valueInputOption: 'RAW',
+      data: hits.map((r) => ({ range: `${quote(INVESTMENTS_TAB)}!${colLetter(log.col[PAYMENT_ID])}${r.rowNumber}`, values: [['']] })),
+    },
+  });
+  return hits.length;
+}
+
+// Which side of a transfer is an investment: { account, type } for a Buy
+// (money into an investment account from a cash/bank or card one) or a Sell
+// (out of one into a cash/bank account), else null.
+function investSideOf(from, to) {
+  const fi = !!from && isInvestmentType(from.type);
+  const ti = !!to && isInvestmentType(to.type);
+  if (ti && !fi) return { account: to.name, type: 'Buy' };
+  if (fi && !ti) return { account: from.name, type: 'Sell' };
+  return null;
 }
 
 // ---- investment accounts (set up from the page) -----------------------------
@@ -891,4 +1086,8 @@ module.exports = {
   cleanActivity,
   saveActivity,
   deleteActivity,
+  cashLegs,
+  syncFromLeg,
+  unlinkPayment,
+  investSideOf,
 };
