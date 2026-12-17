@@ -1,5 +1,6 @@
 {
   "cleanUrls": true,
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)widget' ':(exclude)apps-script' ':(exclude)docs' ':(exclude)README.md'",
   "headers": [
     {
       "source": "/sw.js",
