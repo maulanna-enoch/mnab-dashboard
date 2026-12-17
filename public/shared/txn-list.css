@@ -1,0 +1,604 @@
+/* Transaction list + table (shared/txn-list.js): Transactions and Account detail. */
+.date-header {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 16px 0 6px;
+}
+.date-header:first-of-type { margin-top: 0; }
+.txn-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--card);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+.txn-name { font-size: 0.9rem; }
+.txn-meta { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+.txn-amount { font-size: 0.9rem; white-space: nowrap; }
+.txn-amount.income { color: var(--accent); }
+/* Wraps the amount and (for a Pending row) the Confirm button, right-
+   aligned under it -- see .txn-confirm-btn below. */
+.txn-amount-block { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.sub { font-size: 0.85rem; color: var(--muted); }
+.error { color: var(--bad-text); font-size: 0.9rem; }
+
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.switch.on { background: var(--upcoming, #60a5fa); }
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s;
+}
+.switch.on::after { transform: translateX(16px); }
+.date-header.upcoming { color: var(--upcoming, #60a5fa); }
+/* Layer the blue tint over the opaque card color instead of replacing it
+   with a low-alpha background -- a translucent row background lets the
+   swipe-reveal action buttons (shared/swipe-actions.js) positioned behind
+   every row show through at rest. Compositing the tint over `var(--card)`
+   keeps the resulting box fully opaque. */
+.txn-row.upcoming { border: 1px dashed rgba(96,165,250,0.4); background: linear-gradient(rgba(96,165,250,0.06), rgba(96,165,250,0.06)), var(--card); }
+.txn-meta .upcoming-tag { color: var(--upcoming, #60a5fa); }
+
+/* -- Pending transactions (issue #49) -- auto-imported rows (EmailImport.gs
+   / issue #38) not yet reviewed by the user. Pending styling is listed
+   after .upcoming above so it wins on a row that happens to be both
+   (reviewing an unconfirmed import is the more urgent state). Reuses the
+   "Upcoming" toggle switch's own #pending-switch override below so the two
+   toggles share one visual language. */
+.txn-row.pending { border: 1px dashed rgba(167,139,250,0.45); background: linear-gradient(rgba(167,139,250,0.08), rgba(167,139,250,0.08)), var(--card); }
+.txn-meta .pending-tag { color: var(--pending, #a78bfa); }
+
+/* -- "Review Pending" mode button (issue #49 feedback follow-up) --
+   Deliberately NOT the on/off .switch control used for Upcoming: this
+   isn't a show/hide filter, it's a mode switch (browsing all
+   transactions vs. reviewing the pending ones), so it gets its own
+   button-shaped affordance that visibly changes shape/label when
+   active, rather than looking like a toggle that's merely "on". Hidden
+   entirely when there's nothing to review (see the pendingCount ||
+   showPendingOnly check in renderList()) -- unlike Upcoming, an empty
+   Pending queue isn't something worth a permanent row on screen. */
+.pending-review-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: var(--card);
+  border: 1px dashed rgba(167,139,250,0.5);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  font-size: 12.5px;
+  font-family: inherit;
+  color: var(--pending, #a78bfa);
+  cursor: pointer;
+  text-align: left;
+}
+.pending-review-btn:hover { background: rgba(167,139,250,0.08); }
+.pending-review-btn .prb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pending, #a78bfa); flex-shrink: 0; }
+.pending-review-btn.active {
+  background: rgba(167,139,250,0.16);
+  border-style: solid;
+  color: var(--text);
+  font-weight: 600;
+}
+.txn-confirm-btn {
+  background: rgba(167,139,250,0.15);
+  color: var(--pending, #a78bfa);
+  border: 1px solid rgba(167,139,250,0.5);
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 0.7rem;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.txn-confirm-btn:hover { background: rgba(167,139,250,0.25); }
+.txn-confirm-btn:disabled { opacity: 0.6; cursor: default; }
+
+/* -- mobile card list hardware-keyboard highlight --
+   Deliberately OUTSIDE the 1024px media query below: the card list is the
+   visible view at every width under that breakpoint, including a
+   split-screen/half-width window on a laptop where a hardware keyboard is
+   still very much attached. Same outline-not-border convention (and the
+   same .kbd-focus / .kbd-row-busy / .kbd-busy-meta class names) the
+   Accounts page already uses for its own card list -- outline can't shift
+   row height, and outline-offset keeps it off the row's rounded corners.
+   The >=1024px table has its own equivalent, .txt-kbd-highlight, further
+   down inside the media query. */
+.txn-row.kbd-focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* Keyboard-triggered clear (C) / delete (Backspace) busy state. There's no
+   action button to swap a spinner into the way the swipe actions have, so
+   this dims the whole row and replaces its meta line with a spinner +
+   label instead, reusing the .swx-spinner asset from
+   shared/swipe-actions.css. Only the error path reverts it -- on success
+   the row is replaced wholesale by the normal list re-render. */
+.txn-row.kbd-row-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.txn-row .kbd-busy-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* -- wide-viewport data table (issue #65, part of epic #64) --
+   Below 1024px this is all display:none and the existing mobile card
+   list (#list) is what renders -- same underlying `transactions` data,
+   just a different view. At 1024px+ (the same breakpoint --page-max-width
+   itself jumps to 1024px at, per shared/responsive.css) the table and its
+   filter bar take over and #list is hidden instead. No page needs its own
+   device/viewport JS check for this -- it's pure CSS, same convention
+   responsive.css established. Cells are editable in place (issue #77) --
+   see the script section below. */
+.txt-filters, .txt-table-wrap { display: none; }
+
+@media (min-width: 1024px) {
+  #list { display: none; }
+  .txt-filters {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 8px;
+    flex: none;
+  }
+  .txt-filters input,
+  .txt-filters select {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    font-family: inherit;
+  }
+
+  .txt-table-wrap { display: block; }
+  /* table-layout: fixed + the <colgroup> widths below are what make the
+     one-line-by-default rule actually hold: Date/Account/Amount get a
+     fixed px width sized for their realistic content (no ellipsis --
+     these should stay fully visible per issue feedback, not truncate),
+     Payee gets a fixed 220px, and Notes (no width set) soaks up whatever's
+     left, with Payee/Notes the only two columns that ellipsis-truncate
+     when content doesn't fit. Cell padding is deliberately tight (4px 5px)
+     and the fixed columns sum to ~854px, so every column -- Notes and the
+     trailing edit pencil included -- fits the 992px content width at the
+     1024px breakpoint without horizontal scroll. txtFitColumnsToWidth()
+     in the script shrinks resizable columns if saved widths would overflow. */
+  .txt-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 0.85rem; }
+  .txt-table th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 500;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 4px 5px;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .txt-table th:hover { color: var(--text); }
+  .txt-table th .txt-sort-arrow { margin-left: 3px; opacity: 0.6; }
+  .txt-table th.txt-sorted .txt-sort-arrow { opacity: 1; }
+  .txt-table-wrap { overflow-x: auto; }
+  .txt-table td { padding: 4px 5px; border-top: 1px solid var(--line-soft); white-space: nowrap; }
+  .txt-table td.txt-amount { text-align: right; }
+  .txt-table td.txt-truncate,
+  .txt-table th.txt-truncate { overflow: hidden; text-overflow: ellipsis; }
+  .txt-table td.txt-status-col,
+  .txt-table th.txt-status-col,
+  .txt-table td.txt-select-col,
+  .txt-table th.txt-select-col { text-align: center; padding-left: 2px; padding-right: 2px; }
+  .txt-table tbody tr { cursor: default; }
+  .txt-table tbody tr:hover { background: var(--card); }
+  .txt-table .txt-amount.income { color: var(--accent); }
+  .txt-table .txt-upcoming-row td { color: var(--upcoming, #60a5fa); }
+  /* Pending row tint (issue #49) -- listed after upcoming so it wins on a
+     row that's both (see the mobile-card CSS comment above for why). */
+  .txt-table .txt-pending-row td { background: rgba(167,139,250,0.08); }
+  .txt-table .txt-pending-row:hover td { background: rgba(167,139,250,0.14); }
+  .txt-table td.txt-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; }
+  .txt-empty-row td { color: var(--muted); text-align: center; padding: 10px 5px; white-space: normal; }
+
+  /* -- inline cell editing (issue #77) -- click a cell to edit it in
+     place; the trailing pencil button (.txt-open-btn) still opens the
+     full Add/Edit sheet for anything not covered here (e.g. Income vs
+     Expense, or a coordinate edit). See the "wide-viewport data table"
+     comment above renderTable() in the script for the full flow. */
+  .txt-table td.txt-editable { cursor: text; }
+  .txt-table td.txt-editable:hover { background: rgba(var(--ov), 0.06); }
+  .txt-table td.txt-status-col { cursor: pointer; }
+  .txt-table td.txt-editing { padding: 2px 3px; }
+  .txt-table td.txt-cell-saving { opacity: 0.5; pointer-events: none; }
+  .txt-table td.txt-open-col { text-align: center; padding-left: 1px; padding-right: 1px; }
+  .txt-open-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 0.85rem;
+    cursor: pointer;
+    padding: 2px 4px;
+    line-height: 1;
+  }
+  .txt-open-btn:hover { color: var(--text); }
+  .txt-open-btn:disabled { opacity: 0.3; cursor: default; }
+  /* Pending: a small round ✓ in a 28px column, first after the row
+     checkbox. */
+  .txt-table .txt-confirm-btn {
+    width: 22px; height: 22px; padding: 0; border-radius: 50%;
+    font-size: 0.75rem; line-height: 20px; text-align: center; font-family: inherit; cursor: pointer;
+    color: var(--pending); background: rgba(167,139,250,0.12); border: 1px solid rgba(167,139,250,0.45);
+  }
+  .txt-table .txt-confirm-btn:hover { background: rgba(167,139,250,0.25); }
+  .txt-table .txt-confirm-btn { position: relative; }
+  .txt-table .txt-confirm-btn.on, .txt-table .txt-confirm-btn.on:hover { background: var(--pending); border-color: var(--pending); color: var(--on-accent); }
+  .txt-table .txt-confirm-btn:disabled { cursor: default; opacity: 1; }
+  /* Saving: the cleared tick's faint corner dot (shared/cleared-toggle.css). */
+  .txt-table .txt-confirm-btn.txt-saving::after {
+    content: ''; position: absolute; top: -3px; right: -3px;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--muted);
+    animation: clr-dot 0.9s ease-in-out infinite alternate;
+  }
+  .txt-table .txt-confirm-btn.clr-pop { animation: clr-pop 0.18s ease-out; }
+  @media (prefers-reduced-motion: reduce) { .txt-table .txt-confirm-btn.txt-saving::after, .txt-table .txt-confirm-btn.clr-pop { animation: none; } }
+  .txt-table .txt-confirm-btn:focus-visible { outline: 2px solid var(--pending); outline-offset: 1px; }
+  .txt-table th.txt-pending-col { text-align: center; padding-left: 2px; padding-right: 2px; color: var(--pending); }
+  .txt-cell-input {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    padding: 4px 6px;
+    font: inherit;
+  }
+
+  /* -- keyboard-driven row editing --
+     Down/Up arrow highlights a whole row and cycles through rows (this
+     keeps working identically once rows are multi-selected -- see below);
+     Space (always) or Enter (only when nothing is multi-selected) opens
+     every editable cell in that row at once (Tab/Shift-Tab moves between
+     them, wrapping around); Enter again saves the whole row in one
+     request, Escape discards. See the "keyboard row editing" comment
+     block above the script's document keydown listener for the full flow
+     -- same outline-highlight convention as the accounts page's
+     Up/Down row nav (issue #63, .kbd-focus there).
+
+     -- multi-select keyboard bindings (issue #78 follow-up) --
+     S toggles the highlighted row's checkbox on/off without leaving
+     highlight-nav mode (so Up/Down + S can select a run of rows quickly).
+     Once 1+ rows are selected, C/Backspace/Enter are reinterpreted as the
+     bulk Clear/Delete/Confirm actions instead of their single-row
+     meaning -- see shared/bulk-actions.js's own keydown listener, which
+     also drives the rest of the bulk action hotkeys (U, D, H, M) and the
+     underlined-letter/glyph button affordances. */
+  /* The blink on a row that was just saved (patchSavedRow()). */
+  @keyframes row-saved-flash { from { background: color-mix(in srgb, var(--accent) 30%, transparent); } to { background: transparent; } }
+  .txt-table tbody tr.row-saved td { animation: row-saved-flash 1.4s ease-out; }
+  .txn-row.row-saved { animation: row-saved-flash 1.4s ease-out; }
+  @media (prefers-reduced-motion: reduce) {
+    .txt-table tbody tr.row-saved td, .txn-row.row-saved { animation: none; }
+  }
+  .txt-table tbody tr.txt-kbd-highlight { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .txt-table tbody tr.txt-kbd-row-saving { opacity: 0.6; }
+  .txt-cell-checkbox { width: 16px; height: 16px; cursor: pointer; }
+
+  /* -- column show/hide + draggable column widths (issue #79) --
+     Visibility and width both apply at the <colgroup> level, so the
+     picker panel and the resize handles only ever touch <col> elements,
+     not individual cells. Hiding uses `visibility: collapse` on the
+     <col>, not `display: none` -- collapse is the CSS table-column value
+     that actually removes a whole column (header cell included) from
+     the rendered table and lets the other columns reclaim its width;
+     `display: none` on a <col> is a no-op in current browsers (the `col`
+     element itself isn't a rendered box to begin with, so hiding it
+     doesn't hide the cells it's paired with). See the "column layout
+     (issue #79)" comment above the script block below for the
+     persisted-layout details. */
+  .txt-table th { position: relative; }
+  .txt-col-resizer {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    width: 8px;
+    height: 100%;
+    cursor: col-resize;
+    z-index: 1;
+    touch-action: none;
+  }
+  .txt-col-resizer:hover { background: rgba(var(--ov), 0.12); }
+  body.txt-resizing { cursor: col-resize; user-select: none; }
+  body.txt-resizing .txt-col-resizer { background: rgba(var(--ov), 0.12); }
+
+  .txt-col-picker { position: relative; }
+  .txt-columns-btn {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 12px;
+    font-size: 0.85rem;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .txt-columns-btn:hover { color: var(--text); border-color: var(--border-hover); }
+  .txt-columns-panel {
+    display: none;
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 5;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 160px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .txt-columns-panel.open { display: block; }
+  .txt-columns-panel label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    padding: 4px 0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .txt-columns-panel label input { cursor: pointer; }
+  .txt-columns-reset {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-family: inherit;
+    padding: 8px 0 2px;
+    margin-top: 4px;
+    cursor: pointer;
+  }
+  .txt-columns-reset:hover { color: var(--text); }
+
+  .txt-sortby-group { display: flex; align-items: center; gap: 0; }
+  .txt-sortby-group select {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .txt-sortby-dir {
+    background: var(--card);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-left: none;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+    padding: 8px 10px;
+    font-size: 0.85rem;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .txt-sortby-dir:hover { color: var(--text); }
+}
+
+/* Custom confirm dialog for the wide-viewport keyboard-delete flow
+   (Backspace on a highlighted row) -- replaces the native confirm() so
+   the D-confirms/C-cancels hotkeys (issue #101) have somewhere to attach
+   and buttons to label. Reuses the ".open" convention the full Add/Edit
+   sheet already uses, so it's automatically covered by the document
+   keydown handler's existing `document.querySelector('.open')` guard --
+   table nav/shortcuts don't fire while this is up. */
+.txt-kbd-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+}
+.txt-kbd-confirm-overlay.open { display: flex; }
+.txt-kbd-confirm-sheet {
+  width: 100%;
+  max-width: 360px;
+  margin: 0 16px;
+  background: var(--card);
+  border-radius: 14px;
+  padding: 20px 18px;
+}
+.txt-kbd-confirm-message {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0 0 18px;
+}
+.txt-kbd-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.txt-kbd-confirm-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.txt-kbd-confirm-btn u { text-underline-offset: 2px; }
+.txt-kbd-confirm-no {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+.txt-kbd-confirm-no:hover { color: var(--text); }
+.txt-kbd-confirm-yes {
+  background: var(--negative);
+  color: #fff;
+}
+
+/* -- Filters (#tfl-*): header, search + Filters row, period chips,
+   period strip, and the drawer's contents. Pill look shared with the
+   Kind chips (shared/kind-ui.css). -- */
+/* Upcoming: first chip of the period row, blue like upcoming rows. */
+.tfl-upcoming .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--upcoming); }
+.tfl-chip.tfl-upcoming[aria-pressed="true"] { color: var(--upcoming); border-color: var(--upcoming); background: rgba(var(--ov), 0.07); }
+.tfl-period-chips { display: contents; }
+[hidden] { display: none !important; }
+
+.tfl-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+/* 16px text so iOS doesn't zoom the page when the field gets focus. */
+.lst-search {
+  flex: 1 1 auto; min-width: 0;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 8px 14px; font-size: 16px; font-family: inherit;
+}
+.lst-search::placeholder { color: var(--muted); }
+.lst-search:focus { outline: none; border-color: var(--text); }
+.tfl-open {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 38px; padding: 0 12px;
+  background: var(--card); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px;
+  font-size: 0.8rem; font-family: inherit; cursor: pointer;
+}
+.tfl-open:hover, .tfl-open[aria-expanded="true"] { color: var(--text); border-color: var(--text); }
+.tfl-open.tfl-on { color: var(--text); border-color: var(--text); }
+.tfl-badge {
+  min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+  border-radius: 999px; background: var(--text); color: var(--bg);
+  font-size: 11px; font-weight: 600; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 380px) { .tfl-open-label { display: none; } }
+@media (min-width: 1024px) {
+  .lst-search { font-size: 0.9rem; padding: 8px 14px; }
+}
+
+.tfl-periods, .tfl-chips { display: flex; gap: 6px; }
+.tfl-periods {
+  overflow-x: auto; scrollbar-width: none;
+  margin: 0 0 10px; padding-bottom: 2px;
+}
+.tfl-periods::-webkit-scrollbar { display: none; }
+.tfl-chips { flex-wrap: wrap; margin: 0 0 12px; }
+.tfl-chip {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  background: var(--card); color: var(--muted);
+  border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 11px; font-size: 0.75rem; font-family: inherit;
+  white-space: nowrap; cursor: pointer;
+}
+.tfl-chip:hover { color: var(--text); }
+.tfl-chip[aria-pressed="true"] { color: var(--text); border-color: var(--text); background: rgba(var(--ov), 0.07); }
+.tfl-chip .tfl-x { font-size: 0.9rem; line-height: 1; opacity: 0.7; margin-left: 2px; }
+.tfl-count { opacity: 0.6; font-variant-numeric: tabular-nums; }
+
+.tfl-strip {
+  background: var(--card); border-radius: 12px;
+  padding: 8px 12px; margin: 0 0 12px;
+  font-size: 0.78rem; color: var(--muted);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.tfl-strip-top { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.tfl-range { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--text); }
+.tfl-range-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px; }
+.tfl-step {
+  flex: none; width: 28px; height: 28px; border-radius: 8px;
+  background: none; border: none; color: var(--muted);
+  font-size: 1.1rem; line-height: 1; cursor: pointer; font-family: inherit;
+}
+.tfl-step:hover { color: var(--text); background: rgba(var(--ov), 0.06); }
+.tfl-clear-all {
+  flex: none; background: none; border: none; padding: 4px 2px 4px 6px;
+  color: var(--accent); font-size: 0.78rem; font-weight: 600; font-family: inherit; cursor: pointer;
+}
+.tfl-summary {
+  margin-left: auto; text-align: right;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.tfl-budget { display: flex; flex-direction: column; gap: 5px; }
+.tfl-budget-row { display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
+.tfl-budget-row b { color: var(--text); font-weight: 600; }
+.tfl-budget-left { margin-left: auto; color: var(--text); white-space: nowrap; }
+.tfl-budget-left.tfl-over { color: var(--bad-text); }
+.tfl-bar-track { height: 4px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.tfl-bar-fill { height: 100%; border-radius: 999px; background: var(--accent); }
+.tfl-bar-fill.tfl-over { background: var(--negative); }
+.tfl-active { display: flex; flex-wrap: wrap; gap: 6px; }
+.tfl-active .tfl-chip { padding: 4px 9px; }
+
+/* Card-list sort, same look as Home's Date | Amount switch. */
+#list-select-all-row { justify-content: space-between; align-items: center; margin: 0 0 10px; }
+.lst-sort { display: inline-flex; gap: 2px; background: var(--line); border-radius: 999px; padding: 2px; }
+.lst-sort button { border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.75rem; padding: 4px 10px; min-height: 28px; border-radius: 999px; cursor: pointer; }
+.lst-sort button[aria-pressed="true"] { background: var(--card); color: var(--text); font-weight: 600; }
+@media (min-width: 1024px) { .lst-sort { visibility: hidden; } }
+.txn-meta .lst-date { color: var(--text); }
+
+/* Drawer contents (the drawer itself: shared/filter-drawer.css). */
+.tfl-sec { padding: 6px 0 4px; border-top: 1px solid var(--line); }
+.tfl-sec:first-child { border-top: 0; }
+.tfl-sec h3 { margin: 6px 0 10px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.tfl-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin: 0 0 12px; }
+.tfl-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 0.75rem; color: var(--muted); }
+.tfl-field-full { margin: 0 0 12px; }
+.tfl-field select, .tfl-field input, .tfl-select {
+  width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px; font-size: 16px; font-family: inherit;
+}
+.tfl-field select:focus, .tfl-field input:focus, .tfl-select:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.tfl-field .tfl-set, .tfl-select.ctg-filter-on { border-color: var(--text); }
+.tfl-cat-row { display: flex; gap: 8px; align-items: center; margin: 0 0 12px; }
+.tfl-cat-row .tfl-select { flex: 1 1 auto; border-radius: 10px; }
+#tfl-drawer .knd-filter { flex-wrap: wrap; overflow: visible; }
+.tfl-clear {
+  background: none; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--muted); padding: 8px 14px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
+}
+.tfl-clear:hover { color: var(--text); }
+.tfl-foot-count { flex: 1; min-width: 0; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tfl-show {
+  min-height: 40px; padding: 0 20px; border: none; border-radius: 999px;
+  background: var(--accent); color: var(--on-accent);
+  font-size: 0.9rem; font-weight: 600; font-family: inherit; cursor: pointer;
+}
+@media (max-width: 1023px) { .tfl-foot-count { display: none; } .tfl-show { margin-left: auto; } }
+@media (min-width: 1024px) {
+  .tfl-field select, .tfl-field input, .tfl-select { font-size: 0.85rem; min-height: 36px; }
+}
+
+/* Account detail's extras (opts.cardBits / opts.rowClass there). */
+.txn-row.reconciled > div { opacity: 0.55; }
+.txn-meta .uncleared { color: var(--uncleared, var(--yellow)); }
+.txn-meta .reconciled-tag { color: var(--accent); }
+.txn-meta .transfer-tag { color: var(--upcoming); }
+@media (min-width: 1024px) {
+  .txt-table .txt-reconciled-row td { opacity: 0.55; }
+}
