@@ -28,6 +28,13 @@
     ?account= one account: value, units x price, avg cost, its activities,
               add / edit / delete (POST /api/accounts-list?action=
               investment-save / investment-delete).
+  A new Buy / Sell asks Paid from / Received into: the cash/bank or card
+  account the money moved through. Saving writes the Transfer pair in
+  transactions too (or turns an imported entry with the same amount, offered
+  under the field, into its cash leg), linked by Payment ID
+  (api/_lib/invest-links.js). A linked row shows its account, keeps its type
+  and account, and moves its pair when its date or the account amount
+  changes; Delete offers to undo the transfer.
   Setup is all here: + Add account (list, or ?new=1 from the Accounts page)
   adds the Accounts row, with an optional starting point; Edit on an
   account renames it, changes its purpose or class, or deletes it (POST
@@ -75,6 +82,15 @@
   .iv-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--warn); }
   .iv-check strong { display: block; font-size: 0.9rem; }
   .iv-check small { display: block; font-size: 0.76rem; color: var(--text-3); margin-top: 2px; }
+  /* Paid from / Received into: an imported entry offered as the cash leg. */
+  .iv-match { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 14px; }
+  .iv-match-t { font-size: 0.76rem; color: var(--muted); }
+  .iv-match button { display: block; width: 100%; text-align: left; background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; color: var(--text); font: inherit; font-size: 0.86rem; cursor: pointer; }
+  .iv-match button small { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+  .iv-match button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .iv-linked { font-size: 0.86rem; color: var(--text-2); padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
+  .iv-linked small { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+  .pk-seg button:disabled, .pk-input:disabled { opacity: 0.55; cursor: default; }
   .iv-name { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .iv-sub { font-size: 0.8rem; font-weight: 600; color: var(--text-2); margin: 4px 0 10px; }
   .mnab-amounts-hidden .iv-amt { filter: blur(7px); }
@@ -163,6 +179,27 @@
   const VISIT_KEY = 'mnab-inv-visit'; // { day, reviewFrom }
   const SORT_KEY = 'mnab-inv-sort'; // 'size' | 'name' | 'purpose'
   const SORTS = [['size', 'Size'], ['name', 'A–Z'], ['purpose', 'Purpose']];
+  const CASH_KEY = 'mnab-inv-cash'; // { [investment account]: last Paid from / Received into }
+  const NONE = '__none'; // "Not recorded in MNAB"
+  const isInvestType = (t) => /invest/i.test(String(t || ''));
+  const isCardType = (t) => /credit/i.test(String(t || ''));
+  // Cash/bank and card accounts for Paid from / Received into, loaded once.
+  let cashAccountsP = null;
+  function cashAccounts() {
+    if (!cashAccountsP) {
+      cashAccountsP = getJson(API).then((d) => (d.accounts || []).filter((a) => a && a.name && !isInvestType(a.type)))
+        .catch((err) => { cashAccountsP = null; throw err; });
+    }
+    return cashAccountsP;
+  }
+  const lastCash = (acct) => { try { return (JSON.parse(localStorage.getItem(CASH_KEY) || '{}') || {})[keyOf(acct)] || ''; } catch (e) { return ''; } };
+  const rememberCash = (acct, cash) => {
+    try {
+      const m = JSON.parse(localStorage.getItem(CASH_KEY) || '{}') || {};
+      m[keyOf(acct)] = cash;
+      localStorage.setItem(CASH_KEY, JSON.stringify(m));
+    } catch (e) { /* private mode */ }
+  };
   const keyOf = (s) => String(s || '').trim().toLowerCase();
   const tag = (text, cls) => `<span class="pk-tag ${cls || ''}">${esc(text)}</span>`;
   const amt = (html) => `<span class="iv-amt">${html}</span>`;
@@ -441,7 +478,7 @@
       ? `<div>Avg cost<strong>${a.avgCost == null ? '–' : esc(num(a.avgCost, 2))}</strong></div>`
       : `<div>Contributed<strong>${amt(money(a.contributed))}</strong></div>`;
     const acts = a.activities.map((r) => {
-      const meta = [`<span>${esc(dmy(r.date))}</span>`, r.steal ? tag(r.type === 'Sell' ? 'Hole' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
+      const meta = [`<span>${esc(dmy(r.date))}</span>`, r.paymentId ? tag('Linked') : '', r.steal ? tag(r.type === 'Sell' ? 'Hole' : 'Payback', r.type === 'Sell' ? 'warn' : 'good') : '', r.notes ? `<span>${esc(r.notes)}</span>` : ''].join('');
       let right = '';
       if (r.type === 'Price') right = `<span style="color:var(--muted)">${esc(num(r.price, 2))}</span>`;
       else if (r.type === 'Value') right = amt(esc(rp(r.amount)));
@@ -498,6 +535,16 @@
     const paidBtn = (m, label) => `<button type="button" role="radio" data-paid="${m}" aria-checked="${paidIn === m}">${label}</button>`;
     const typeBtn = (t) => `<button type="button" role="radio" data-type="${t}" aria-checked="${type === t}">${t}</button>`;
     const dec = (v) => (v == null ? '' : Number(v).toLocaleString('id-ID', { maximumFractionDigits: 8, useGrouping: false }));
+    // Paid from / Received into (Buy / Sell): the cash side, saved as a
+    // linked Transfer (api/_lib/invest-links.js). A row already linked shows
+    // its legs instead and keeps its account and type.
+    const linked = r && r.paymentId ? r.paymentId : null;
+    let legs = null; // the linked pair, once loaded
+    let cashList = null;
+    let cashPick = lastCash(account);
+    let candidates = [];
+    let linkRow = null;
+    const declined = new Set();
     sheet.open(`
       <h2 id="pk-sheet-title">${isNew ? 'Add activity' : 'Edit activity'}</h2>
       <label class="pk-field"><span>Account</span><select class="pk-input" id="iv-f-account">${names.map((n) => `<option ${keyOf(n) === keyOf(account) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
@@ -510,6 +557,13 @@
         <label class="pk-field" data-f="price-pair"><span>Price per unit</span><input class="pk-input" id="iv-f-price2" inputmode="decimal" value="${esc(dec(r && r.type !== 'Price' ? r.price : null))}" placeholder="optional" /></label>
       </div>
       <label class="pk-field" data-f="price"><span>Price per unit</span><input class="pk-input" id="iv-f-price" inputmode="decimal" value="${esc(dec(r && r.type === 'Price' ? r.price : null))}" placeholder="0,00" /><small>NAB/UP, Jago's buyback rate, the exchange's sell price, gold's buyback price.</small></label>
+      <div data-f="cash">
+        <label class="pk-field"><span id="iv-cash-label">Paid from</span><select class="pk-input" id="iv-f-cash"><option value="">Loading accounts…</option></select></label>
+        <div class="iv-match" id="iv-match" hidden></div>
+        <label class="pk-field" data-f="cash-amt"><span id="iv-cash-amt-label">Amount from the account (Rp)</span><input class="pk-input" id="iv-f-cash-amt" inputmode="numeric" data-amount placeholder="Same" /></label>
+      </div>
+      <div class="pk-field" data-f="cash-linked"><span id="iv-linked-label">Paid from</span><div class="iv-linked" id="iv-linked">Loading…</div></div>
+      <label class="pk-field" data-f="cash-linked"><span>Amount from the account (Rp)</span><input class="pk-input" id="iv-f-leg-amt" inputmode="numeric" data-amount /></label>
       <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal"${r && r.type === 'Sell' && r.steal ? ' checked' : ''} /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
       <label class="pk-field"><span>Notes</span><input class="pk-input" id="iv-f-notes" value="${esc(r ? r.notes : '')}" /></label>
       <div class="pk-form-error" role="alert"></div>
@@ -523,8 +577,8 @@
     const el = sheet.el;
     const show = (f, on) => el.querySelectorAll(`[data-f="${f}"]`).forEach((x) => { x.style.display = on ? '' : 'none'; });
     const HELP = {
-      Buy: 'Money put in. Move the cash with a Transfer in Add transaction, as usual.',
-      Sell: 'Money taken out. Move the cash with a Transfer in Add transaction, as usual.',
+      Buy: 'Money put in.',
+      Sell: 'Money taken out.',
       Income: 'A coupon, interest or dividend paid out to you.',
       Price: 'Today\'s price per unit. Value = units × the latest price.',
       Value: 'What the whole account is worth on this date (deposito, SBN).',
@@ -542,6 +596,11 @@
       el.querySelector('#iv-amount-label').textContent = type === 'Value' ? 'Value (Rp)' : type === 'Sell' ? 'Amount received (Rp)' : type === 'Buy' ? 'Amount paid (Rp)' : 'Amount (Rp)';
       show('units', incomeUnits || (flow && (modeOf(account) !== 'balance' || (r && r.units))));
       show('price', type === 'Price');
+      // New rows only: an old buy picking an account here would add a second
+      // transfer next to the one already typed by hand.
+      show('cash', flow && isNew);
+      show('cash-linked', !!linked);
+      if (flow && isNew) renderCash();
       // Buy (new only): log a Payback in Steals. Sell (new or edit): mark it
       // "Covers the hole" for Payday's Withdrawn; it logs no Steal, since the
       // spending is flagged From the hole on the transaction (#247).
@@ -550,9 +609,117 @@
       el.querySelector('#iv-steal-help').textContent = type === 'Sell' ? '' : 'Also logs a Payback in Steals from the Future.';
     };
     update();
-    el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); }));
+    if (linked) {
+      el.querySelectorAll('[data-type]').forEach((b) => { b.disabled = true; });
+      el.querySelector('#iv-f-account').disabled = true;
+      loadLegs();
+    }
+    el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); scheduleCandidates(); }));
+    cashAccounts().then((list) => { cashList = list; fillCash(); renderCash(); }).catch(() => { cashList = []; fillCash(); });
+    el.querySelector('#iv-f-cash').addEventListener('change', (e) => { cashPick = e.target.value; linkRow = null; renderCash(); });
+    ['#iv-f-amount', '#iv-f-cash-amt', '#iv-f-date'].forEach((id) => el.querySelector(id).addEventListener('input', scheduleCandidates));
+    el.querySelector('#iv-match').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-row]');
+      if (!btn) return;
+      const rn = btn.dataset.row ? Number(btn.dataset.row) : null;
+      if (!rn) { declined.add(keyOf(cashPick)); linkRow = null; }
+      else {
+        const c = candidates.find((x) => x.rowNumber === rn);
+        if (!c) return;
+        declined.delete(keyOf(c.sof));
+        linkRow = c;
+        if (keyOf(cashPick) !== keyOf(c.sof)) { cashPick = c.sof; el.querySelector('#iv-f-cash').value = c.sof; }
+      }
+      renderCash();
+    });
     el.querySelectorAll('[data-paid]').forEach((b) => b.addEventListener('click', () => { paidIn = b.dataset.paid; update(); }));
-    el.querySelector('#iv-f-account').addEventListener('change', (e) => { account = e.target.value; if (isNew) paidIn = lastIncomeInUnits(account) ? 'units' : 'rp'; update(); });
+    el.querySelector('#iv-f-account').addEventListener('change', (e) => {
+      account = e.target.value;
+      if (isNew) { paidIn = lastIncomeInUnits(account) ? 'units' : 'rp'; cashPick = lastCash(account); linkRow = null; fillCash(); }
+      update();
+    });
+    function fillCash() {
+      const sel = el.querySelector('#iv-f-cash');
+      const list = cashList || [];
+      const opt = (a) => `<option value="${esc(a.name)}">${esc(a.name)}</option>`;
+      const cashAccts = list.filter((a) => !isCardType(a.type));
+      const cards = type === 'Buy' ? list.filter((a) => isCardType(a.type)) : [];
+      sel.innerHTML = `<option value="">Choose an account…</option>`
+        + (cashAccts.length ? `<optgroup label="Cash &amp; bank">${cashAccts.map(opt).join('')}</optgroup>` : '')
+        + (cards.length ? `<optgroup label="Credit cards">${cards.map(opt).join('')}</optgroup>` : '')
+        + `<option value="${NONE}">Not recorded in MNAB</option>`;
+      const ok = cashPick === NONE || cashAccts.concat(cards).some((a) => a.name === cashPick);
+      if (!ok) cashPick = '';
+      sel.value = cashPick;
+    }
+    // Shows the picked account's matching imported entries; picks the
+    // closest one unless "add a new entry" was chosen for that account.
+    function renderCash() {
+      if (!cashList) return;
+      const sel = el.querySelector('#iv-f-cash');
+      if (sel.dataset.forType !== type) { sel.dataset.forType = type; fillCash(); }
+      const buy = type === 'Buy';
+      el.querySelector('#iv-cash-label').textContent = buy ? 'Paid from' : 'Received into';
+      const real = cashPick && cashPick !== NONE;
+      el.querySelector('#iv-cash-amt-label').textContent = real ? `Amount ${buy ? 'from' : 'into'} ${cashPick} (Rp)` : 'Amount (Rp)';
+      if (linkRow && (!real || keyOf(linkRow.sof) !== keyOf(cashPick))) linkRow = null;
+      const list = cashPick === NONE ? [] : (real ? candidates.filter((c) => keyOf(c.sof) === keyOf(cashPick)) : candidates);
+      if (real && !linkRow && list.length && !declined.has(keyOf(cashPick))) linkRow = list[0];
+      // A linked imported entry brings its own amount.
+      show('cash-amt', real && !linkRow);
+      const box = el.querySelector('#iv-match');
+      if (!list.length) { box.hidden = true; box.innerHTML = ''; return; }
+      const word = buy ? 'expense' : 'income';
+      box.innerHTML = `<div class="iv-match-t">Already imported${real ? ` on ${esc(cashPick)}` : ''}?</div>`
+        + list.map((c) => `<button type="button" data-row="${c.rowNumber}" aria-pressed="${!!linkRow && linkRow.rowNumber === c.rowNumber}">${esc(Money.payee(c.payee || '(no payee)'))}<small>${esc(c.sof)} · ${esc(dmy(c.date))} · ${amt(esc(rp(c.amount)))}</small></button>`).join('')
+        + (real ? `<button type="button" data-row="" aria-pressed="${!linkRow}">No — add a new ${word} on ${esc(cashPick)}</button>` : '');
+      box.hidden = false;
+    }
+    let candToken = 0;
+    let candTimer = null;
+    function scheduleCandidates() {
+      clearTimeout(candTimer);
+      candTimer = setTimeout(loadCandidates, 350);
+    }
+    async function loadCandidates() {
+      const token = ++candToken;
+      const flow = type === 'Buy' || type === 'Sell';
+      const own = digits(sheet.val('#iv-f-cash-amt'));
+      const amount = Number(own || digits(sheet.val('#iv-f-amount')));
+      const date = sheet.val('#iv-f-date');
+      if (!flow || !isNew || !(amount > 0) || !date) { candidates = []; renderCash(); return; }
+      try {
+        const q = new URLSearchParams({ action: 'investment-cash-candidates', type, amount: String(amount), date });
+        if (cashPick && cashPick !== NONE) q.set('account', cashPick);
+        const d = await getJson(`${API}?${q}`);
+        if (token !== candToken) return;
+        candidates = d.candidates || [];
+      } catch (e) {
+        if (token !== candToken) return;
+        candidates = []; // best-effort: saving still writes a new pair
+      }
+      if (linkRow && !candidates.some((c) => c.rowNumber === linkRow.rowNumber)) linkRow = null;
+      renderCash();
+    }
+    async function loadLegs() {
+      const box = el.querySelector('#iv-linked');
+      try {
+        const d = await getJson(`${API}?action=investment-cash&paymentId=${encodeURIComponent(linked)}`);
+        legs = d.legs || [];
+      } catch (e) {
+        legs = [];
+      }
+      const cashLeg = legs.find((x) => keyOf(x.sof) !== keyOf(r.account));
+      el.querySelector('#iv-linked-label').textContent = r.type === 'Buy' ? 'Paid from' : 'Received into';
+      if (!cashLeg) {
+        box.innerHTML = 'Linked transfer not found.<small>It may have been deleted in Transactions.</small>';
+        el.querySelector('#iv-f-leg-amt').closest('.pk-field').style.display = 'none';
+        return;
+      }
+      box.innerHTML = `${esc(cashLeg.sof)}<small>${esc(dmy(cashLeg.date))}${cashLeg.reconciled ? ' · reconciled' : ''}</small>`;
+      el.querySelector('#iv-f-leg-amt').value = fmtAmount(cashLeg.amount);
+    }
+    loadCandidates();
     const original = isNew ? null : { date: r.date, account: r.account, type: r.type, amount: r.amount };
     const save = el.querySelector('#iv-save');
     save.addEventListener('click', () => sheet.busy(save, async () => {
@@ -568,23 +735,47 @@
       const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
       const ticked = el.querySelector('#iv-f-steal').checked;
       const steal = type === 'Sell' ? ticked : (isNew && type === 'Buy' && ticked);
-      const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal });
+      let cash;
+      if (linked) {
+        const cashLeg = (legs || []).find((x) => keyOf(x.sof) !== keyOf(r.account));
+        const legAmt = digits(v('#iv-f-leg-amt'));
+        if (cashLeg && legAmt && Number(legAmt) !== cashLeg.amount) cash = { amount: Number(legAmt) };
+      } else if (flow && isNew) {
+        if (!cashPick) throw new Error(`Pick where the money ${type === 'Buy' ? 'came from' : 'went'}, or Not recorded in MNAB.`);
+        if (cashPick && cashPick !== NONE) {
+          const own = digits(v('#iv-f-cash-amt'));
+          cash = { account: cashPick };
+          if (linkRow) cash.linkRowNumber = linkRow.rowNumber;
+          else if (own) cash.amount = Number(own);
+        }
+      }
+      const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal, cash });
+      if (flow && isNew && cashPick) rememberCash(account, cashPick);
       sheet.close();
-      toast(res.steal ? 'Saved, and logged a Payback' : 'Saved');
+      const done = [res.steal ? 'logged a Payback' : '', res.cash ? (res.cash.linked ? `linked the ${res.cash.account} entry` : `transfer ${type === 'Buy' ? 'from' : 'to'} ${res.cash.account} added`) : '', res.legsUpdated ? 'transfer updated' : ''].filter(Boolean);
+      toast(done.length ? `Saved · ${done.join(' · ')}` : 'Saved');
       current = account;
       await load();
     }));
     const del = el.querySelector('#iv-del');
     if (del) del.addEventListener('click', () => {
       const slot = el.querySelector('#iv-confirm-slot');
-      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal ? ' Its Steals log row stays; delete it on the Steals page if needed.' : ''}
+      const cashLeg = linked && legs ? legs.find((x) => keyOf(x.sof) !== keyOf(r.account)) : null;
+      // A fresh pair ('trf_') is deleted; a linked imported entry ('cv…')
+      // goes back to a plain one (api/_lib/reconcile.js paymentIdKind).
+      const kept = /^cv/.test(String(linked || ''));
+      const undoBox = cashLeg ? `<label class="iv-check" style="margin:10px 0 0"><input type="checkbox" id="iv-del-cash" checked /><span><strong>Also undo the transfer</strong><small>${kept
+        ? `The imported ${esc(cashLeg.sof)} entry goes back to a normal ${r.type === 'Buy' ? 'expense' : 'income'}.`
+        : `Removes both entries, on ${esc(cashLeg.sof)} and ${esc(r.account)}.`}</small></span></label>` : '';
+      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal ? ' Its Steals log row stays; delete it on the Steals page if needed.' : ''}${undoBox}
         <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="iv-del-yes">Delete row</button></div></div>`;
       const yes = slot.querySelector('#iv-del-yes');
       yes.focus();
       yes.addEventListener('click', () => sheet.busy(yes, async () => {
-        await postJson(`${API}?action=investment-delete`, { rowNumber: r.rowNumber, original });
+        const undoCb = slot.querySelector('#iv-del-cash');
+        const res = await postJson(`${API}?action=investment-delete`, { rowNumber: r.rowNumber, original, deleteTransfer: !undoCb || undoCb.checked });
         sheet.close();
-        toast('Deleted');
+        toast(res.transfer ? 'Deleted · transfer undone' : 'Deleted');
         await load();
       }));
     });

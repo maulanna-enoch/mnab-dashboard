@@ -11,7 +11,9 @@ const {
   ensureTransactionsColumns,
   fetchCategoryContext,
   fetchSplitRows,
+  serialToDate,
 } = require('./_lib/sheets');
+const investments = require('./_lib/investments');
 const { saveSplit, SplitError } = require('./_lib/split-store');
 const { readSaveContext, planCategoryForEdit, planKindForEdit, cellRanges, payeeUpsert, payeeCoords, SPREAD_WEEKS_COLUMN, STEAL_COLUMN } = require('./_lib/txn-save');
 const { setCleared } = require('./_lib/cleared');
@@ -515,6 +517,30 @@ module.exports = async (req, res) => {
     });
     await Promise.all([rowP, payeeP]);
 
+    // One leg of a Transfer linked to an investment Buy / Sell
+    // (api/_lib/invest-links.js): a new amount or date moves the other leg
+    // and the activity too. Only rows with a Payment ID pay for the extra
+    // reads; a failure is reported, the row itself is already saved.
+    let investmentSync;
+    const pidIdx = headerMap['Payment ID'];
+    const oldPid = pidIdx === undefined ? '' : String(saveCtx.current[pidIdx] || '').trim();
+    if (oldPid) {
+      const oldSerial = saveCtx.current[3];
+      try {
+        investmentSync = await investments.syncFromLeg(sheets, {
+          paymentId: oldPid,
+          rowNumber: Number(rowNumber),
+          oldAmount: parseFloat(saveCtx.current[6]) || 0,
+          amount: parsedAmount,
+          oldDate: typeof oldSerial === 'number' ? serialToDate(oldSerial).toISOString().slice(0, 10) : '',
+          date,
+        }) || undefined;
+      } catch (syncErr) {
+        console.error('Investment sync after a leg edit failed:', syncErr);
+        investmentSync = { error: syncErr.message };
+      }
+    }
+
     res.status(200).json({
       ok: true,
       kind: kindResult && kindResult.kind,
@@ -525,6 +551,7 @@ module.exports = async (req, res) => {
       billId: billIdResult === undefined ? undefined : (billIdResult || null),
       spreadWeeks: spreadResult,
       steal: stealResult,
+      investment: investmentSync,
       // True when Kind and Category were both decided and written, so a
       // page can patch its copy of the row from this response instead of
       // refetching the list.

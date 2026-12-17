@@ -114,6 +114,19 @@
                 <div id="txf-pair-list"></div>
               </div>
               <div class="txf-transfer-hint" id="txf-transfer-hint" style="display:none;"></div>
+              <div class="txf-invest" id="txf-invest" style="display:none;">
+                <label class="txf-invest-check"><input type="checkbox" id="txf-invest-on" checked /><span id="txf-invest-title"></span></label>
+                <div class="txf-row-2" id="txf-invest-units-row">
+                  <div>
+                    <label class="txf-field-label" for="txf-invest-units">Units</label>
+                    <input id="txf-invest-units" class="txf-field" inputmode="decimal" autocomplete="off" placeholder="0,00" />
+                  </div>
+                  <div>
+                    <label class="txf-field-label" for="txf-invest-price">Price per unit</label>
+                    <input id="txf-invest-price" class="txf-field" inputmode="decimal" autocomplete="off" placeholder="optional" />
+                  </div>
+                </div>
+              </div>
               <div class="txf-billed-check" id="txf-billed-check"></div>
             </section>
 
@@ -676,6 +689,7 @@
     updateConvertHint();
     refreshBilledCheck();
     state.saveBtn.textContent = isConvertCardPayment() ? 'Convert to card payment' : 'Convert to transfer';
+    renderInvest();
     syncFooter();
   }
 
@@ -695,12 +709,14 @@
       cleared: getToggle('txf-status-toggle', 'status'),
       notes: state.notesEl.value.trim(),
       linkRowNumber: state.linkRow ? state.linkRow.rowNumber : null,
+      investment: investPayload(),
     };
     const err = (msg, focusEl) => {
       state.formError.textContent = msg;
       state.formError.style.display = 'block';
       if (focusEl) focusField(focusEl);
     };
+    if (payload.investment && payload.investment.error) { showInvestField(); return err(payload.investment.error); }
     if (!payload.otherAccount) {
       return err(`Choose the account this ${convertThisIsFrom() ? 'went to' : 'came from'}.`, state.transferToEl);
     }
@@ -725,9 +741,8 @@
       const data = await res.json();
       if (data.error) throw new Error(data.error);
       close();
-      showToast(data.cardPayment
-        ? (data.statementPaid ? 'Card payment saved · statement Paid' : 'Converted to card payment')
-        : (data.linked ? 'Linked as a transfer' : 'Converted to transfer'));
+      if (data.cardPayment) showToast(data.statementPaid ? 'Card payment saved · statement Paid' : 'Converted to card payment');
+      else showToast(...investToast(data, data.linked ? 'Linked as a transfer' : 'Converted to transfer'));
       if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, true);
     } catch (e) {
       err(e.message);
@@ -1490,6 +1505,106 @@
     if (state.billId !== state.billIdOriginal) payload.billId = state.billId || '';
   }
 
+  // ── Investments: a transfer to or from an investment account ────────────
+  // Money moving into an investment account from a cash/bank or card one is
+  // a Buy; out of one into a cash/bank account, a Sell. The transfer can log
+  // that activity on /investments in the same save, linked to the pair by
+  // its Payment ID (api/_lib/invest-links.js, reconcile.js planInvestment),
+  // so it isn't entered twice. Works for a new Transfer and for Convert to
+  // transfer. Units (and an optional price) are asked for on an account
+  // tracked in units, and on one with nothing logged yet.
+  let investModes = null; // { [account key]: 'holdings' | 'balance' | 'new' }
+  let investModesP = null;
+  const lc = (s) => String(s || '').trim().toLowerCase();
+  function isInvestAccount(a) {
+    return !!a && /invest/i.test(String(a.type || ''));
+  }
+  function loadInvestModes() {
+    if (!investModesP) {
+      investModesP = fetch('/api/accounts-list?action=investments')
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.error) throw new Error(d.error);
+          const m = {};
+          (d.accounts || []).forEach((a) => {
+            const flows = (a.activities || []).some((x) => x.type === 'Buy' || x.type === 'Sell');
+            m[lc(a.name)] = a.mode === 'holdings' ? 'holdings' : (flows ? 'balance' : 'new');
+          });
+          investModes = m;
+        })
+        .catch(() => { investModesP = null; investModes = investModes || {}; });
+    }
+    return investModesP;
+  }
+  // { account, type } when this transfer is a Buy or a Sell, else null.
+  function investSide() {
+    if (!isTransferMode()) return null;
+    let from;
+    let to;
+    if (isConvertMode()) {
+      if (isConvertCardPayment()) return null;
+      ({ from, to } = convertAccounts());
+    } else {
+      from = accountByName(state.sofEl.value);
+      to = accountByName(state.transferToEl.value);
+    }
+    if (!from || !to) return null;
+    const fi = isInvestAccount(from);
+    const ti = isInvestAccount(to);
+    if (ti && !fi) return { account: to.name, type: 'Buy' };
+    if (fi && !ti) return { account: from.name, type: 'Sell' };
+    return null;
+  }
+  function investMode(side) {
+    return investModes ? (investModes[lc(side.account)] || 'new') : null;
+  }
+  function renderInvest() {
+    const side = investSide();
+    if (!side) { state.investEl.style.display = 'none'; return; }
+    state.investEl.style.display = '';
+    state.investTitle.textContent = `Also log a ${side.type.toLowerCase()} on ${side.account}`;
+    const mode = investMode(side);
+    if (!mode) loadInvestModes().then(() => { if (state.overlay.classList.contains('open')) renderInvest(); });
+    const units = state.investOn.checked && (mode === 'holdings' || mode === 'new');
+    state.investUnitsRow.style.display = units ? '' : 'none';
+    state.investUnits.placeholder = mode === 'holdings' ? '0,00' : 'optional';
+  }
+  // "1.234,56" -> 1234.56; a lone dot is the decimal point (a phone keypad's).
+  function parseDecimal(v) {
+    let t = String(v || '').trim().replace(/\s/g, '');
+    if (!t) return null;
+    if (t.includes(',') || (t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '').replace(',', '.');
+    const n = Number(t);
+    return Number.isFinite(n) ? n : NaN;
+  }
+  // The payload's `investment`, or an { error } to show. undefined = not an
+  // investment transfer.
+  function investPayload() {
+    const side = investSide();
+    if (!side) return undefined;
+    if (!state.investOn.checked) return { log: false };
+    const shown = state.investUnitsRow.style.display !== 'none';
+    const units = shown ? parseDecimal(state.investUnits.value) : null;
+    const price = shown ? parseDecimal(state.investPrice.value) : null;
+    if (Number.isNaN(units) || Number.isNaN(price)) return { error: 'Use digits for units and price, with a comma for decimals (10,92).' };
+    if (investMode(side) === 'holdings' && units == null) {
+      return { error: `Add the units for the ${side.type.toLowerCase()}, or untick “Also log a ${side.type.toLowerCase()}”.` };
+    }
+    if (price != null && units == null) return { error: 'Add the units too, or leave the price blank.' };
+    return { log: true, units, price };
+  }
+  // The units field, on whichever panel shows it (phones: the account tray).
+  function showInvestField() {
+    if (state.panel !== 'account') setPanel('account');
+    const inp = state.investUnitsRow.style.display !== 'none' ? state.investUnits : state.investOn;
+    setTimeout(() => { inp.scrollIntoView({ block: 'nearest' }); inp.focus(); }, 0);
+  }
+  function investToast(data, base) {
+    if (data.investmentError) return [`${base}, but the ${(data.investmentType || 'investment').toLowerCase()} wasn’t logged: ${data.investmentError}`, 7000];
+    if (data.investment) return [`${base} · ${data.investment.type.toLowerCase()} logged on ${data.investment.account}`];
+    return [base];
+  }
+
   // ── Transfer between two accounts ───────────────────────────────────────
   // The third Type option, offered on Add only. Moving money between two of
   // your own accounts is written as the same two-leg, Transfer=TRUE shape a
@@ -1545,6 +1660,7 @@
   function updateTransferHint() {
     const from = state.sofEl.value;
     const to = state.transferToEl.value;
+    renderInvest();
     if (!from || !to) {
       state.transferHintEl.innerHTML = '';
       state.transferHintEl.style.display = 'none';
@@ -1606,6 +1722,7 @@
       updateTransferHint();
     } else {
       state.transferHintEl.style.display = 'none';
+      renderInvest();
     }
   }
 
@@ -1620,7 +1737,14 @@
       toMonth: state.toMonthInput.value,
       cleared: getToggle('txf-status-toggle', 'status'),
       notes: state.notesEl.value.trim(),
+      investment: investPayload(),
     };
+    if (payload.investment && payload.investment.error) {
+      state.formError.textContent = payload.investment.error;
+      state.formError.style.display = 'block';
+      showInvestField();
+      return;
+    }
     if (!payload.toAccount) {
       state.formError.textContent = 'Choose the account to transfer to.';
       state.formError.style.display = 'block';
@@ -1650,7 +1774,7 @@
       if (data.error) throw new Error(data.error);
       if (keepOpen) open(null, { keep: { sof: payload.fromAccount, date: payload.date, type: 'Transfer' } });
       else close();
-      showToast('Transfer saved');
+      showToast(...investToast(data, 'Transfer saved'));
       if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, false);
     } catch (err) {
       state.formError.textContent = err.message;
@@ -1863,6 +1987,9 @@
     state.candidates = [];
     state.linkRow = null;
     state.pairDeclined = new Set();
+    state.investOn.checked = true;
+    state.investUnits.value = '';
+    state.investPrice.value = '';
     state.statementMonthApplied = false;
     state.billDismissed = new Set();
     state.prefillSof = null;
@@ -2254,8 +2381,17 @@
     select.value = b.dataset.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     renderSofList();
-    // A transfer needs both accounts before going back to the keypad.
-    if (!isTransferMode() || (state.sofEl.value && state.transferToEl.value)) setPanel('keypad');
+    // A transfer needs both accounts before going back to the keypad. One to
+    // or from an investment account stays here: its "Also log a buy" block
+    // (and units) sits under the lists.
+    if (!isTransferMode() || (state.sofEl.value && state.transferToEl.value)) {
+      if (isTransferMode() && investSide()) {
+        renderInvest();
+        state.investEl.scrollIntoView({ block: 'nearest' });
+      } else {
+        setPanel('keypad');
+      }
+    }
   }
 
   function renderQuickDates() {
@@ -2509,12 +2645,18 @@
     const splitErr = job.splitLines ? await saveSplitAfterEdit(job.rowNumber, payload, job.splitLines) : '';
     upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
     renderPayeeOptions();
-    showToast(splitErr ? `Saved, but not split: ${splitErr}` : `Saved · ${label}`, splitErr ? 6000 : undefined);
+    // A leg of a transfer linked to an investment buy / sell: the server
+    // moved the other leg and the activity too (api/_lib/investments.js
+    // syncFromLeg), so the list refetches to show the other leg.
+    const inv = data.investment;
+    const invMsg = inv && inv.error ? `Saved, but the linked ${inv.type ? inv.type.toLowerCase() : 'investment'} wasn’t updated: ${inv.error}`
+      : inv ? `Saved · ${label} · other leg and ${inv.account} ${inv.type.toLowerCase()} updated` : '';
+    showToast(splitErr ? `Saved, but not split: ${splitErr}` : (invMsg || `Saved · ${label}`), splitErr || (inv && inv.error) ? 6000 : undefined);
     rememberPayeeCategory(payload, job.remember);
     requestBudgetCheck();
     // The row as it is now, so a list can patch just this row instead of
     // refetching (null when the lines changed or the server couldn't say).
-    const row = job.splitLines || splitErr ? null : savedRow(job.txn, payload, data);
+    const row = job.splitLines || splitErr || inv ? null : savedRow(job.txn, payload, data);
     if (typeof state.options.onSaved === 'function') state.options.onSaved(payload, true, { rowNumber: job.rowNumber, row });
   }
 
@@ -2723,6 +2865,12 @@
       toMonthRow: rootEl.querySelector('#txf-to-month-row'),
       toMonthInput: rootEl.querySelector('#txf-f-to-month'),
       transferHintEl: rootEl.querySelector('#txf-transfer-hint'),
+      investEl: rootEl.querySelector('#txf-invest'),
+      investOn: rootEl.querySelector('#txf-invest-on'),
+      investTitle: rootEl.querySelector('#txf-invest-title'),
+      investUnitsRow: rootEl.querySelector('#txf-invest-units-row'),
+      investUnits: rootEl.querySelector('#txf-invest-units'),
+      investPrice: rootEl.querySelector('#txf-invest-price'),
       toMonthTouched: false,
       kindGroup: rootEl.querySelector('#txf-kind-group'),
       kindToggle: rootEl.querySelector('#txf-kind-toggle'),
@@ -2833,6 +2981,14 @@
       updateTransferHint();
     });
     state.pairList.addEventListener('click', onPairClick);
+    state.investOn.addEventListener('change', renderInvest);
+    // Decimals are written with a comma; iOS's decimal keypad offers only ".".
+    [state.investUnits, state.investPrice].forEach((inp) => inp.addEventListener('input', () => {
+      const v = inp.value.replace(/\./g, ',');
+      const i = v.indexOf(',');
+      const fixed = i < 0 ? v : v.slice(0, i + 1) + v.slice(i + 1).replace(/,/g, '');
+      if (fixed !== inp.value) inp.value = fixed;
+    }));
     state.toMonthInput.addEventListener('input', () => { state.toMonthTouched = true; });
     state.dateInput.addEventListener('change', () => { if (isTransferMode()) refreshToMonthGuess(); });
 
