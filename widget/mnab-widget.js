@@ -28,6 +28,11 @@ const C = {
   pink: dyn('#db2777', '#f472b6'),
 };
 const CACHE = 'mnab-widget-cache.json';
+// Every widget on the phone runs this script on its own. A widget refresh
+// reuses numbers another widget fetched less than this long ago, so all of
+// them together make about one call per FRESH_MS instead of one each.
+// Tapping ↻ (or running the script in the app) always fetches.
+const FRESH_MS = 15 * 60 * 1000;
 // Runs this script again in the Scriptable app, which fetches fresh numbers.
 // iOS has no silent widget button for Scriptable, so this opens the app briefly.
 const REFRESH_URL = 'scriptable:///run/' + encodeURIComponent(Script.name()) + '?refresh=1';
@@ -106,6 +111,13 @@ function streakText(n) {
 async function load() {
   const fm = FileManager.local();
   const path = fm.joinPath(fm.documentsDirectory(), CACHE);
+  const forced = !config.runsInWidget || (args.queryParameters && args.queryParameters.refresh);
+  if (!forced && fm.fileExists(path)) {
+    try {
+      const age = Date.now() - fm.modificationDate(path).getTime();
+      if (age >= 0 && age < FRESH_MS) return { data: JSON.parse(fm.readString(path)), stale: false };
+    } catch (e) { /* unreadable cache: fetch below */ }
+  }
   try {
     const req = new Request(BASE_URL + '/api/cashflow-summary?action=widget');
     req.headers = { 'x-vercel-protection-bypass': BYPASS };
