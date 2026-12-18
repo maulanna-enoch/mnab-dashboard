@@ -236,12 +236,14 @@
   let openMenu = null;
   function closeQuickMenu() { if (openMenu) openMenu.close(null); }
 
-  // Opens the menu under `anchor`. Resolves with what was picked:
-  //   { kind: 'Variable' | 'Fixed' | 'auto' }    a Kind
-  //   { budget: 'normal' | 'hole' | <weeks> }      Weekly / Hole / Spread N
+  // Opens the menu under `anchor`: one list of outcomes, each a single
+  // tap that saves and closes. Resolves with what was picked:
+  //   { budget: 'normal' | 'hole' | <weeks> }   This week / From the hole /
+  //                                              Spread N (Variable)
+  //   { kind: 'Fixed' | 'auto' }                 Fixed / Reset to automatic
   // or null (closed with nothing picked, or nothing to offer).
-  // Keys: V F A pick a Kind, W H the budget, S opens the spread weeks,
-  // ←/→ move, Esc closes.
+  // Keys: W H F A pick a row, S jumps to the spread weeks, arrows move,
+  // Enter picks, Esc closes.
   function quickMenu(anchor, txn) {
     closeQuickMenu();
     const opts = quickOptions(txn);
@@ -249,34 +251,37 @@
     const d = describe(txn);
     const isVar = d.kind === 'Variable';
     const budget = budgetOf(txn);
-    const autoOn = !d.manual;
-    const btn = (attrs, label, on, key) =>
-      `<button type="button" class="knd-qm-opt${on ? ' on' : ''}" ${attrs} aria-pressed="${on ? 'true' : 'false'}"${key ? ` aria-keyshortcuts="${key}"` : ''}>${label}</button>`;
-    let html = '';
-    if (opts.kinds) {
-      html += '<div class="knd-qm-label">Kind</div><div class="knd-qm-row">' +
-        btn('data-qm-kind="Variable"', 'Variable', d.manual && d.kind === 'Variable', 'v') +
-        btn('data-qm-kind="Fixed"', 'Fixed', d.manual && d.kind === 'Fixed', 'f') +
-        btn('data-qm-kind="auto"', `Auto${autoOn ? ` <span class="knd-qm-sub">${escapeHtml(d.kind)}</span>` : ''}`, autoOn, 'a') +
-        '</div>';
-    }
-    const spreadOn = typeof budget === 'number';
     const live = opts.income || isVar; // the budget choice only applies to these
-    html += `<div class="knd-qm-label">${opts.income ? 'Weekly budget' : 'Counts as'}</div><div class="knd-qm-row">` +
-      btn('data-qm-budget="normal"', opts.income ? 'Off' : 'This week', live && budget === 'normal', 'w') +
-      (opts.hole ? btn('data-qm-budget="hole"', 'Hole', live && budget === 'hole', 'h') : '') +
-      btn('data-qm-spread-open', `Spread${spreadOn && live ? ` <span class="knd-qm-sub">${budget} wk</span>` : ''}`, live && spreadOn, 's') +
-      '</div>';
+    const cur = !live ? 'fixed' : budget; // the one row that's on
+    const item = (attrs, label, on, key, sub) =>
+      `<button type="button" class="knd-qm-opt knd-qm-item${on ? ' on' : ''}" ${attrs} aria-pressed="${on ? 'true' : 'false'}"${key ? ` aria-keyshortcuts="${key}"` : ''}>` +
+      `<span class="knd-qm-dot" aria-hidden="true"></span><span class="knd-qm-text">${label}${sub ? ` <span class="knd-qm-sub">${sub}</span>` : ''}</span>` +
+      (key ? `<kbd class="knd-qm-key">${key.toUpperCase()}</kbd>` : '') + '</button>';
     const weeks = opts.spread.slice();
-    if (spreadOn && !weeks.includes(budget)) { weeks.push(budget); weeks.sort((a, b) => a - b); }
-    html += `<div class="knd-qm-weeks" hidden><div class="knd-qm-label">Spread over (weeks)</div><div class="knd-qm-row knd-qm-wrap">` +
-      weeks.map((n) => btn(`data-qm-budget="${n}"`, String(n), live && budget === n)).join('') +
-      '</div></div>';
+    if (typeof budget === 'number' && !weeks.includes(budget)) { weeks.push(budget); weeks.sort((x, y) => x - y); }
+    const spreadOn = typeof cur === 'number';
+    const spreadRow =
+      `<div class="knd-qm-spread${spreadOn ? ' on' : ''}" role="group" aria-label="Spread over weeks">` +
+      `<span class="knd-qm-dot" aria-hidden="true"></span><span class="knd-qm-text">Spread</span>` +
+      '<span class="knd-qm-weeks">' +
+      weeks.map((n) => `<button type="button" class="knd-qm-opt knd-qm-wk${cur === n ? ' on' : ''}" data-qm-budget="${n}" aria-pressed="${cur === n}" aria-label="Spread over ${n} week${n === 1 ? '' : 's'}">${n}</button>`).join('') +
+      '</span><kbd class="knd-qm-key">S</kbd></div>';
+    let html = '';
+    if (opts.income) {
+      html += item('data-qm-budget="normal"', 'Not in the weekly budget', cur === 'normal', 'w') + spreadRow;
+    } else {
+      html += item('data-qm-budget="normal"', 'This week', cur === 'normal', 'w', 'Variable') +
+        item('data-qm-budget="hole"', 'From the hole', cur === 'hole', 'h') +
+        spreadRow +
+        '<div class="knd-qm-sep" role="separator"></div>' +
+        item('data-qm-kind="Fixed"', 'Fixed', cur === 'fixed', 'f', 'not in the budget');
+      if (d.manual) html += item('data-qm-kind="auto"', 'Reset to automatic', false, 'a');
+    }
 
     const el = document.createElement('div');
     el.className = 'knd-qm';
     el.setAttribute('role', 'dialog');
-    el.setAttribute('aria-label', 'Kind and budget');
+    el.setAttribute('aria-label', 'How this counts');
     el.innerHTML = html;
     document.body.appendChild(el);
 
@@ -294,12 +299,9 @@
     }
     const weeksEl = el.querySelector('.knd-qm-weeks');
     function showWeeks() {
-      weeksEl.hidden = false;
-      place();
       const target = weeksEl.querySelector('.knd-qm-opt.on') || weeksEl.querySelector('[data-qm-budget="4"]') || weeksEl.querySelector('.knd-qm-opt');
       if (target) target.focus({ preventScroll: true });
     }
-    if (spreadOn && live) weeksEl.hidden = false;
     place();
 
     return new Promise((resolve) => {
@@ -320,7 +322,6 @@
       function onOutside(e) { if (!el.contains(e.target)) close(null); }
       function onAway(e) { if (!(e && e.target && el.contains(e.target))) close(null); }
       function pick(b) {
-        if (b.hasAttribute('data-qm-spread-open')) { showWeeks(); return; }
         if (b.dataset.qmKind) { close({ kind: b.dataset.qmKind }); return; }
         const v = b.dataset.qmBudget;
         if (v) close({ budget: v === 'normal' || v === 'hole' ? v : Number(v) });
@@ -329,7 +330,8 @@
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key;
         if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); return; }
-        const map = { v: '[data-qm-kind="Variable"]', f: '[data-qm-kind="Fixed"]', a: '[data-qm-kind="auto"]', w: '[data-qm-budget="normal"]', h: '[data-qm-budget="hole"]', s: '[data-qm-spread-open]' };
+        if (k.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); showWeeks(); return; }
+        const map = { f: '[data-qm-kind="Fixed"]', a: '[data-qm-kind="auto"]', w: '[data-qm-budget="normal"]', h: '[data-qm-budget="hole"]' };
         const sel = map[k.toLowerCase()];
         if (sel) {
           const b = el.querySelector(sel);

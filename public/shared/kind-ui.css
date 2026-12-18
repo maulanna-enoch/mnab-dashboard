@@ -87,40 +87,54 @@
 .knd-cell.knd-quick:hover > .knd-spread { filter: brightness(1.25); }
 .knd-cell.knd-saving > * { opacity: 0.45; }
 
-/* The quick menu itself: a small popover under the cell. */
+/* The quick menu itself: a small popover under the cell. One list of
+   outcomes; each row (or week chip) is one tap that saves and closes. */
 .knd-qm {
   position: fixed;
   z-index: 30;
-  min-width: 220px;
-  max-width: min(300px, calc(100vw - 16px));
+  width: 340px;
+  max-width: calc(100vw - 16px);
   box-sizing: border-box;
-  padding: 10px 10px 8px;
+  padding: 6px;
   background: var(--card);
   color: var(--text);
   border: 1px solid var(--border-strong, var(--line));
   border-radius: 12px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
 }
-.knd-qm-label { color: var(--muted); font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 2px 2px 5px; }
-.knd-qm-label:not(:first-child) { margin-top: 9px; }
-.knd-qm-row { display: flex; gap: 6px; }
-.knd-qm-wrap { flex-wrap: wrap; }
-.knd-qm-opt {
-  flex: 1 1 auto;
-  min-width: 36px;
-  padding: 6px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text-2, var(--text));
-  font: inherit;
-  cursor: pointer;
-  white-space: nowrap;
+.knd-qm-opt { font: inherit; cursor: pointer; color: inherit; }
+.knd-qm-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.knd-qm-item, .knd-qm-spread {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; box-sizing: border-box;
+  padding: 7px 8px; border-radius: 8px;
+  border: 0; background: transparent; text-align: left;
 }
-.knd-qm-wrap .knd-qm-opt { flex: 0 0 auto; }
-.knd-qm-opt:hover { background: rgba(var(--ov), 0.06); }
-.knd-qm-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.knd-qm-opt.on { color: var(--text); border-color: var(--text); background: rgba(var(--ov), 0.08); }
-.knd-qm-opt[data-qm-budget="hole"].on { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
-.knd-qm-sub { color: var(--muted); font-size: 0.7rem; margin-left: 2px; }
+.knd-qm-item:hover { background: rgba(var(--ov), 0.07); }
+.knd-qm-item.on, .knd-qm-spread.on { background: rgba(var(--ov), 0.09); }
+.knd-qm-text { flex: 1 1 auto; white-space: nowrap; }
+.knd-qm-spread .knd-qm-text { flex: 0 0 auto; }
+.knd-qm-sub { color: var(--muted); font-size: 0.72rem; margin-left: 3px; }
+.knd-qm-key {
+  flex: 0 0 auto; margin-left: auto;
+  font: inherit; font-size: 0.65rem; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; line-height: 1.5;
+}
+/* Radio dot: hollow, filled on the row that's current. */
+.knd-qm-dot {
+  flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%;
+  border: 1.5px solid var(--muted); box-sizing: border-box;
+}
+.on > .knd-qm-dot { border-color: var(--text); background: var(--text); box-shadow: inset 0 0 0 2px var(--card); }
+.knd-qm-item[data-qm-budget="hole"].on > .knd-qm-dot { border-color: var(--bad-text); background: var(--bad-text); }
+/* Spread: the week chips are the buttons. */
+.knd-qm-weeks { display: flex; gap: 3px; flex: 1 1 auto; justify-content: flex-end; }
+.knd-qm-wk {
+  min-width: 24px; padding: 2px 4px; border-radius: 999px;
+  border: 1px solid var(--border, var(--line)); background: transparent;
+  font-size: 0.74rem; font-variant-numeric: tabular-nums;
+}
+.knd-qm-wk:hover { background: rgba(var(--ov), 0.08); border-color: var(--muted); }
+.knd-qm-wk.on { border-color: var(--text); background: var(--text); color: var(--card); }
+.knd-qm-sep { height: 1px; background: var(--line); margin: 4px 6px; }
