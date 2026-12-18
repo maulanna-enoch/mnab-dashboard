@@ -1188,7 +1188,7 @@
             <td class="txt-truncate ${editable}" data-field="payee" title="${payee.replace(/"/g, '&quot;')}">${payee}</td>
             ${o.showAccount ? `<td class="${editable}" data-field="sof">${t.sof || ''}</td>` : ''}
             <td class="txt-amount ${editable} ${isIncome ? 'income' : ''}" data-field="amount">${amountText}</td>
-            <td class="knd-cell" data-field="kind">${KindUI.cellBadge(t)}</td>
+            <td class="knd-cell${!locked && KindUI.quickOptions(t) ? ' knd-quick' : ''}" data-field="kind">${KindUI.cellBadge(t)}</td>
             <td class="ctg-cell" data-field="category" title="Tap to change the category">${CategoryUI.chip(t, { max: 1 }) || (t.transfer ? '' : '<span class="ctg-cell-empty">—</span>')}</td>
             <td class="txt-status-col clr-cell" data-field="cleared">${statusHtml}</td>
             <td class="txt-truncate ${editable}" data-field="notes" title="${notes.replace(/"/g, '&quot;')}">${notes}</td>
@@ -1238,6 +1238,17 @@
           e.stopPropagation();
           openRow(txn);
         });
+
+        // Kind: tap for the quick menu (Variable / Fixed / Auto, and This
+        // week / Hole / Spread N). A split row opens the form instead.
+        const kindCell = row.querySelector('td.knd-cell');
+        if (kindCell && !isLocked(txn)) {
+          kindCell.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (txn.split && !txn.split.error) { TransactionForm.open(txn); return; }
+            if (kindCell.classList.contains('knd-quick')) quickKind(kindCell, txn);
+          });
+        }
 
         // Category (C3): tap the cell to pick one for just this row. A
         // split row opens the form, where its lines are.
@@ -2008,6 +2019,13 @@
         if (!txn) return;
         e.preventDefault();
         txtKbdHandleClear(txn);
+      } else if (e.key.toLowerCase() === 'k') {
+        if (bulkActive) return; // bulk-actions.js: Set kind
+        const txn = txtCurrentHighlightedTxn();
+        const cell = txn && document.querySelector(`#txt-table tr[data-row="${txn.rowNumber}"] td.knd-cell.knd-quick`);
+        if (!cell) return;
+        e.preventDefault();
+        quickKind(cell, txn);
       } else if (e.key === 'Backspace') {
         if (bulkActive) { e.preventDefault(); return; } // handled by bulk-actions.js (Delete)
         const txn = txtCurrentHighlightedTxn();
@@ -2129,10 +2147,30 @@
       }
     }
 
+    // Kind cell's quick menu (shared/kind-ui.js): saves the pick with the
+    // row's own fields (one transactions-update, like an inline cell edit)
+    // and patches the row.
+    async function quickKind(cell, txn) {
+      const pick = await KindUI.quickMenu(cell, txn);
+      const extra = KindUI.quickPayload(txn, pick);
+      if (!extra) return;
+      cell.classList.add('knd-saving');
+      try {
+        const saved = await saveCellEdit(txn, null, null, extra);
+        const row = TransactionForm.savedRow(txn, saved.payload, saved.data);
+        if (row) patchSavedRow(row, true);
+        else await loadTransactions({ quiet: true });
+        if (o.refetchAfterSave) loadTransactions({ quiet: true });
+      } catch (err) {
+        alert(err.message);
+        renderTable(txtLastVisible);
+      }
+    }
+
     // Sends the whole row back -- transactions-update rewrites the full
     // row, so every other
     // field has to be resent unchanged alongside the one that changed.
-    async function saveCellEdit(txn, field, newValue) {
+    async function saveCellEdit(txn, field, newValue, extra) {
       const payload = {
         rowNumber: txn.rowNumber,
         payee: txn.payee,
@@ -2154,9 +2192,10 @@
         // if that matters for this row.
         payload.date = newValue;
         payload.month = TransactionForm.guessBillingMonth(newValue, txtAccountIsCash(txn.sof));
-      } else {
+      } else if (field) {
         payload[field] = newValue;
       }
+      if (extra) Object.assign(payload, extra);
 
       const res = await fetch('/api/transactions-update', {
         method: 'POST',
