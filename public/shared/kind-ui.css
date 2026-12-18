@@ -74,3 +74,53 @@
 .knd-cell .knd-spread { font-size: 0.68rem; line-height: 1; padding: 3px 6px; }
 .knd-spread.knd-hole { border-color: var(--bad-border); color: var(--bad-text); background: var(--bad-bg); }
 .knd-spread.knd-spread-out { border-color: rgba(156,163,175,0.6); color: var(--muted, #9ca3af); }
+
+/* Hole / Spread tags at the end of the Kind chip row: a small gap sets
+   them apart from the Kinds. */
+.knd-filter-gap { flex: 0 0 6px; }
+.knd-chip-hole[aria-pressed="true"]   { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
+.knd-chip-spread[aria-pressed="true"] { color: var(--accent, #22c55e); border-color: var(--accent, #22c55e); border-style: dashed; }
+
+/* Kind cell: tap to open the quick menu (KindUI.quickMenu). */
+.knd-cell.knd-quick { cursor: pointer; }
+.knd-cell.knd-quick:hover > .knd-badge,
+.knd-cell.knd-quick:hover > .knd-spread { filter: brightness(1.25); }
+.knd-cell.knd-saving > * { opacity: 0.45; }
+
+/* The quick menu itself: a small popover under the cell. */
+.knd-qm {
+  position: fixed;
+  z-index: 30;
+  min-width: 220px;
+  max-width: min(300px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 10px 10px 8px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border-strong, var(--line));
+  border-radius: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  font-size: 0.8rem;
+}
+.knd-qm-label { color: var(--muted); font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 2px 2px 5px; }
+.knd-qm-label:not(:first-child) { margin-top: 9px; }
+.knd-qm-row { display: flex; gap: 6px; }
+.knd-qm-wrap { flex-wrap: wrap; }
+.knd-qm-opt {
+  flex: 1 1 auto;
+  min-width: 36px;
+  padding: 6px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text-2, var(--text));
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.knd-qm-wrap .knd-qm-opt { flex: 0 0 auto; }
+.knd-qm-opt:hover { background: rgba(var(--ov), 0.06); }
+.knd-qm-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.knd-qm-opt.on { color: var(--text); border-color: var(--text); background: rgba(var(--ov), 0.08); }
+.knd-qm-opt[data-qm-budget="hole"].on { color: var(--bad-text); border-color: var(--bad-border); background: var(--bad-bg); }
+.knd-qm-sub { color: var(--muted); font-size: 0.7rem; margin-left: 2px; }
