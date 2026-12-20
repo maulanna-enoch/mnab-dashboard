@@ -143,7 +143,36 @@ function composeMorning({ bills, week, steals = [], warnPct }) {
   };
 }
 
+// Paid-off push: one per finished installment, name only (lock screens show
+// it, so no amounts). Sent with the morning push for installments finished
+// in the last PAID_OFF_PUSH_DAYS days whose key isn't in PushLog yet; the
+// window keeps a first run (or a missed cron) from pushing old ones.
+const PAID_OFF_PUSH_DAYS = 7;
+const PAID_OFF_LOG_PREFIX = 'paid-off:';
+
+function paidOffToPush(paidOff, today, sentKeys, keyOf) {
+  const cutoff = utcDay(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - PAID_OFF_PUSH_DAYS);
+  return (paidOff || []).filter((i) => {
+    const [y, m, d] = String(i.finishedOn).split('-').map(Number);
+    const done = utcDay(y, m - 1, d);
+    return done >= cutoff && done <= today && !sentKeys.has(PAID_OFF_LOG_PREFIX + keyOf(i));
+  });
+}
+
+// { title, body, url } for one finished installment.
+function composePaidOff(item, key) {
+  return {
+    title: `Paid off: ${item.name} 🎉`,
+    body: 'One less installment. Tap to celebrate.',
+    url: `/installments?celebrate=${encodeURIComponent(key)}#outlook`,
+  };
+}
+
 module.exports = {
+  PAID_OFF_PUSH_DAYS,
+  PAID_OFF_LOG_PREFIX,
+  paidOffToPush,
+  composePaidOff,
   jakartaToday,
   billsDueOn,
   composeMorning,

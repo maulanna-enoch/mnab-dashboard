@@ -691,6 +691,7 @@
     // time this runs, only the last 45 days count, so old ones stay quiet.
     const PAID_OFF_SEEN_KEY = 'mnab-paidoff-seen';
     const PAID_OFF_FRESH_DAYS = 45;
+    // Same as paidOffKey() in api/_lib/bills-page.js.
     function paidOffKey(i) { return `${i.id || i.name}|${i.finishedOn}`; }
     function readSeen() {
       try { const v = JSON.parse(localStorage.getItem(PAID_OFF_SEEN_KEY)); return Array.isArray(v) ? v : null; } catch (_) { return null; }
@@ -818,7 +819,14 @@
         renderCommitments(p.commitments);
         renderOutlook(p.outlook, p.salarySet);
         renderPaidOff(p.outlook.paidOff, p.today);
-        celebratePaidOff(p.outlook.paidOff, p.today);
+        // ?celebrate=<key>[,<key>…] (Home's banner, the paid-off push) plays those;
+        // otherwise anything not celebrated yet on this device.
+        const wanted = new URLSearchParams(location.search).get('celebrate');
+        const keys = wanted ? wanted.split(',') : [];
+        const hits = (p.outlook.paidOff || []).filter((i) => keys.includes(paidOffKey(i)));
+        if (wanted) history.replaceState(null, '', location.pathname + location.hash);
+        if (hits.length) showCelebration(hits);
+        else celebratePaidOff(p.outlook.paidOff, p.today);
       } catch (err) {
         heroTotalEl.textContent = '—';
         heroMetaEl.innerHTML = `<span class="error">${esc(err.message)}</span>`;

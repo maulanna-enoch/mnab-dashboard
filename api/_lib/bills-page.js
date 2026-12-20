@@ -541,6 +541,23 @@ function paidOffInstallments({ registry, today, ctx, counts, onCard, lastPaidMon
   return out.sort((a, b) => b.finishedOn.localeCompare(a.finishedOn));
 }
 
+// paidOffInstallments() without the rest of the page: for Home's banner
+// (installments-summary ?action=paid-off) and the paid-off push. Same
+// timing as Outlook (statementLag, countsInMonth).
+function paidOffFor({ registry, txns, accounts, today }) {
+  const ctx = { txnsByBill: indexTxnsByBill(txns), today };
+  const cards = accounts.filter((a) => isCreditCardType(a.type));
+  const onCard = (r) => cards.some((c) => sameName(c.name, r.sof));
+  const counts = (r, month) => countsInMonth(r, month, ctx);
+  const lastPaidMonth = (r) => addMonths(monthOf(r.endDate), onCard(r) ? statementLag(r, ctx.txnsByBill) : 0);
+  return paidOffInstallments({ registry, today, ctx, counts, onCard, lastPaidMonth });
+}
+
+// The key a finished installment is celebrated, pushed and linked by.
+function paidOffKey(i) {
+  return `${i.id || i.name}|${i.finishedOn}`;
+}
+
 function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset = 0 }) {
   const thisMonth = monthOf(today);
   const ctx = { txnsByBill: indexTxnsByBill(txns), today };
@@ -661,5 +678,7 @@ module.exports = {
   dueDateInCycle,
   chargeDateForStatement,
   statementLag,
+  paidOffFor,
+  paidOffKey,
   buildBillsPage,
 };

@@ -2,7 +2,7 @@ const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, getSheetsClie
 const { ManageError } = require('./_lib/manage');
 const { addBill, updateBill, endBill } = require('./_lib/bills-write');
 const { fetchAccountsForReconcile, todayWIBDate } = require('./_lib/reconcile');
-const { buildBillsPage, buildCycle, MAX_CYCLE_OFFSET } = require('./_lib/bills-page');
+const { buildBillsPage, buildCycle, paidOffFor, MAX_CYCLE_OFFSET } = require('./_lib/bills-page');
 const { activeInMonth, committedInMonth, currentJakartaMonth, parseMonth, addMonths, monthOf, isOpenEndDate } = require('./_lib/bills');
 
 // Up to Dec 2030 from late 2026 is ~50 months; 72 leaves headroom.
@@ -59,6 +59,22 @@ async function actionCommitted(req, res) {
   const unsetKinds = rows.filter((r) => r.isActive && !r.kindSet).length;
   res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
   res.status(200).json({ from, months, unsetKinds, updatedAt: new Date().toISOString() });
+}
+
+// GET ?action=paid-off -- installments finished in the last 12 months
+// (api/_lib/bills-page.js paidOffInstallments), for Home's Paid off banner.
+async function actionPaidOff(res) {
+  const sheets = getSheetsClient();
+  const [registry, txns, { accounts }] = await Promise.all([
+    fetchInstallmentRows(),
+    fetchTransactionRows(),
+    fetchAccountsForReconcile(sheets),
+  ]);
+  const today = todayWIBDate();
+  const paidOff = paidOffFor({ registry, txns, accounts, today });
+  const iso = `${today.getUTCFullYear()}-${String(today.getUTCMonth() + 1).padStart(2, '0')}-${String(today.getUTCDate()).padStart(2, '0')}`;
+  res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate');
+  res.status(200).json({ today: iso, paidOff });
 }
 
 // GET ?action=page (WS3) -- everything the Bills page shows, in one
@@ -146,6 +162,7 @@ module.exports = async (req, res) => {
     const action = req.query && req.query.action;
     if (Object.prototype.hasOwnProperty.call(BILL_WRITES, action)) return await actionBillWrite(req, res, action);
     if (req.query && req.query.action === 'page') return await actionPage(req, res);
+    if (req.query && req.query.action === 'paid-off') return await actionPaidOff(res);
     if (req.query && req.query.action === 'cycle') return await actionCycle(req, res);
     if (req.query && req.query.action === 'registry') return await actionRegistry(res);
     if (req.query && req.query.action === 'committed') return await actionCommitted(req, res);
