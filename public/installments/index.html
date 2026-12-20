@@ -249,6 +249,10 @@
   .po-sum { font-size: 0.85rem; color: var(--good-text); font-weight: 600; margin-bottom: 4px; }
   .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; margin-right: 6px; vertical-align: 1px; }
   .rows .po-amt { color: var(--good-text); font-weight: 600; }
+  #paid-off > li { cursor: pointer; }
+  #paid-off > li.po-recent { background: var(--good-bg); border-bottom-color: transparent; border-radius: 12px; padding: 10px; margin: 4px -10px; }
+  .po-new { display: inline-block; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--good-text-2); border: 1px solid var(--good-border); border-radius: 999px; padding: 0 6px; margin-left: 6px; vertical-align: 2px; }
+  .po-replay { background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 0; }
   /* Paid-off celebration: shown once per finished installment. */
   .po-burst { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
   .po-burst canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -310,7 +314,7 @@
   <!-- Outlook: when it gets lighter. -->
   <section class="panel" id="panel-outlook" hidden>
     <div class="card wide" id="paid-off-card" hidden>
-      <div class="card-title"><span class="t">Paid off</span><span class="s" id="paid-off-count"></span></div>
+      <div class="card-title"><span class="t">Paid off</span><button type="button" class="po-replay" id="paid-off-replay">🎉 Replay</button></div>
       <div class="po-sum" id="paid-off-sum"></div>
       <ul class="rows" id="paid-off"></ul>
     </div>
@@ -649,22 +653,39 @@
     }
 
     // ── Paid off ───────────────────────────────────────────────────────────
-    function renderPaidOff(list) {
+    // Finished in the last PAID_OFF_FRESH_DAYS days: highlighted, tagged New,
+    // and what Replay plays (else the latest one). Tap a row to replay it.
+    let paidOffList = [];
+    let paidOffToday = '';
+    function isRecent(i, today) {
+      return (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${i.finishedOn}T00:00:00Z`)) / 86400000 <= PAID_OFF_FRESH_DAYS;
+    }
+    function renderPaidOff(list, today) {
+      paidOffList = list || [];
+      paidOffToday = today;
       const card = document.getElementById('paid-off-card');
-      card.hidden = !list || !list.length;
+      card.hidden = !paidOffList.length;
       if (card.hidden) return;
-      const freed = list.reduce((s, i) => s + i.amount, 0);
-      document.getElementById('paid-off-count').textContent = `${list.length} in 12 months`;
-      document.getElementById('paid-off-sum').textContent = `+${formatIDR(freed)}/mo back`;
-      document.getElementById('paid-off').innerHTML = list.map((i) => {
+      const freed = paidOffList.reduce((s, i) => s + i.amount, 0);
+      document.getElementById('paid-off-sum').textContent = `+${formatIDR(freed)}/mo back · ${paidOffList.length} in 12 months`;
+      document.getElementById('paid-off').innerHTML = paidOffList.map((i, k) => {
+        const recent = isRecent(i, today);
         const meta = [i.totalMonths ? `${i.totalMonths}/${i.totalMonths}` : '', `done ${dayMonth(i.finishedOn)}`,
           i.totalPaid ? `${formatIDR(i.totalPaid)} paid` : ''].filter(Boolean).join(' · ');
-        return `<li><div class="row">
-          <div><div class="name"><span class="po-check">✓</span>${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>
+        return `<li data-po="${k}"${recent ? ' class="po-recent"' : ''}><div class="row">
+          <div><div class="name"><span class="po-check">✓</span>${esc(i.name)}${recent ? '<span class="po-new">New</span>' : ''}</div><div class="meta">${esc(meta)}</div></div>
           <div class="right"><div class="po-amt">+${esc(formatIDR(i.amount))}/mo</div><div class="meta">from ${esc(monthLabel(i.freedFrom))}</div></div>
         </div></li>`;
       }).join('');
     }
+    document.getElementById('paid-off').addEventListener('click', (e) => {
+      const li = e.target.closest('li[data-po]');
+      if (li) showCelebration([paidOffList[Number(li.dataset.po)]]);
+    });
+    document.getElementById('paid-off-replay').addEventListener('click', () => {
+      const recent = paidOffList.filter((i) => isRecent(i, paidOffToday));
+      showCelebration(recent.length ? recent : paidOffList.slice(0, 1));
+    });
 
     // Each finished installment gets one celebration per device. The first
     // time this runs, only the last 45 days count, so old ones stay quiet.
@@ -688,7 +709,12 @@
     function celebratePaidOff(list, today) {
       if (!list || !list.length || document.querySelector('.po-burst')) return;
       const fresh = newlyPaidOff(list, today);
-      if (!fresh.length) return;
+      if (fresh.length) showCelebration(fresh);
+    }
+    // Shows the panel for `fresh`; closing it marks them celebrated, so a
+    // replay also counts as seen.
+    function showCelebration(fresh) {
+      if (!fresh || !fresh.length || document.querySelector('.po-burst')) return;
       const freed = fresh.reduce((s, i) => s + i.amount, 0);
       const one = fresh.length === 1 ? fresh[0] : null;
       const el = document.createElement('div');
@@ -791,7 +817,7 @@
         renderCycle(p.cycle);
         renderCommitments(p.commitments);
         renderOutlook(p.outlook, p.salarySet);
-        renderPaidOff(p.outlook.paidOff);
+        renderPaidOff(p.outlook.paidOff, p.today);
         celebratePaidOff(p.outlook.paidOff, p.today);
       } catch (err) {
         heroTotalEl.textContent = '—';
