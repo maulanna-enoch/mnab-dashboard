@@ -125,15 +125,22 @@ function chargeDateForStatement(day, month) {
   return d <= STATEMENT_CLOSE_DAY ? clampedDay(y, m - 1, d) : clampedDay(y, m - 2, d);
 }
 
-// The statement a card charge on `day` of `chargeMonth` lands on, and back:
-// day 13+ goes on next month's statement. Outlook counts card rows in the
-// statement month, the month the money actually leaves (a cicilan charged
-// on the 16th of its last month is still paid with next month's statement).
-function statementMonthOfCharge(day, chargeMonth) {
-  return (Number(day) || 1) <= STATEMENT_CLOSE_DAY ? chargeMonth : addMonths(chargeMonth, 1);
-}
-function chargeMonthOfStatement(day, statementMonth) {
-  return (Number(day) || 1) <= STATEMENT_CLOSE_DAY ? statementMonth : addMonths(statementMonth, -1);
+// How many months after its charge a card row lands on a statement (0 or
+// 1, rarely 2). Read from the bill's own transactions: the newest one that
+// has both a date and a billing Month gives Month − month of date. With no
+// such transaction, falls back to the closing-day rule (day 13+ → next
+// month). Outlook counts card rows in the statement month, the month the
+// money actually leaves (a cicilan charged on the 16th of its last month is
+// still paid with next month's statement).
+function statementLag(r, txnsByBill) {
+  const list = r.id ? txnsByBill.get(String(r.id).trim().toUpperCase()) || [] : [];
+  const known = list.filter((t) => t.date && /^\d{4}-\d{2}$/.test(String(t.month || '')))
+    .sort((a, b) => b.date - a.date);
+  if (known.length) {
+    const lag = monthsBetween(monthOf(known[0].date), known[0].month);
+    if (lag >= 0 && lag <= 2) return lag;
+  }
+  return (Number(r.dayOfMonth) || 1) <= STATEMENT_CLOSE_DAY ? 0 : 1;
 }
 
 function dueStatus(dueDate, today, paid) {
@@ -587,10 +594,16 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
   // the month of the statement its charge lands on, a cash row in its own.
   const counts = (r, month) => countsInMonth(r, month, ctx);
   const onCard = (r) => !!cardOf(r.sof);
-  const paidIn = (r, month) => counts(r, onCard(r) ? chargeMonthOfStatement(r.dayOfMonth, month) : month);
+  const lags = new Map();
+  const lagOf = (r) => {
+    if (!onCard(r)) return 0;
+    if (!lags.has(r)) lags.set(r, statementLag(r, ctx.txnsByBill));
+    return lags.get(r);
+  };
+  const paidIn = (r, month) => counts(r, addMonths(month, -lagOf(r)));
   const lastPaidMonth = (r) => {
     const ends = monthOf(r.endDate);
-    return onCard(r) ? statementMonthOfCharge(r.dayOfMonth, ends) : ends;
+    return addMonths(ends, lagOf(r));
   };
   const committed = [];
   for (let i = -COMMITTED_BACK; i <= COMMITTED_AHEAD; i += 1) {
@@ -647,7 +660,6 @@ module.exports = {
   buildCycle,
   dueDateInCycle,
   chargeDateForStatement,
-  statementMonthOfCharge,
-  chargeMonthOfStatement,
+  statementLag,
   buildBillsPage,
 };
