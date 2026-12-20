@@ -239,6 +239,32 @@
   .pk-sheet .pk-two .pk-input { min-width: 0; }
   #commitments li.tappable { cursor: pointer; }
   .pk-check { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 0.85rem; }
+  /* Installment progress (Commitments) and the last payment. */
+  .ib-prog { display: block; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 6px; max-width: 220px; }
+  .ib-prog > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+  .ib-prog.last > span { background: linear-gradient(90deg, var(--accent), var(--yellow)); }
+  .pill.s-final { background: var(--yellow-bg); color: var(--yellow); margin: 0 0 0 6px; vertical-align: 1px; }
+  /* Paid off (Outlook). */
+  #paid-off-card[hidden] { display: none; }
+  .po-sum { font-size: 0.85rem; color: var(--good-text); font-weight: 600; margin-bottom: 4px; }
+  .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; margin-right: 6px; vertical-align: 1px; }
+  .rows .po-amt { color: var(--good-text); font-weight: 600; }
+  /* Paid-off celebration: shown once per finished installment. */
+  .po-burst { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
+  .po-burst canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .po-panel { position: relative; width: 100%; max-width: 340px; background: var(--card); color: var(--text); border-radius: 20px; padding: 28px 22px 20px; text-align: center; animation: po-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+  .po-emoji { font-size: 3rem; line-height: 1; animation: po-wiggle 0.9s ease 0.3s both; }
+  .po-kicker { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--good-text); margin-top: 14px; }
+  .po-name { font-size: 1.35rem; font-weight: 800; margin-top: 4px; }
+  .po-meta { font-size: 0.85rem; color: var(--muted); margin-top: 6px; }
+  .po-freed { font-size: 1.1rem; font-weight: 700; color: var(--good-text); margin-top: 14px; }
+  .po-list { list-style: none; margin: 14px 0 0; padding: 0; text-align: left; }
+  .po-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .po-list li:last-child { border-bottom: none; }
+  .po-ok { margin-top: 18px; width: 100%; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-weight: 700; padding: 10px 0; cursor: pointer; }
+  @keyframes po-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes po-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg) scale(1.15); } 60% { transform: rotate(10deg) scale(1.1); } }
+  @media (prefers-reduced-motion: reduce) { .po-panel, .po-emoji { animation: none; } }
 </style>
 </head>
 <body>
@@ -283,6 +309,11 @@
 
   <!-- Outlook: when it gets lighter. -->
   <section class="panel" id="panel-outlook" hidden>
+    <div class="card wide" id="paid-off-card" hidden>
+      <div class="card-title"><span class="t">Paid off</span><span class="s" id="paid-off-count"></span></div>
+      <div class="po-sum" id="paid-off-sum"></div>
+      <ul class="rows" id="paid-off"></ul>
+    </div>
     <div class="card wide">
       <div class="card-title"><span class="t" id="committed-title">Committed each month</span></div>
       <div class="card-sub">Bills and installments from the registry, 3 months back to 9 ahead.</div>
@@ -347,6 +378,18 @@
     function installmentMeta(i) {
       return i.installment ? `${i.installment}/${i.totalMonths || '?'}` : '';
     }
+    function isLastPayment(i) {
+      return !!(i.installment && i.totalMonths && i.installment === i.totalMonths);
+    }
+    function lastPill(i) {
+      return isLastPayment(i) ? '<span class="pill s-final">Last one</span>' : '';
+    }
+    // n/total as a bar, for installments already running.
+    function installmentBar(i) {
+      if (!i.installment || !i.totalMonths || i.startsMonth) return '';
+      const pct = Math.max(0, Math.min(100, (i.installment / i.totalMonths) * 100));
+      return `<span class="ib-prog${isLastPayment(i) ? ' last' : ''}"><span style="width:${pct.toFixed(1)}%"></span></span>`;
+    }
 
     // ── Tabs (remembered in the URL hash) ──────────────────────────────────
     function showTab(name) {
@@ -366,7 +409,7 @@
         <ul class="sub-rows">${items.map((i) => {
           const meta = [`charged ${dm(i.chargeDate)}`, installmentMeta(i)].filter(Boolean).join(' · ');
           const flag = i.mismatch ? ` · actual ${formatIDR(i.paidAmount)}, registry differs` : '';
-          return `<li><span>${esc(i.name)}<div class="meta">${esc(meta + flag)}</div></span><span class="right">${formatIDR(i.amount)}<br>${pill(i.status)}</span></li>`;
+          return `<li><span>${esc(i.name)}${lastPill(i)}<div class="meta">${esc(meta + flag)}</div></span><span class="right">${formatIDR(i.amount)}<br>${pill(i.status)}</span></li>`;
         }).join('')}</ul></details>`;
     }
 
@@ -402,7 +445,7 @@
       }
       return `<li class="${i.status === 'paid' ? 'done' : ''}">
         <div class="row">
-          <div><div class="name">${i.type === 'statement' ? '<span class="tag cc">CC</span>' : '<span class="tag cash">Cashbill</span>'}${esc(title)}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
+          <div><div class="name">${i.type === 'statement' ? '<span class="tag cc">CC</span>' : '<span class="tag cash">Cashbill</span>'}${esc(title)}${i.type === 'statement' ? '' : lastPill(i)}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
           <div class="right"><div class="amt">${i.estimated && i.status !== 'paid' ? '~' : ''}${formatIDR(shown)}</div>${pill(shownStatus(i))}${payButton(i)}</div>
         </div>
         ${i.type === 'statement' ? statementContents(i.contents) : ''}
@@ -552,7 +595,7 @@
         i.endsMonth ? `ends ${monthLabel(i.endsMonth)}` : '',
         i.remainingTotal !== null && i.remainingTotal !== undefined ? `${formatIDR(i.remainingTotal)} left` : ''].filter(Boolean).join(' · ');
       if (i.id) commitmentsById.set(i.id, i);
-      return `<li${i.id ? ` data-bill-id="${esc(i.id)}" class="tappable"` : ''}><div class="row"><div><div class="name">${esc(i.name)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div></div>
+      return `<li${i.id ? ` data-bill-id="${esc(i.id)}" class="tappable"` : ''}><div class="row"><div><div class="name">${esc(i.name)}${lastPill(i)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div>${installmentBar(i)}</div>
         <div class="right"><div class="amt">${formatIDR(i.amount)}</div></div></div></li>`;
     }
 
@@ -605,6 +648,125 @@
       }).join('');
     }
 
+    // ── Paid off ───────────────────────────────────────────────────────────
+    function renderPaidOff(list) {
+      const card = document.getElementById('paid-off-card');
+      card.hidden = !list || !list.length;
+      if (card.hidden) return;
+      const freed = list.reduce((s, i) => s + i.amount, 0);
+      document.getElementById('paid-off-count').textContent = `${list.length} in 12 months`;
+      document.getElementById('paid-off-sum').textContent = `+${formatIDR(freed)}/mo back`;
+      document.getElementById('paid-off').innerHTML = list.map((i) => {
+        const meta = [i.totalMonths ? `${i.totalMonths}/${i.totalMonths}` : '', `done ${dayMonth(i.finishedOn)}`,
+          i.totalPaid ? `${formatIDR(i.totalPaid)} paid` : ''].filter(Boolean).join(' · ');
+        return `<li><div class="row">
+          <div><div class="name"><span class="po-check">✓</span>${esc(i.name)}</div><div class="meta">${esc(meta)}</div></div>
+          <div class="right"><div class="po-amt">+${esc(formatIDR(i.amount))}/mo</div><div class="meta">from ${esc(monthLabel(i.freedFrom))}</div></div>
+        </div></li>`;
+      }).join('');
+    }
+
+    // Each finished installment gets one celebration per device. The first
+    // time this runs, only the last 45 days count, so old ones stay quiet.
+    const PAID_OFF_SEEN_KEY = 'mnab-paidoff-seen';
+    const PAID_OFF_FRESH_DAYS = 45;
+    function paidOffKey(i) { return `${i.id || i.name}|${i.finishedOn}`; }
+    function readSeen() {
+      try { const v = JSON.parse(localStorage.getItem(PAID_OFF_SEEN_KEY)); return Array.isArray(v) ? v : null; } catch (_) { return null; }
+    }
+    function writeSeen(keys) {
+      try { localStorage.setItem(PAID_OFF_SEEN_KEY, JSON.stringify(keys.slice(-200))); } catch (_) { /* private mode */ }
+    }
+    function newlyPaidOff(list, today) {
+      const seen = readSeen();
+      if (seen) return list.filter((i) => !seen.includes(paidOffKey(i)));
+      const t = Date.parse(`${today}T00:00:00Z`);
+      const fresh = list.filter((i) => (t - Date.parse(`${i.finishedOn}T00:00:00Z`)) / 86400000 <= PAID_OFF_FRESH_DAYS);
+      writeSeen(list.filter((i) => !fresh.includes(i)).map(paidOffKey));
+      return fresh;
+    }
+    function celebratePaidOff(list, today) {
+      if (!list || !list.length || document.querySelector('.po-burst')) return;
+      const fresh = newlyPaidOff(list, today);
+      if (!fresh.length) return;
+      const freed = fresh.reduce((s, i) => s + i.amount, 0);
+      const one = fresh.length === 1 ? fresh[0] : null;
+      const el = document.createElement('div');
+      el.className = 'po-burst';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-label', 'Paid off');
+      el.innerHTML = `<canvas></canvas><div class="po-panel">
+        <div class="po-emoji" aria-hidden="true">🎉</div>
+        <div class="po-kicker">Paid off</div>
+        ${one ? `<div class="po-name">${esc(one.name)}</div>
+          <div class="po-meta">${esc([one.totalMonths ? `${one.totalMonths} of ${one.totalMonths} payments` : '', one.totalPaid ? `${formatIDR(one.totalPaid)}` : ''].filter(Boolean).join(' · '))}</div>`
+        : `<div class="po-name">${fresh.length} installments</div>
+          <ul class="po-list">${fresh.map((i) => `<li><span><span class="po-check">✓</span>${esc(i.name)}</span><span>+${esc(formatIDR(i.amount))}</span></li>`).join('')}</ul>`}
+        <div class="po-freed">+${esc(formatIDR(freed))}/mo${one ? ` from ${esc(monthLabel(one.freedFrom))}` : ''}</div>
+        <button type="button" class="po-ok">Nice</button>
+      </div>`;
+      document.body.appendChild(el);
+      const close = () => {
+        const seen = readSeen() || [];
+        writeSeen(seen.concat(fresh.map(paidOffKey).filter((k) => !seen.includes(k))));
+        el.remove();
+        document.removeEventListener('keydown', onKey);
+      };
+      const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); } };
+      document.addEventListener('keydown', onKey);
+      el.addEventListener('click', (e) => { if (e.target === el || e.target.classList.contains('po-ok')) close(); });
+      el.querySelector('.po-ok').focus();
+      if (navigator.vibrate) navigator.vibrate([25, 60, 40, 60, 90]);
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) confetti(el.querySelector('canvas'));
+    }
+
+    // A short confetti burst from two points near the top, in theme colours.
+    function confetti(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const css = getComputedStyle(document.documentElement);
+      const colours = ['--accent', '--yellow', '--pink', '--blue', '--purple', '--teal']
+        .map((v) => css.getPropertyValue(v).trim()).filter(Boolean);
+      const bits = [];
+      [0.25, 0.75].forEach((x) => {
+        for (let k = 0; k < 80; k += 1) {
+          const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.6;
+          const v = 7 + Math.random() * 9;
+          bits.push({ x: w * x, y: h * 0.35, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: Math.random() * Math.PI,
+            vr: (Math.random() - 0.5) * 0.4, s: 5 + Math.random() * 6, c: colours[k % colours.length] || '#22c55e' });
+        }
+      });
+      const start = performance.now();
+      const frame = (now) => {
+        if (!canvas.isConnected) return;
+        const t = now - start;
+        ctx.clearRect(0, 0, w, h);
+        bits.forEach((b) => {
+          b.vy += 0.32;
+          b.vx *= 0.99;
+          b.x += b.vx;
+          b.y += b.vy;
+          b.r += b.vr;
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, 1 - t / 2600);
+          ctx.translate(b.x, b.y);
+          ctx.rotate(b.r);
+          ctx.fillStyle = b.c;
+          ctx.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2);
+          ctx.restore();
+        });
+        if (t < 2600) requestAnimationFrame(frame);
+        else ctx.clearRect(0, 0, w, h);
+      };
+      requestAnimationFrame(frame);
+    }
+
     function renderNotices(p) {
       const parts = [];
       if (p.needsAttention && p.needsAttention.length) {
@@ -629,6 +791,8 @@
         renderCycle(p.cycle);
         renderCommitments(p.commitments);
         renderOutlook(p.outlook, p.salarySet);
+        renderPaidOff(p.outlook.paidOff);
+        celebratePaidOff(p.outlook.paidOff, p.today);
       } catch (err) {
         heroTotalEl.textContent = '—';
         heroMetaEl.innerHTML = `<span class="error">${esc(err.message)}</span>`;
