@@ -38,12 +38,14 @@
 // Note: like every other /api endpoint, subscribe/unsubscribe/test are not
 // authenticated. Only notify, the one that broadcasts, needs the secret.
 const crypto = require('crypto');
-const { getWriteSheetsClient, fetchInstallmentRows, fetchStealsRows, fetchBudgetContext } = require('./_lib/sheets');
+const { getWriteSheetsClient, fetchInstallmentRows, fetchStealsRows, fetchBudgetContext, fetchTransactionRows } = require('./_lib/sheets');
 const { computeWeek } = require('./_lib/week');
 const push = require('./_lib/push');
 const morning = require('./_lib/morning');
 const alerts = require('./_lib/alerts');
 const pushLog = require('./_lib/push-log');
+const { fetchAccountsForReconcile } = require('./_lib/reconcile');
+const { paidOffFor, paidOffKey } = require('./_lib/bills-page');
 
 function secretMatches(header, secret = process.env.PUSH_NOTIFY_SECRET || '') {
   const given = String(header || '').replace(/^Bearer\s+/i, '');
@@ -280,7 +282,13 @@ async function actionMorning(req, res, dryRun) {
 
   res.setHeader('Cache-Control', 'no-store');
   if (dryRun) {
-    res.status(200).json({ ok: true, dryRun: true, payload, summary });
+    let paidOff = null;
+    try {
+      paidOff = await runPaidOffPush(getWriteSheetsClient(), null, installments, today, true);
+    } catch (err) {
+      paidOff = { error: err.message };
+    }
+    res.status(200).json({ ok: true, dryRun: true, payload, summary, paidOff });
     return;
   }
   if (!requireVapid(res)) return;
@@ -289,8 +297,34 @@ async function actionMorning(req, res, dryRun) {
   await push.ensurePushSheet(sheets);
   const rows = await push.fetchSubscriptions(sheets);
   const result = await push.sendToAll(sheets, rows, payload);
+  // Best effort: the morning push above already went out.
+  let paidOff = null;
+  try {
+    paidOff = await runPaidOffPush(sheets, rows, installments, today, false);
+  } catch (err) {
+    console.error('Paid-off push failed (non-fatal):', err);
+    paidOff = { error: err.message };
+  }
   // The response carries counts only, not the amounts.
-  res.status(200).json({ ok: true, devices: rows.length, ...result });
+  res.status(200).json({ ok: true, devices: rows.length, ...result, paidOff });
+}
+
+// One push per installment that finished in the last few days and hasn't
+// been pushed (PushLog key "paid-off:<id>|<finishedOn>"). Name only.
+async function runPaidOffPush(sheets, rows, registry, today, dryRun) {
+  const [txns, { accounts }] = await Promise.all([fetchTransactionRows(), fetchAccountsForReconcile(sheets)]);
+  const paidOff = paidOffFor({ registry, txns, accounts, today });
+  const sent = await pushLog.fetchSentKeys(sheets);
+  const due = morning.paidOffToPush(paidOff, today, sent, paidOffKey);
+  const payloads = due.map((i) => ({ key: morning.PAID_OFF_LOG_PREFIX + paidOffKey(i), payload: morning.composePaidOff(i, paidOffKey(i)) }));
+  if (dryRun) return { due: payloads.map((p) => p.payload) };
+  let sentCount = 0;
+  for (const p of payloads) {
+    await push.sendToAll(sheets, rows, p.payload);
+    await pushLog.markSent(sheets, [{ key: p.key, title: p.payload.title }]);
+    sentCount += 1;
+  }
+  return { sent: sentCount };
 }
 
 module.exports = async (req, res) => {

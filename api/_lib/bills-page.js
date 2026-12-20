@@ -54,6 +54,7 @@ const COMMITTED_BACK = 3; // months before this one
 const COMMITTED_AHEAD = 9; // months after this one
 const DROP_OFF_MONTHS = 60; // about five years ahead, past 2030
 const STATEMENT_HISTORY = 3; // open statement + the two before it
+const PAID_OFF_MONTHS = 12; // how far back Outlook lists finished installments
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const STATUS_LATE = 'late';
@@ -122,6 +123,24 @@ function chargeDateForStatement(day, month) {
   const [y, m] = month.split('-').map(Number);
   const d = Math.max(1, Math.min(Number(day) || 1, 31));
   return d <= STATEMENT_CLOSE_DAY ? clampedDay(y, m - 1, d) : clampedDay(y, m - 2, d);
+}
+
+// How many months after its charge a card row lands on a statement (0 or
+// 1, rarely 2). Read from the bill's own transactions: the newest one that
+// has both a date and a billing Month gives Month − month of date. With no
+// such transaction, falls back to the closing-day rule (day 13+ → next
+// month). Outlook counts card rows in the statement month, the month the
+// money actually leaves (a cicilan charged on the 16th of its last month is
+// still paid with next month's statement).
+function statementLag(r, txnsByBill) {
+  const list = r.id ? txnsByBill.get(String(r.id).trim().toUpperCase()) || [] : [];
+  const known = list.filter((t) => t.date && /^\d{4}-\d{2}$/.test(String(t.month || '')))
+    .sort((a, b) => b.date - a.date);
+  if (known.length) {
+    const lag = monthsBetween(monthOf(known[0].date), known[0].month);
+    if (lag >= 0 && lag <= 2) return lag;
+  }
+  return (Number(r.dayOfMonth) || 1) <= STATEMENT_CLOSE_DAY ? 0 : 1;
 }
 
 function dueStatus(dueDate, today, paid) {
@@ -466,6 +485,79 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
   };
 }
 
+// Installments whose last payment has happened, newest first, back
+// PAID_OFF_MONTHS. Card rows are done once the final charge date has passed
+// (it's on the statement whatever its date); cash rows once the final
+// payment is recorded, or the month after it. A row that only ended because
+// its amount changed (a new row with the same name and SOF starts the next
+// month) isn't paid off: its months and total roll into the row that
+// carries on. { id, name, sof, onCard, amount, totalMonths, totalPaid,
+// finishedOn 'YYYY-MM-DD' (final charge or payment), lastPaidMonth,
+// freedFrom }.
+function paidOffInstallments({ registry, today, ctx, counts, onCard, lastPaidMonth }) {
+  const cutoff = utcDay(today.getUTCFullYear(), today.getUTCMonth() - PAID_OFF_MONTHS, today.getUTCDate());
+  const thisMonth = monthOf(today);
+  const isInstallment = (r) => r.kind === KIND_INSTALLMENT && r.startDate && !isOpenEndDate(r.endDate);
+  const continuesAs = (r) => registry.find((x) => x !== r && isInstallment(x) && sameName(x.name, r.name)
+    && sameName(x.sof, r.sof) && monthOf(x.startDate) === addMonths(monthOf(r.endDate), 1));
+  const predecessor = (r) => registry.find((x) => x !== r && isInstallment(x) && continuesAs(x) === r);
+  const out = [];
+  registry.forEach((r) => {
+    if (!isInstallment(r) || continuesAs(r)) return;
+    const ends = monthOf(r.endDate);
+    if (!counts(r, ends)) return;
+    const [y, m] = ends.split('-').map(Number);
+    const finalCharge = clampedDay(y, m - 1, r.dayOfMonth || 1);
+    let finishedOn = finalCharge;
+    if (onCard(r)) {
+      if (finalCharge > today) return;
+    } else {
+      const match = matchAround(ctx.txnsByBill, r, finalCharge, today);
+      if (match.done.length) finishedOn = match.done.reduce((d, t) => (t.date > d ? t.date : d), match.done[0].date);
+      else if (ends >= thisMonth) return;
+    }
+    if (finishedOn < cutoff) return;
+    let months = totalMonths(r) || 0;
+    let paid = months * r.amount;
+    for (let p = predecessor(r), guard = 0; p && guard < 24; p = predecessor(p), guard += 1) {
+      const n = totalMonths(p) || 0;
+      months += n;
+      paid += n * p.amount;
+    }
+    const last = lastPaidMonth(r);
+    out.push({
+      id: r.id,
+      name: r.name,
+      sof: r.sof,
+      onCard: onCard(r),
+      amount: r.amount,
+      totalMonths: months || null,
+      totalPaid: months ? paid : null,
+      finishedOn: iso(finishedOn),
+      lastPaidMonth: last,
+      freedFrom: addMonths(last, 1),
+    });
+  });
+  return out.sort((a, b) => b.finishedOn.localeCompare(a.finishedOn));
+}
+
+// paidOffInstallments() without the rest of the page: for Home's banner
+// (installments-summary ?action=paid-off) and the paid-off push. Same
+// timing as Outlook (statementLag, countsInMonth).
+function paidOffFor({ registry, txns, accounts, today }) {
+  const ctx = { txnsByBill: indexTxnsByBill(txns), today };
+  const cards = accounts.filter((a) => isCreditCardType(a.type));
+  const onCard = (r) => cards.some((c) => sameName(c.name, r.sof));
+  const counts = (r, month) => countsInMonth(r, month, ctx);
+  const lastPaidMonth = (r) => addMonths(monthOf(r.endDate), onCard(r) ? statementLag(r, ctx.txnsByBill) : 0);
+  return paidOffInstallments({ registry, today, ctx, counts, onCard, lastPaidMonth });
+}
+
+// The key a finished installment is celebrated, pushed and linked by.
+function paidOffKey(i) {
+  return `${i.id || i.name}|${i.finishedOn}`;
+}
+
 function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset = 0 }) {
   const thisMonth = monthOf(today);
   const ctx = { txnsByBill: indexTxnsByBill(txns), today };
@@ -515,11 +607,24 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
 
   // ---- outlook: committed as % of salary + what ends when ----
   // Switched-off rows count in the months they were still charged, the
-  // same rule as statement contents (countsInMonth).
+  // same rule as statement contents (countsInMonth). A card row counts in
+  // the month of the statement its charge lands on, a cash row in its own.
   const counts = (r, month) => countsInMonth(r, month, ctx);
+  const onCard = (r) => !!cardOf(r.sof);
+  const lags = new Map();
+  const lagOf = (r) => {
+    if (!onCard(r)) return 0;
+    if (!lags.has(r)) lags.set(r, statementLag(r, ctx.txnsByBill));
+    return lags.get(r);
+  };
+  const paidIn = (r, month) => counts(r, addMonths(month, -lagOf(r)));
+  const lastPaidMonth = (r) => {
+    const ends = monthOf(r.endDate);
+    return addMonths(ends, lagOf(r));
+  };
   const committed = [];
   for (let i = -COMMITTED_BACK; i <= COMMITTED_AHEAD; i += 1) {
-    const c = committedInMonth(registry, addMonths(thisMonth, i), counts);
+    const c = committedInMonth(registry, addMonths(thisMonth, i), paidIn);
     committed.push({
       month: c.month,
       offset: i, // months from this one: <0 past, 0 this month
@@ -531,9 +636,9 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
   const groups = new Map();
   registry.forEach((r) => {
     if (isOpenEndDate(r.endDate)) return;
-    const ends = monthOf(r.endDate);
+    if (!counts(r, monthOf(r.endDate))) return; // e.g. an installment missing Starts, or switched off early
+    const ends = lastPaidMonth(r);
     if (ends < thisMonth || ends > horizon) return;
-    if (!counts(r, ends)) return; // e.g. an installment missing Starts, or switched off early
     if (!groups.has(ends)) groups.set(ends, { endsMonth: ends, freedFrom: addMonths(ends, 1), amount: 0, items: [] });
     const g = groups.get(ends);
     g.amount += r.amount;
@@ -548,6 +653,8 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
       return { ...g, freedTotal: freed, pctOfSalary: pct };
     });
 
+  const paidOff = paidOffInstallments({ registry, today, ctx, counts, onCard, lastPaidMonth });
+
   return {
     today: iso(today),
     cycle: cycleView,
@@ -556,7 +663,7 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
       fromCashMonthly: monthlyOf(fromCash),
       onCards,
     },
-    outlook: { committed, dropOff },
+    outlook: { committed, dropOff, paidOff },
     salarySet: !!salary,
     unsetKinds: active.filter((r) => !r.kindSet).length,
     needsAttention: needsAttention(active),
@@ -570,5 +677,8 @@ module.exports = {
   buildCycle,
   dueDateInCycle,
   chargeDateForStatement,
+  statementLag,
+  paidOffFor,
+  paidOffKey,
   buildBillsPage,
 };

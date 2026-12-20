@@ -296,6 +296,15 @@
   .hm-payday .hp-title { font-weight: 700; }
   .hm-payday .hp-sub { font-size: 0.78rem; color: var(--muted); margin-top: 2px; }
   .hm-payday svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+  /* Paid off banner: same shape as the Payday banner. */
+  a.card.hm-paidoff:not([hidden]) { display: flex; }
+  .hm-paidoff { align-items: center; gap: 12px; text-decoration: none; color: var(--text); border: 1px solid var(--good-border); background: var(--good-bg); padding: 14px 16px; min-height: 56px; }
+  a.card.hm-paidoff:hover { background: var(--good-bg); }
+  .hm-paidoff .hp-emoji { font-size: 1.5rem; line-height: 1; flex: none; }
+  .hm-paidoff .hp-main { flex: 1; min-width: 0; }
+  .hm-paidoff .hp-title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hm-paidoff .hp-sub { font-size: 0.78rem; color: var(--good-text); margin-top: 2px; }
+  .hm-paidoff svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
   .he-manage { font-size: 0.8rem; color: var(--muted); text-decoration: none; padding: 6px 0 6px 8px; display: inline-flex; align-items: center; gap: 2px; }
   .he-manage svg { width: 14px; height: 14px; }
   /* Phones: the pay cycle drops under the title and shows dates only. */
@@ -330,6 +339,14 @@
   <!-- Payday banner: from 3 days before payday to 3 days after it. -->
   <a class="card hm-payday" id="hm-payday" href="/payday" hidden>
     <span class="hp-main"><div class="hp-title" id="hm-payday-title">Payday</div><div class="hp-sub" id="hm-payday-sub"></div></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+  </a>
+
+  <!-- Paid off: an installment finished in the last PAID_OFF_BANNER_DAYS days
+       (GET /api/installments-summary?action=paid-off). Opens its celebration on Bills. -->
+  <a class="card hm-paidoff" id="hm-paidoff" href="/installments#outlook" hidden>
+    <span class="hp-emoji" aria-hidden="true">🎉</span>
+    <span class="hp-main"><div class="hp-title" id="hm-paidoff-title">Paid off</div><div class="hp-sub" id="hm-paidoff-sub"></div></span>
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
   </a>
 
@@ -924,6 +941,30 @@
       }
     }
 
+    // Paid off banner: installments finished in the last PAID_OFF_BANNER_DAYS
+    // days, newest first. Tapping opens Bills and plays that celebration.
+    const PAID_OFF_BANNER_DAYS = 7;
+    async function loadPaidOff() {
+      const el = document.getElementById('hm-paidoff');
+      try {
+        const d = await getJson('/api/installments-summary?action=paid-off');
+        const t = Date.parse(`${d.today}T00:00:00Z`);
+        const recent = (d.paidOff || []).filter((i) => (t - Date.parse(`${i.finishedOn}T00:00:00Z`)) / 86400000 <= PAID_OFF_BANNER_DAYS);
+        el.hidden = !recent.length;
+        if (!recent.length) return;
+        const first = recent[0];
+        const title = recent.length === 1 ? `Paid off: ${first.name}` : `${recent.length} installments paid off`;
+        const freed = recent.reduce((s, i) => s + i.amount, 0);
+        document.getElementById('hm-paidoff-title').textContent = title;
+        document.getElementById('hm-paidoff-sub').textContent = `+${formatIDR(freed)}/mo`;
+        const keys = recent.map((i) => `${i.id || i.name}|${i.finishedOn}`).join(',');
+        el.href = `/installments?celebrate=${encodeURIComponent(keys)}#outlook`;
+        el.setAttribute('aria-label', `${title}: open the celebration`);
+      } catch (_) {
+        el.hidden = true; // a nice-to-have: never an error on Home
+      }
+    }
+
     async function loadDebt() {
       try {
         renderDebt(await getJson('/api/cashflow-summary?action=debt&rows=0'));
@@ -936,10 +977,12 @@
     function refreshHome() {
       loadWeek();
       loadDebt();
+      loadPaidOff();
     }
 
     loadWeek();
     loadDebt();
+    loadPaidOff();
 
     // Every save stays on Home and reloads the week: adds save in the
     // background with an Undo toast. Rows in This week's spending and Spread
