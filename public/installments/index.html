@@ -203,18 +203,6 @@
   .sub-rows { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
   .sub-rows li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 4px 0; }
   .sub-rows .meta { font-size: 0.7rem; }
-  /* Outlook rows: month · bar · Rp · % on one line, phones included. */
-  .bar-row { display: grid; grid-template-columns: 58px minmax(24px, 1fr) auto auto; align-items: center; gap: 8px; font-size: 0.8rem; padding: 4px 0; font-variant-numeric: tabular-nums; }
-  .bar-row.no-pct { grid-template-columns: 58px minmax(24px, 1fr) auto; }
-  .bar-track { background: var(--line); border-radius: 999px; height: 8px; overflow: hidden; }
-  .bar-fill { display: block; background: var(--accent); height: 100%; border-radius: 999px; }
-  .bar-row .v { text-align: right; color: var(--text); white-space: nowrap; }
-  .bar-row .p { text-align: right; color: var(--muted); white-space: nowrap; min-width: 40px; }
-  .bar-row .m { color: var(--muted); white-space: nowrap; }
-  .bar-row.past .bar-fill { opacity: 0.45; }
-  .bar-row.past .v { color: var(--muted); }
-  .bar-row.now .m, .bar-row.now .v { color: var(--text); font-weight: 600; }
-  @media (max-width: 379px) { .bar-row { gap: 6px; font-size: 0.74rem; grid-template-columns: 52px minmax(16px, 1fr) auto auto; } }
   .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; }
   .pay-btn { display: block; margin: 6px 0 0 auto; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-size: 0.75rem; font-weight: 700; padding: 4px 14px; cursor: pointer; }
   .pay-btn:active { opacity: 0.8; }
@@ -226,10 +214,123 @@
   .cycle-nav .dates { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
   .cycle-today { background: none; border: none; color: var(--accent); font: inherit; font-size: 0.8rem; font-weight: 600; margin-top: 10px; cursor: pointer; }
   .cycle-today[hidden] { display: none; }
-  .cycle-total { font-size: 0.9rem; color: var(--text); margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-  .cycle-total[hidden] { display: none; }
-  .cycle-total .k { color: var(--muted); }
-  .cycle-total .b { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+  /* Cycle hero: centred, with a copy button by the figure. */
+  .cy-hero .hero-due .late { color: var(--bad-text); }
+  .cy-total-row { display: inline-flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; }
+  .cy-total-row .total { white-space: nowrap; font-size: clamp(1.5rem, 7.6vw, 2.2rem); }
+  .cy-copy-ic { flex: none; width: 34px; height: 34px; border-radius: 999px; border: none; background: var(--line); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+  .cy-copy-ic:hover { color: var(--text); }
+  .cy-copy-ic[hidden] { display: none; }
+  .cy-prog { margin-top: 12px; }
+  .cy-prog[hidden] { display: none; }
+  .cy-bar { height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
+  .cy-bar > span { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .cy-legend { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--muted); margin-top: 6px; }
+  .cy-legend b { color: var(--good-text); font-weight: 600; }
+  /* Cycle list: grouped by when it's due, one compact row per item. */
+  .cy-list { padding: 6px 14px 8px; }
+  .cy-group-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0 4px; border-bottom: 1px solid var(--line); }
+  .cy-group-h .t { font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .cy-group-h.late .t { color: var(--bad-text); }
+  .cy-group-h .r { display: flex; align-items: center; gap: 10px; font-size: 0.75rem; color: var(--muted); }
+  .cy-pickall { background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.75rem; font-weight: 600; padding: 8px 0 8px 4px; cursor: pointer; }
+  .cy-row { border-bottom: 1px solid var(--line-soft); }
+  .cy-main { display: grid; grid-template-columns: 36px 40px minmax(0, 1fr) auto auto; grid-template-areas: "tick date name amt amt" "tick date meta when pay"; align-items: center; row-gap: 2px; padding: 8px 0; }
+  .cy-main > .cy-lead { grid-area: tick; justify-self: start; }
+  .cy-main > .cy-date { grid-area: date; }
+  .cy-main > .cy-n { grid-area: name; padding: 0 8px; min-width: 0; }
+  .cy-main > .cy-m { grid-area: meta; padding: 0 8px; min-width: 0; align-self: start; }
+  .cy-main > .cy-a { grid-area: amt; text-align: right; font-weight: 700; font-size: 0.9rem; white-space: nowrap; }
+  .cy-main > .cy-w { grid-area: when; justify-self: end; }
+  .cy-main > .cy-p { grid-area: pay; justify-self: end; }
+  .cy-main > .cy-p:not(:empty) { margin-left: 6px; }
+  .cy-cols { display: none; }
+  .cy-tick { width: 36px; height: 40px; padding: 0; background: none; border: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .cy-tick > span { width: 26px; height: 26px; border-radius: 7px; border: 2px solid var(--border-strong); display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+  .cy-tick svg { visibility: hidden; }
+  .cy-tick[aria-checked="true"] > span { background: var(--accent); border-color: var(--accent); }
+  .cy-tick[aria-checked="true"] svg { visibility: visible; }
+  .cy-date { text-align: center; line-height: 1; }
+  .cy-date b { display: block; font-size: 1.05rem; font-weight: 800; }
+  .cy-date span { display: block; font-size: 0.62rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 3px; }
+  .cy-row.late .cy-date b { color: var(--bad-text); }
+  .cy-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .cy-name .tag { flex: none; margin: 0; }
+  .cy-name .n { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cy-meta .pill { flex: none; margin: 0 0 0 4px; padding: 0 6px; font-size: 0.62rem; }
+  .cy-meta { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: none; border: none; padding: 0; font-family: inherit; text-align: left; max-width: 100%; }
+  button.cy-meta { cursor: pointer; padding: 2px 0; }
+  .cy-meta svg { flex: none; transition: transform 0.15s; }
+  button.cy-meta[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .cy-m .flag { font-size: 0.72rem; color: var(--yellow); margin-top: 2px; }
+  .cy-w .w { font-size: 0.7rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+  .cy-w .w.late { color: var(--bad-text-2); background: var(--bad-bg); padding: 1px 6px; border-radius: 999px; }
+  .cy-w .w.soon { color: var(--yellow); }
+  .cy-w .w.est { color: var(--blue-text); }
+  .cy-p .pay-btn { margin: 0; padding: 3px 10px; font-size: 0.7rem; }
+  .cy-inside { margin: -2px 0 10px 84px; border-left: 2px solid var(--border); padding-left: 8px; }
+  .cy-inside[hidden] { display: none; }
+  .cy-inside div { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--text-3); padding: 1px 0; }
+  .cy-inside span:last-child { color: var(--muted); white-space: nowrap; }
+  .cy-inside .x { color: var(--muted); }
+  .cy-paid-h { display: flex; width: 100%; align-items: center; justify-content: space-between; background: none; border: none; color: var(--muted); font: inherit; font-size: 0.8rem; padding: 14px 0 8px; cursor: pointer; text-align: left; }
+  .cy-paid-h .s { color: var(--good-text); font-weight: 600; }
+  .cy-paid-h svg { transition: transform 0.15s; margin-right: 6px; vertical-align: -1px; }
+  .cy-paid-h[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .cy-paid[hidden] { display: none; }
+  .cy-paid .cy-row { opacity: 0.6; border-bottom: none; }
+  .cy-done { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 7px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; }
+  .cy-rail { display: none; }
+  /* Picked bar: above the tab bar (and right of the sidebar from 1024px). */
+  .cy-picked { position: fixed; left: 0; right: 0; bottom: calc(var(--bnv-height, 64px) + 12px + env(safe-area-inset-bottom)); padding: 0 12px; z-index: 40; pointer-events: none; }
+  .cy-picked[hidden] { display: none; }
+  .cy-picked-in { pointer-events: auto; max-width: var(--page-max-width); margin: 0 auto; display: flex; align-items: center; gap: 12px; background: var(--text); color: var(--bg); border-radius: 16px; padding: 10px 12px 10px 16px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }
+  .cy-picked-sum { flex: 1; min-width: 0; }
+  .cy-picked-sum .k { font-size: 0.72rem; font-weight: 600; opacity: 0.7; }
+  .cy-picked-sum .v { font-size: 1.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cy-copy { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; background: var(--bg); color: var(--text); border: none; border-radius: 999px; font: inherit; font-size: 0.8rem; font-weight: 700; padding: 0 14px; cursor: pointer; }
+  .cy-clear { min-height: 40px; background: none; border: none; color: inherit; opacity: 0.7; font: inherit; font-size: 0.8rem; font-weight: 600; padding: 0 4px; cursor: pointer; }
+  @media (min-width: 1024px) {
+    /* Desktop: list as a table, Funding panel on the right (no Picked bar). */
+    #panel-cycle { display: grid; grid-template-columns: minmax(0, 1fr) 290px; column-gap: 16px; align-items: start; }
+    #panel-cycle > .cy-hero, #panel-cycle > .cy-list { grid-column: 1; }
+    #panel-cycle > .cy-rail { display: block; grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 16px; }
+    .cy-picked { display: none !important; }
+    body.cy-has-picked #panel-cycle { padding-bottom: 0; }
+  }
+  @media (min-width: 1280px) {
+    /* Wide enough for the list as a table. */
+    .cy-cols, .cy-main { grid-template-columns: 34px 40px minmax(130px, 1.5fr) minmax(0, 1fr) 62px 118px 46px; grid-template-areas: "tick date name meta when amt pay"; column-gap: 8px; }
+    .cy-cols { display: grid; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); padding: 10px 0 2px; }
+    .cy-cols > span:nth-child(5), .cy-cols > span:nth-child(6) { text-align: right; }
+    .cy-main > .cy-n, .cy-main > .cy-m { padding: 0; }
+    .cy-main > .cy-m { align-self: center; }
+    .cy-main > .cy-p:not(:empty) { margin-left: 0; }
+    .cy-inside { margin-left: 90px; max-width: 420px; }
+    .cy-main > .cy-m .cy-meta { white-space: normal; flex-wrap: wrap; row-gap: 2px; }
+  }
+  /* Funding panel. */
+  .cy-rail .card-title .s { font-size: 0.8rem; color: var(--muted); }
+  .cyr-items { margin: 6px 0 0; }
+  .cyr-item { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+  .cyr-item .n { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cyr-item .a { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .cyr-x { flex: none; width: 24px; height: 24px; border: none; background: none; color: var(--muted); border-radius: 999px; cursor: pointer; font-size: 1rem; line-height: 1; padding: 0; }
+  .cyr-x:hover { background: var(--line); color: var(--text); }
+  .cyr-total { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+  .cyr-total .k { font-size: 0.72rem; color: var(--muted); font-weight: 600; }
+  .cyr-total .v { font-size: 1.35rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cy-rail .cy-copy { background: var(--accent); color: var(--on-accent); }
+  .cyr-sec { margin-top: 16px; }
+  .cyr-sec .h { font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .cyr-line { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 3px 0; font-variant-numeric: tabular-nums; }
+  .cyr-line .l { color: var(--text-3); min-width: 0; }
+  .cyr-line .l small { display: block; color: var(--muted); font-size: 0.7rem; }
+  .cyr-line .r { text-align: right; white-space: nowrap; }
+  .cyr-line .ok { color: var(--good-text); font-weight: 600; }
+  .cyr-line .short { color: var(--bad-text); font-weight: 700; }
+  .cyr-line.all { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 8px; }
+  body.cy-has-picked #panel-cycle { padding-bottom: 76px; }
   .cycle-note { font-size: 0.75rem; color: var(--muted); margin-top: 10px; }
   .cycle-note:empty { display: none; }
   .ib-head { width: 100%; max-width: var(--page-max-width); margin: 0 0 12px; }
@@ -239,20 +340,83 @@
   .pk-sheet .pk-two .pk-input { min-width: 0; }
   #commitments li.tappable { cursor: pointer; }
   .pk-check { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 0.85rem; }
-  /* Installment progress (Commitments) and the last payment. */
+  /* Installment progress (Commitments): grey while 3+ payments are left,
+     green for the last two (same rule as Outlook's Almost there rings). */
   .ib-prog { display: block; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 6px; max-width: 220px; }
-  .ib-prog > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
-  .ib-prog.last > span { background: linear-gradient(90deg, var(--accent), var(--yellow)); }
-  .pill.s-final { background: var(--yellow-bg); color: var(--yellow); margin: 0 0 0 6px; vertical-align: 1px; }
-  /* Paid off (Outlook). */
-  #paid-off-card[hidden] { display: none; }
-  .po-sum { font-size: 0.85rem; color: var(--good-text); font-weight: 600; margin-bottom: 4px; }
-  .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; margin-right: 6px; vertical-align: 1px; }
-  .rows .po-amt { color: var(--good-text); font-weight: 600; }
-  #paid-off > li { cursor: pointer; }
-  #paid-off > li.po-recent { background: var(--good-bg); border-bottom-color: transparent; border-radius: 12px; padding: 10px; margin: 4px -10px; }
-  .po-new { display: inline-block; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--good-text-2); border: 1px solid var(--good-border); border-radius: 999px; padding: 0 6px; margin-left: 6px; vertical-align: 2px; }
-  .po-replay { background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 0; }
+  .ib-prog > span { display: block; height: 100%; border-radius: 999px; background: var(--dim); }
+  .ib-prog.near > span { background: var(--accent); }
+  .pill.s-final { background: var(--good-bg); color: var(--good-text-2); margin: 0 0 0 6px; vertical-align: 1px; }
+  /* Outlook hero. */
+  .ol-hero .ol-k { font-size: 0.75rem; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ol-big { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; font-size: 2.4rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .ol-big .to { color: var(--good-text); }
+  .ol-big svg { align-self: center; flex: none; }
+  .ol-big.rp { font-size: 1.9rem; flex-wrap: wrap; row-gap: 4px; }
+  .ol-by { font-size: 0.9rem; color: var(--text-3); margin-top: 8px; }
+  .ol-by b { color: var(--good-text); }
+  .ol-steps { display: block; width: 100%; height: 46px; margin-top: 12px; }
+  .ol-next { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--left-bg); border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+  .ol-next .k { font-size: 0.75rem; color: var(--good-text-2); font-weight: 700; }
+  .ol-next .w { font-size: 0.82rem; color: var(--text-3); margin-top: 2px; }
+  .ol-next .d { text-align: right; flex: none; }
+  .ol-next .d b { display: block; font-size: 1.4rem; font-weight: 800; color: var(--good-text); line-height: 1; }
+  .ol-next .d span { font-size: 0.7rem; color: var(--muted); }
+  /* Almost there. */
+  .ol-almost > li { display: flex; align-items: center; gap: 12px; }
+  .ol-ring { flex: none; }
+  .ol-ring .tr { stroke: var(--track); }
+  .ol-ring .fg { stroke: var(--dim); }
+  .ol-ring.near .fg { stroke: var(--accent); }
+  .ol-almost .mid { flex: 1; min-width: 0; }
+  /* Paid off: a total and one chip per installment (tap = replay). */
+  #paid-off-card[hidden], #almost-card[hidden] { display: none; }
+  .po-sum { font-size: 1.35rem; color: var(--good-text); font-weight: 800; }
+  .po-count { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+  .po-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .po-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; border-radius: 999px; font: inherit; font-size: 0.82rem; font-weight: 600; padding: 6px 12px 6px 8px; background: var(--line-soft); color: var(--text-2); border: 1px solid var(--line); cursor: pointer; }
+  .po-chip.po-recent { background: var(--good-bg); color: var(--text); border-color: var(--add-border); }
+  .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; flex: none; }
+  .po-new { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--good-text-2); border: 1px solid var(--good-text); border-radius: 999px; padding: 0 6px; }
+  .po-replay { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 8px 0 8px 8px; }
+  /* Month by month: grey bars, green only for what's freed. */
+  .ol-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 0.7rem; color: var(--muted); }
+  .ol-legend i { display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
+  .bar-row { display: grid; grid-template-columns: 58px minmax(24px, 1fr) 64px 44px; align-items: center; gap: 8px; font-size: 0.8rem; padding: 5px 0; font-variant-numeric: tabular-nums; }
+  .bar-row.no-pct { grid-template-columns: 58px minmax(24px, 1fr) 64px; }
+  .bar-row .m { color: var(--muted); white-space: nowrap; }
+  .bar-row .v { text-align: right; color: var(--text-2); white-space: nowrap; }
+  .bar-row .p { text-align: right; color: var(--muted); white-space: nowrap; }
+  .bar-track { position: relative; display: block; height: 10px; background: var(--track); border-radius: 999px; }
+  .bar-track > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+  .bar-track .fill { background: var(--border-strong); }
+  .bar-track .freed { background: repeating-linear-gradient(135deg, var(--good-text) 0 2px, var(--good-bg) 2px 5px); }
+  .bar-track .tick { right: auto; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
+  .bar-row.past .m, .bar-row.past .v { color: var(--dim); }
+  .bar-row.past .fill { background: var(--border); }
+  .ol-now { background: var(--line-soft); border-radius: 10px; margin: 2px -8px; padding: 0 8px; }
+  .bar-row.now .m, .bar-row.now .v { color: var(--text); font-weight: 700; }
+  .bar-row.now .fill { background: var(--text-3); }
+  @media (max-width: 379px) { .bar-row { gap: 6px; font-size: 0.74rem; grid-template-columns: 50px minmax(16px, 1fr) 58px 40px; } .bar-row.no-pct { grid-template-columns: 50px minmax(16px, 1fr) 58px; } .ol-drop { margin-left: 56px !important; } }
+  .ol-drop { margin: 2px 0 6px 66px; background: var(--line-soft); border-radius: 10px; padding: 8px 10px; }
+  .ol-drop .h { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+  .ol-drop button.h { cursor: pointer; min-height: 28px; margin: -4px 0; }
+  .ol-drop .amt { font-size: 0.82rem; font-weight: 700; color: var(--good-text); }
+  .ol-drop .who { font-weight: 500; color: var(--text-3); }
+  .ol-drop .chev { flex: none; transition: transform 0.15s; color: var(--muted); }
+  .ol-drop .h[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .ol-drop .list { margin: 6px 0; border-left: 2px solid var(--border); padding-left: 8px; }
+  .ol-drop .list[hidden] { display: none; }
+  .ol-drop .list div { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--text-3); padding: 1px 0; }
+  .ol-drop .list span:last-child { color: var(--muted); }
+  .ol-drop .buys { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+  .ol-drop .buys:empty { display: none; }
+  details.ol-later { margin-top: 8px; }
+  details.ol-later > summary { font-size: 0.75rem; color: var(--muted); cursor: pointer; list-style: none; padding: 6px 0; }
+  details.ol-later > summary::-webkit-details-marker { display: none; }
+  details.ol-later > summary::before { content: '▸ '; }
+  details.ol-later[open] > summary::before { content: '▾ '; }
+  details.ol-later .ol-drop { margin-left: 0; }
+  details.ol-later .ol-drop .when { font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; }
   /* Paid-off celebration: shown once per finished installment. */
   .po-burst { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
   .po-burst canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -266,6 +430,14 @@
   .po-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .po-list li:last-child { border-bottom: none; }
   .po-ok { margin-top: 18px; width: 100%; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-weight: 700; padding: 10px 0; cursor: pointer; }
+  .po-buys { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; text-align: left; display: flex; flex-direction: column; gap: 8px; }
+  .po-buys[hidden] { display: none; }
+  .po-buys .k { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .po-buys .it { display: flex; align-items: center; gap: 12px; background: var(--line-soft); border-radius: 12px; padding: 10px 12px; }
+  .po-buys .it[hidden] { display: none; }
+  .po-buys .it svg { flex: none; color: var(--good-text); }
+  .po-buys .it b { display: block; font-size: 0.95rem; }
+  .po-buys .it span { font-size: 0.75rem; color: var(--muted); }
   @keyframes po-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes po-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg) scale(1.15); } 60% { transform: rotate(10deg) scale(1.1); } }
   @media (prefers-reduced-motion: reduce) { .po-panel, .po-emoji { animation: none; } }
@@ -286,22 +458,36 @@
        25th). ‹ › step to past cycles (what was paid) and future ones (what's
        coming). -->
   <section class="panel" id="panel-cycle">
-    <div class="card">
+    <div class="card cy-hero">
       <div class="cycle-nav">
         <button type="button" id="cycle-prev" aria-label="Previous cycle">‹</button>
         <div><div class="when" id="cycle-when">This cycle</div><div class="dates" id="cycle-dates"></div></div>
         <button type="button" id="cycle-next" aria-label="Next cycle">›</button>
       </div>
       <div class="label" id="hero-label">Left to pay before payroll</div>
-      <div class="total" id="hero-total">Loading…</div>
+      <div class="cy-total-row"><span class="total" id="hero-total">Loading…</span><button type="button" class="cy-copy-ic" id="hero-copy" aria-label="Copy amount" hidden><svg width="18" height="18" viewBox="0 0 14 14" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M9.5 2.5h-6a1 1 0 0 0-1 1v6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button></div>
       <div class="hero-due" id="hero-meta"></div>
-      <div class="cycle-total" id="cycle-total" hidden></div>
+      <div class="cy-prog" id="cycle-total" hidden>
+        <div class="cy-bar"><span id="cy-bar-fill"></span></div>
+        <div class="cy-legend"><span id="cy-paid"></span><span id="cy-whole"></span></div>
+      </div>
       <div class="cycle-note" id="cycle-note"></div>
       <button type="button" class="cycle-today" id="cycle-today" hidden>Back to this cycle</button>
     </div>
-    <div class="card wide">
-      <div class="card-sub">Cash bills and card statements. Subscriptions and cicilan on a card are inside its statement.</div>
-      <ul class="rows" id="cycle-list"><li class="empty">Loading…</li></ul>
+    <div class="card wide cy-list" id="cycle-list"><div class="empty">Loading…</div></div>
+    <!-- Desktop (1024px+): the Funding panel beside the list, in place of
+         the Picked bar. -->
+    <aside class="card wide cy-rail" id="cy-rail" aria-label="Picked to fund">
+      <div class="card-title"><span class="t">Picked to fund</span><span class="s" id="cyr-count"></span></div>
+      <div id="cyr-body"><div class="empty">Tick bills to add them up.</div></div>
+    </aside>
+    <!-- Picked to fund: the sum of ticked rows (this device only). -->
+    <div class="cy-picked" id="cy-picked" hidden>
+      <div class="cy-picked-in">
+        <div class="cy-picked-sum"><div class="k" id="cy-picked-count"></div><div class="v" id="cy-picked-total"></div></div>
+        <button type="button" class="cy-copy" id="cy-copy"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 2.5h-6a1 1 0 0 0-1 1v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Copy</button>
+        <button type="button" class="cy-clear" id="cy-clear">Clear</button>
+      </div>
     </div>
   </section>
 
@@ -313,20 +499,20 @@
 
   <!-- Outlook: when it gets lighter. -->
   <section class="panel" id="panel-outlook" hidden>
+    <div class="card wide ol-hero" id="ol-hero"><div class="empty">Loading…</div></div>
+    <div class="card wide" id="almost-card" hidden>
+      <div class="card-title"><span class="t">Almost there</span></div>
+      <ul class="rows ol-almost" id="almost"></ul>
+    </div>
     <div class="card wide" id="paid-off-card" hidden>
-      <div class="card-title"><span class="t">Paid off</span><button type="button" class="po-replay" id="paid-off-replay">🎉 Replay</button></div>
+      <div class="card-title"><span class="t">Paid off</span><button type="button" class="po-replay" id="paid-off-replay"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7a5 5 0 1 0 1.5-3.6M2 2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button></div>
       <div class="po-sum" id="paid-off-sum"></div>
-      <ul class="rows" id="paid-off"></ul>
+      <div class="po-count" id="paid-off-count"></div>
+      <div class="po-chips" id="paid-off"></div>
     </div>
     <div class="card wide">
-      <div class="card-title"><span class="t" id="committed-title">Committed each month</span></div>
-      <div class="card-sub">Bills and installments from the registry, 3 months back to 9 ahead.</div>
+      <div class="card-title"><span class="t">Month by month</span><span class="ol-legend"><i></i>today's level</span></div>
       <div id="committed"><div class="empty">Loading…</div></div>
-    </div>
-    <div class="card wide">
-      <div class="card-title"><span class="t">Ending soon</span></div>
-      <div class="card-sub">Why the bars drop: what ends, and what it frees from the month after.</div>
-      <ul class="rows" id="drop-off"><li class="empty">Loading…</li></ul>
     </div>
   </section>
 
@@ -385,6 +571,15 @@
     function isLastPayment(i) {
       return !!(i.installment && i.totalMonths && i.installment === i.totalMonths);
     }
+    // Payments after this month's (installment n of total -> total - n), or
+    // null for a row that isn't a running installment. Two or fewer: green.
+    function leftAfterThis(i) {
+      return i.installment && i.totalMonths && !i.startsMonth ? Math.max(0, i.totalMonths - i.installment) : null;
+    }
+    function isNear(i) {
+      const left = leftAfterThis(i);
+      return left !== null && left <= 2;
+    }
     function lastPill(i) {
       return isLastPayment(i) ? '<span class="pill s-final">Last one</span>' : '';
     }
@@ -392,7 +587,7 @@
     function installmentBar(i) {
       if (!i.installment || !i.totalMonths || i.startsMonth) return '';
       const pct = Math.max(0, Math.min(100, (i.installment / i.totalMonths) * 100));
-      return `<span class="ib-prog${isLastPayment(i) ? ' last' : ''}"><span style="width:${pct.toFixed(1)}%"></span></span>`;
+      return `<span class="ib-prog${isNear(i) ? ' near' : ''}"><span style="width:${pct.toFixed(1)}%"></span></span>`;
     }
 
     // ── Tabs (remembered in the URL hash) ──────────────────────────────────
@@ -425,36 +620,277 @@
       return i.status;
     }
 
+    // ── Cycle list ─────────────────────────────────────────────────────────
+    // Grouped by when it's due (Late, This week = the next 7 days, Next
+    // week, Later this cycle), one compact row per item, paid ones folded
+    // into a line at the bottom. Every unpaid row has a tick: ticked rows
+    // add up in the Picked bar, for knowing how much money to move now.
+    // Ticks live on this device only (localStorage), per pay cycle.
+    let pageToday = null; // 'YYYY-MM-DD', from the last full load
+    const cycleOpen = new Set(); // pick keys whose statement is expanded
+    let cyclePaidOpen = null; // null = the default for the cycle
+
+    function daysFrom(today, isoDate) {
+      return Math.round((Date.parse(`${isoDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+    }
+    function shownAmount(i) {
+      if (i.type === 'statement') return i.status === 'paid' ? i.amount : i.remaining;
+      return i.amount;
+    }
+    function pickKey(i) {
+      return i.type === 'statement' ? `s:${i.sof}|${i.statementMonth}` : `b:${i.id || i.name}|${i.dueDate}`;
+    }
+    const PICK_STORE = 'mnab-bills-picked';
+    const PICK_KEEP_CYCLES = 6;
+    function readPicks() {
+      try { const v = JSON.parse(localStorage.getItem(PICK_STORE)); return v && typeof v === 'object' ? v : {}; } catch (_) { return {}; }
+    }
+    function savePicks(cycleStart, keys) {
+      const all = readPicks();
+      if (keys.length) all[cycleStart] = keys; else delete all[cycleStart];
+      Object.keys(all).sort().slice(0, -PICK_KEEP_CYCLES).forEach((k) => delete all[k]);
+      try { localStorage.setItem(PICK_STORE, JSON.stringify(all)); } catch (_) { /* private mode */ }
+    }
+    let cycleStart = '';
+    let picked = new Set();
+
+    function groupOf(i) {
+      if (cycleWhen === 'past') return 'unpaid';
+      if (cycleWhen === 'future') return 'later';
+      if (i.status === 'late') return 'late';
+      if (!i.dueDate || !pageToday) return 'later';
+      const d = daysFrom(pageToday, i.dueDate);
+      return d <= 6 ? 'week' : (d <= 13 ? 'next' : 'later');
+    }
+    const GROUPS = [['late', 'Late'], ['unpaid', 'Not marked paid'], ['week', 'This week'], ['next', 'Next week'], ['later', 'Later this cycle']];
+
+    function whenTag(i) {
+      if (i.status === 'paid') return i.paidDate ? `<span class="w">Paid ${esc(dm(i.paidDate))}</span>` : '';
+      if (i.estimated) return '<span class="w est">Estimate</span>';
+      if (cycleWhen === 'past') return '<span class="w late">Unpaid</span>';
+      if (!i.dueDate || !pageToday) return '';
+      const d = daysFrom(pageToday, i.dueDate);
+      if (d < 0) return `<span class="w late">Late ${-d}d</span>`;
+      if (d === 0) return '<span class="w soon">Today</span>';
+      return `<span class="w${i.status === 'due-soon' ? ' soon' : ''}">in ${d}d</span>`;
+    }
+
     function cycleRow(i) {
+      const key = pickKey(i);
+      const paid = i.status === 'paid';
+      const tickable = !paid && cycleWhen !== 'past';
       const flags = [];
       let title;
-      let meta = '';
-      let shown;
+      let meta;
+      let tag;
+      let inside = '';
       if (i.type === 'statement') {
-        // Title is the card; subtitle is "<month> · due dd/mm", the due part left off when no due day is set.
         title = i.sof;
-        meta = [monthLabel(i.statementMonth), i.dueDate ? `due ${dm(i.dueDate)}` : ''].filter(Boolean).join(' · ');
-        if (i.estimated) {
-          meta = [monthLabel(i.statementMonth), `closes ${dm(i.closeDate)}`, i.dueDate ? `due ${dm(i.dueDate)}` : ''].filter(Boolean).join(' · ');
-          flags.push(`${formatIDR(i.chargedSoFar)} charged so far + ${formatIDR(i.expectedAmount)} expected bills`);
-        }
-        if (i.status !== 'paid' && i.paidAmount) flags.push(`${formatIDR(i.paidAmount)} of ${formatIDR(i.amount)} paid so far`);
-        shown = i.status === 'paid' ? i.amount : i.remaining;
+        tag = '<span class="tag cc">CC</span>';
+        const n = (i.contents || []).length;
+        meta = [MONTHS[Number(String(i.statementMonth).slice(5)) - 1], i.estimated ? `closes ${dm(i.closeDate)}` : '',
+          n ? `${n} bill${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+        if (!paid && i.paidAmount) flags.push(`${formatIDR(i.paidAmount)} of ${formatIDR(i.amount)} paid so far`);
+        const lines = (i.contents || []).map((c) => `<div><span>${esc(c.name)}${c.status === 'expected' ? ' <span class="x">· expected</span>' : ''}</span><span>${esc(formatIDR(c.amount))}</span></div>`);
+        if (i.estimated) lines.unshift(`<div><span class="x">Charged so far</span><span>${esc(formatIDR(i.chargedSoFar))}</span></div>`);
+        if (lines.length) inside = `<div class="cy-inside"${cycleOpen.has(key) ? '' : ' hidden'}>${lines.join('')}</div>`;
       } else {
         title = i.name;
-        meta = [i.sof, `due ${dm(i.dueDate)}`, installmentMeta(i)].filter(Boolean).join(' · ');
+        tag = '<span class="tag cash">Cash</span>';
+        meta = [i.sof, installmentMeta(i)].filter(Boolean).join(' · ');
         if (i.mismatch) flags.push(`Paid ${formatIDR(i.paidAmount)}, registry says ${formatIDR(i.amount)}`);
         if (i.scheduledDate) flags.push(`Payment scheduled ${dm(i.scheduledDate)}`);
-        shown = i.amount;
       }
-      return `<li class="${i.status === 'paid' ? 'done' : ''}">
-        <div class="row">
-          <div><div class="name">${i.type === 'statement' ? '<span class="tag cc">CC</span>' : '<span class="tag cash">Cashbill</span>'}${esc(title)}${i.type === 'statement' ? '' : lastPill(i)}</div>${meta ? `<div class="meta">${esc(meta)}</div>` : ''}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
-          <div class="right"><div class="amt">${i.estimated && i.status !== 'paid' ? '~' : ''}${formatIDR(shown)}</div>${pill(shownStatus(i))}${payButton(i)}</div>
-        </div>
-        ${i.type === 'statement' ? statementContents(i.contents) : ''}
-      </li>`;
+      const pillHtml = i.type === 'statement' ? '' : lastPill(i);
+      const day = i.dueDate || i.closeDate || '';
+      const dateBlock = day ? `<div class="cy-date"><b>${esc(day.slice(8))}</b><span>${esc(MONTHS[Number(day.slice(5, 7)) - 1])}</span></div>` : '<div class="cy-date"><b>—</b></div>';
+      const lead = tickable
+        ? `<button type="button" class="cy-tick cy-lead" data-pick="${esc(key)}" role="checkbox" aria-checked="${picked.has(key)}" aria-label="Pick ${esc(title)}"><span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 7.5l2.6 2.6L11 4.5" fill="none" stroke="var(--on-accent)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>`
+        : (paid ? '<span class="cy-done cy-lead" aria-hidden="true">✓</span>' : '<span class="cy-lead"></span>');
+      const metaHtml = inside
+        ? `<button type="button" class="cy-meta" data-open="${esc(key)}" aria-expanded="${cycleOpen.has(key)}">${esc(meta)}<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`
+        : (meta || pillHtml ? `<div class="cy-meta">${esc(meta)}${pillHtml}</div>` : '');
+      return `<div class="cy-row${i.status === 'late' && cycleWhen !== 'past' ? ' late' : ''}">
+        <div class="cy-main">${lead}${dateBlock}
+          <div class="cy-n"><div class="cy-name">${tag}<span class="n">${esc(title)}</span></div></div>
+          <div class="cy-m">${metaHtml}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
+          <div class="cy-a">${i.estimated && !paid ? '~' : ''}${esc(formatIDR(shownAmount(i)))}</div>
+          <div class="cy-w">${whenTag(i)}</div><div class="cy-p">${payButton(i)}</div>
+        </div>${inside}</div>`;
     }
+
+    function renderCycleList(c) {
+      const el = document.getElementById('cycle-list');
+      if (!c.items.length) {
+        el.innerHTML = `<div class="empty">${cycleWhen === 'past' ? 'Nothing was due this cycle.' : 'Nothing due this cycle.'}</div>`;
+        updatePicked();
+        return;
+      }
+      const open = c.items.filter((i) => i.status !== 'paid');
+      const done = c.items.filter((i) => i.status === 'paid');
+      const canPick = cycleWhen !== 'past';
+      const groups = GROUPS.map(([k, label]) => {
+        const rows = open.filter((i) => groupOf(i) === k);
+        if (!rows.length) return '';
+        const total = rows.reduce((s, i) => s + shownAmount(i), 0);
+        const keys = rows.map(pickKey);
+        const all = keys.every((x) => picked.has(x));
+        const pickAll = canPick ? `<button type="button" class="cy-pickall" data-pickall="${esc(keys.join('\n'))}">${all ? 'Unpick' : 'Pick all'}</button>` : '';
+        return `<div class="cy-group-h${k === 'late' ? ' late' : ''}"><span class="t">${label}</span><span class="r"><span>${rows.some((i) => i.estimated) ? '~' : ''}${esc(formatIDR(total))}</span>${pickAll}</span></div>${rows.map(cycleRow).join('')}`;
+      }).join('');
+      const paidOpen = cyclePaidOpen === null ? (cycleWhen === 'past' || !open.length) : cyclePaidOpen;
+      const paidTotal = done.reduce((s, i) => s + shownAmount(i), 0);
+      const paid = done.length ? `<button type="button" class="cy-paid-h" id="cy-paid-h" aria-expanded="${paidOpen}"><span><svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Paid · ${done.length}</span><span class="s">${esc(formatIDR(paidTotal))}</span></button>
+        <div class="cy-paid"${paidOpen ? '' : ' hidden'}>${done.map(cycleRow).join('')}</div>` : '';
+      const cols = '<div class="cy-cols" aria-hidden="true"><span></span><span>Due</span><span>Item</span><span>Account / statement</span><span>When</span><span>Amount</span><span></span></div>';
+      el.innerHTML = cols + groups + paid;
+      updatePicked();
+    }
+
+    // The Picked bar: ticked unpaid rows of the cycle on screen.
+    function pickedRows() {
+      return cycleItems.filter((i) => i.status !== 'paid' && picked.has(pickKey(i)));
+    }
+    function updatePicked() {
+      const rows = cycleWhen === 'past' ? [] : pickedRows();
+      const bar = document.getElementById('cy-picked');
+      bar.hidden = !rows.length;
+      document.body.classList.toggle('cy-has-picked', !!rows.length);
+      const sum = rows.reduce((s, i) => s + shownAmount(i), 0);
+      const tilde = rows.some((i) => i.estimated) ? '~' : '';
+      bar.dataset.sum = String(Math.round(sum));
+      if (rows.length) {
+        document.getElementById('cy-picked-count').textContent = `${rows.length} picked to fund`;
+        document.getElementById('cy-picked-total').textContent = `${tilde}${formatIDR(sum)}`;
+      }
+      renderRail(rows, sum, tilde);
+    }
+
+    // ── Funding panel (desktop) ────────────────────────────────────────────
+    // The picked rows, their total, which account pays them (cash bills by
+    // their account; card statements from any bank), and whether the cash
+    // and bank balances cover it. Balances: /api/accounts-list?balances=1
+    // (running balance, negative = money you have), loaded once on desktop.
+    const WIDE_MQ = '(min-width: 1024px)';
+    let cyBalances = null; // [{ name, type, balance }] | 'error' | null
+    function loadCyBalances() {
+      if (cyBalances || !window.matchMedia(WIDE_MQ).matches) return;
+      cyBalances = 'loading';
+      PageKit.getJson('/api/accounts-list?balances=1')
+        .then((r) => { cyBalances = Array.isArray(r.accounts) ? r.accounts : 'error'; })
+        .catch(() => { cyBalances = 'error'; })
+        .then(updatePicked);
+    }
+    const isCreditType = (t) => /credit/i.test(String(t || ''));
+    const isInvestType = (t) => /invest/i.test(String(t || ''));
+    function renderRail(rows, sum, tilde) {
+      const body = document.getElementById('cyr-body');
+      document.getElementById('cyr-count').textContent = rows.length ? `${rows.length}` : '';
+      if (cycleWhen === 'past') { body.innerHTML = '<div class="empty">Nothing to fund in a past cycle.</div>'; return; }
+      if (!rows.length) { body.innerHTML = '<div class="empty">Tick bills to add them up.</div>'; return; }
+      const items = rows.map((i) => `<div class="cyr-item"><span class="n">${esc(i.type === 'statement' ? `${i.sof} · ${MONTHS[Number(String(i.statementMonth).slice(5)) - 1]}` : i.name)}</span>
+        <span class="a">${i.estimated ? '~' : ''}${esc(formatIDR(shownAmount(i)))}</span><button type="button" class="cyr-x" data-unpick="${esc(pickKey(i))}" aria-label="Unpick ${esc(i.type === 'statement' ? i.sof : i.name)}">×</button></div>`).join('');
+      // Paid from: cash bills by account, card statements together.
+      const byAcct = new Map();
+      let cards = 0;
+      rows.forEach((i) => {
+        if (i.type === 'statement') { cards += shownAmount(i); return; }
+        const k = String(i.sof || '').trim() || 'No account';
+        byAcct.set(k, (byAcct.get(k) || 0) + shownAmount(i));
+      });
+      const from = [...byAcct.entries()].map(([k, v]) => `<div class="cyr-line"><span class="l">${esc(k)}</span><span class="r">${esc(formatIDR(v))}</span></div>`).join('')
+        + (cards ? `<div class="cyr-line"><span class="l">Card statements<small>from any bank</small></span><span class="r">${tilde && rows.some((i) => i.type === 'statement' && i.estimated) ? '~' : ''}${esc(formatIDR(cards))}</span></div>` : '');
+      // Do I have it?
+      let have = '';
+      if (Array.isArray(cyBalances)) {
+        const bank = cyBalances.filter((a) => !isCreditType(a.type) && !isInvestType(a.type));
+        const find = (name) => bank.find((a) => String(a.name).trim().toLowerCase() === String(name).trim().toLowerCase());
+        const verdict = (left) => (left >= 0 ? `<span class="ok">${esc(formatIDR(left))} left</span>` : `<span class="short">short ${esc(formatIDR(-left))}</span>`);
+        const lines = [...byAcct.entries()].map(([k, need]) => {
+          const a = find(k);
+          if (!a) return '';
+          const has = -a.balance;
+          return `<div class="cyr-line"><span class="l">${esc(a.name)}<small>has ${esc(formatIDR(has))}</small></span><span class="r">${verdict(has - need)}</span></div>`;
+        }).join('');
+        const total = bank.reduce((s, a) => s + -a.balance, 0);
+        have = `<div class="cyr-sec"><div class="h">Do I have it?</div>${lines}
+          <div class="cyr-line all"><span class="l">All bank accounts<small>have ${esc(formatIDR(total))}</small></span><span class="r">${verdict(total - sum)}</span></div></div>`;
+      } else if (cyBalances === 'loading') {
+        have = '<div class="cyr-sec"><div class="h">Do I have it?</div><div class="empty">Loading balances…</div></div>';
+      } else if (cyBalances === 'error') {
+        have = '<div class="cyr-sec"><div class="h">Do I have it?</div><div class="empty">Couldn’t load balances.</div></div>';
+      }
+      body.innerHTML = `<div class="cyr-items">${items}</div>
+        <div class="cyr-total"><div><div class="k">Total</div><div class="v">${tilde}${esc(formatIDR(sum))}</div></div>
+          <button type="button" class="cy-copy" data-copy="${Math.round(sum)}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><rect x="4.5" y="4.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M9.5 2.5h-6a1 1 0 0 0-1 1v6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Copy</button></div>
+        <div class="cyr-sec"><div class="h">Paid from</div>${from}</div>${have}`;
+    }
+    document.getElementById('cy-rail').addEventListener('click', (e) => {
+      const x = e.target.closest('[data-unpick]');
+      if (x) { setPicked([x.dataset.unpick], false); renderCycleList({ items: cycleItems }); return; }
+      const c = e.target.closest('[data-copy]');
+      if (c) copyAmount(Number(c.dataset.copy));
+    });
+    async function copyAmount(n) {
+      try {
+        await navigator.clipboard.writeText(String(Math.round(n)));
+        PageKit.toast(`Copied ${formatIDR(n)}`);
+      } catch (_) {
+        PageKit.toast('Couldn’t copy');
+      }
+    }
+
+    function setPicked(keys, on) {
+      keys.forEach((k) => (on ? picked.add(k) : picked.delete(k)));
+      // Keep only keys that are still unpaid rows of this cycle.
+      const live = new Set(cycleItems.filter((i) => i.status !== 'paid').map(pickKey));
+      picked = new Set([...picked].filter((k) => live.has(k)));
+      savePicks(cycleStart, [...picked]);
+    }
+    document.getElementById('cycle-list').addEventListener('click', (e) => {
+      const tick = e.target.closest('[data-pick]');
+      if (tick) {
+        const on = tick.getAttribute('aria-checked') !== 'true';
+        setPicked([tick.dataset.pick], on);
+        tick.setAttribute('aria-checked', String(on));
+        renderCycleList({ items: cycleItems });
+        return;
+      }
+      const all = e.target.closest('[data-pickall]');
+      if (all) {
+        const keys = all.dataset.pickall.split('\n');
+        setPicked(keys, !keys.every((k) => picked.has(k)));
+        renderCycleList({ items: cycleItems });
+        return;
+      }
+      const opener = e.target.closest('[data-open]');
+      if (opener) {
+        const k = opener.dataset.open;
+        const open = !cycleOpen.has(k);
+        if (open) cycleOpen.add(k); else cycleOpen.delete(k);
+        opener.setAttribute('aria-expanded', String(open));
+        opener.closest('.cy-row').querySelector('.cy-inside').hidden = !open;
+        return;
+      }
+      const ph = e.target.closest('#cy-paid-h');
+      if (ph) {
+        cyclePaidOpen = ph.getAttribute('aria-expanded') !== 'true';
+        ph.setAttribute('aria-expanded', String(cyclePaidOpen));
+        ph.nextElementSibling.hidden = !cyclePaidOpen;
+      }
+    });
+    document.getElementById('cy-clear').addEventListener('click', () => {
+      setPicked([...picked], false);
+      renderCycleList({ items: cycleItems });
+    });
+    document.getElementById('cy-copy').addEventListener('click', () => {
+      copyAmount(Number(document.getElementById('cy-picked').dataset.sum || 0));
+    });
+    // The hero figure's copy button copies the figure shown.
+    let heroAmount = null;
+    document.getElementById('hero-copy').addEventListener('click', () => {
+      if (heroAmount !== null) copyAmount(heroAmount);
+    });
 
     // ── Pay ────────────────────────────────────────────────────────────────
     // An unpaid cash bill gets a Pay button. When its auto-insert row is
@@ -508,43 +944,47 @@
       if (cycleWhen === 'past') {
         label.textContent = 'Paid this cycle';
         total.textContent = formatIDR(c.paidTotal);
+        heroAmount = c.paidTotal;
         if (c.paidCount) bits.push(`${c.paidCount} paid`);
         if (c.unpaidCount) bits.push(`${c.unpaidCount} not marked paid (${formatIDR(c.leftToPay)})`);
         if (c.unpaidCount) note = 'Not marked paid = no confirmed transaction linked to that bill around its due date.';
       } else if (cycleWhen === 'future') {
         label.textContent = `Expected before ${dayMonth(c.payroll)}`;
         total.textContent = `${c.estimatedCount ? '~' : ''}${formatIDR(c.leftToPay)}`;
+        heroAmount = c.leftToPay;
         bits.push(`${c.unpaidCount} to pay`);
         if (c.paidCount) bits.push(`${c.paidCount} paid early`);
         if (c.estimatedCount) note = 'Card statements that haven’t closed yet are estimates: what’s charged so far plus bills expected on them. Other card spending will add to them.';
       } else {
         label.textContent = `Left to pay before ${dayMonth(c.payroll)}`;
         total.textContent = `${c.estimatedCount ? '~' : ''}${formatIDR(c.leftToPay)}`;
+        heroAmount = c.leftToPay;
         bits.push(`${c.unpaidCount} to pay`);
-        if (c.lateCount) bits.push(`${c.lateCount} late`);
+        if (c.lateCount) bits.push(`<span class="late">${c.lateCount} late</span>`);
         if (c.paidCount) bits.push(`${c.paidCount} paid`);
         if (c.estimatedCount) note = 'Includes a card statement that hasn’t closed yet, as an estimate.';
       }
-      document.getElementById('hero-meta').textContent = bits.join(' · ');
-      // This cycle only: the whole cycle (paid + left), the figure to compare
-      // with a past cycle's "Paid" and a future cycle's "Expected".
+      document.getElementById('hero-meta').innerHTML = bits.join(' · ');
+      document.getElementById('hero-copy').hidden = !(heroAmount > 0);
+      // This cycle only: paid vs left as one bar, and the whole cycle.
       const totalEl = document.getElementById('cycle-total');
       totalEl.hidden = cycleWhen !== 'current';
       if (cycleWhen === 'current') {
-        const whole = (c.paidTotal || 0) + (c.leftToPay || 0);
+        const paidSum = c.paidTotal || 0;
+        const whole = paidSum + (c.leftToPay || 0);
         const tilde = c.estimatedCount ? '~' : '';
-        totalEl.innerHTML = `<span class="k">Total expected this cycle</span> <b>${tilde}${esc(formatIDR(whole))}</b>`
-          + `<div class="b">${esc(formatIDR(c.paidTotal || 0))} paid + ${tilde}${esc(formatIDR(c.leftToPay || 0))} left</div>`;
+        document.getElementById('cy-bar-fill').style.width = `${whole > 0 ? Math.min(100, (paidSum / whole) * 100).toFixed(1) : 0}%`;
+        document.getElementById('cy-paid').innerHTML = `<b>${esc(formatIDR(paidSum))}</b> paid`;
+        document.getElementById('cy-whole').textContent = `${tilde}${formatIDR(whole)} this cycle`;
       }
       document.getElementById('cycle-note').textContent = note;
 
-      const el = document.getElementById('cycle-list');
-      if (!c.items.length) { el.innerHTML = `<li class="empty">${cycleWhen === 'past' ? 'Nothing was due this cycle.' : 'Nothing due this cycle.'}</li>`; return; }
-      const open = c.items.filter((i) => i.status !== 'paid');
-      const done = c.items.filter((i) => i.status === 'paid');
-      const openHeading = cycleWhen === 'past' && open.length ? '<li class="divider">Not marked paid</li>' : '';
-      el.innerHTML = openHeading + open.map(cycleRow).join('')
-        + (done.length ? `<li class="divider">Paid</li>${done.map(cycleRow).join('')}` : '');
+      if (c.start !== cycleStart) {
+        cycleStart = c.start;
+        picked = new Set(readPicks()[cycleStart] || []);
+        cyclePaidOpen = null;
+      }
+      renderCycleList(c);
     }
 
     // ── Stepping between cycles ────────────────────────────────────────────
@@ -558,9 +998,11 @@
       document.getElementById('cycle-when').textContent = relativeCycle(offset);
       if (!cycleCache.has(offset)) {
         document.getElementById('hero-total').textContent = 'Loading…';
+        document.getElementById('hero-copy').hidden = true;
         document.getElementById('hero-meta').textContent = '';
         document.getElementById('cycle-note').textContent = '';
-        document.getElementById('cycle-list').innerHTML = '<li class="empty">Loading…</li>';
+        document.getElementById('cycle-list').innerHTML = '<div class="empty">Loading…</div>';
+        updatePicked();
         try {
           const r = await fetch(`/api/installments-summary?action=cycle&offset=${offset}`).then((x) => x.json());
           if (r.error) throw new Error(r.error);
@@ -629,32 +1071,208 @@
     }
 
     // ── Outlook ────────────────────────────────────────────────────────────
-    function renderOutlook(o, salarySet) {
-      document.getElementById('committed-title').textContent = salarySet ? 'Committed as % of salary' : 'Committed each month';
-      // Rp always; % of salary beside it once the salary is set. Past
-      // months are faded, this month is bold.
-      const max = Math.max(1, ...o.committed.map((m) => (salarySet ? m.pctOfSalary : m.total) || 0));
-      document.getElementById('committed').innerHTML = o.committed.map((m) => {
-        const v = salarySet ? m.pctOfSalary : m.total;
-        const width = Math.max(0, Math.min(100, (salarySet ? v : (v / max) * 100) || 0));
-        const when = m.offset < 0 ? ' past' : (m.offset === 0 ? ' now' : '');
-        const pct = salarySet ? `<span class="p">${esc(`${(m.pctOfSalary || 0).toFixed(1)}%`)}</span>` : '';
-        return `<div class="bar-row${when}${salarySet ? '' : ' no-pct'}"><span class="m">${esc(monthLabel(m.month))}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="v">${esc(formatIDR(m.total))}</span>${pct}</div>`;
-      }).join('');
-      const el = document.getElementById('drop-off');
-      if (!o.dropOff.length) { el.innerHTML = '<li class="empty">Nothing with an end date.</li>'; return; }
-      el.innerHTML = o.dropOff.map((g) => {
-        const freed = salarySet && g.pctOfSalary !== null ? `${formatIDR(g.amount)} (${g.pctOfSalary.toFixed(1)}%)` : formatIDR(g.amount);
-        return `<li><div class="row">
-          <div><div class="name">From ${esc(monthLabel(g.freedFrom))}</div><div class="meta">${esc(g.items.map((i) => i.name).join(', '))} · last payment ${esc(monthLabel(g.endsMonth))}</div></div>
-          <div class="right"><div class="amt">−${esc(freed)}</div><div class="meta">${formatIDR(g.freedTotal)}/mo freed so far</div></div>
-        </div></li>`;
+    // Hero (where the bills go, next drop), Almost there, Paid off, then the
+    // month-by-month bars with a chip under each month that gets lighter.
+    // What each drop buys (weekly boost, debt-free sooner) comes from
+    // ?action=impact after the page has loaded.
+    const ALMOST_MAX_LEFT = 3;
+    let outlookData = null; // { o, salarySet, today, items }
+    const dropOpen = new Set(); // freedFrom months whose chip is expanded
+
+    const short = (n) => Money.short(n);
+    function weeksText(days) {
+      if (!(days > 0)) return '';
+      if (days < 7) return `Debt-free ${days} day${days === 1 ? '' : 's'} sooner`;
+      const w = Math.round(days / 7);
+      return `Debt-free ${w} week${w === 1 ? '' : 's'} sooner`;
+    }
+    function groupIds(items) {
+      return (items || []).map((i) => i.id).filter(Boolean);
+    }
+    function daysUntil(today, ym) {
+      return Math.round((Date.parse(`${ym}-01T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+    }
+
+    function renderOutlook(p) {
+      const o = p.outlook;
+      const c = p.commitments;
+      const items = c.fromCash.concat(...c.onCards.map((card) => card.items));
+      outlookData = { o, salarySet: p.salarySet, today: p.today, items };
+      renderHero();
+      renderAlmost();
+      renderMonths();
+      loadImpacts(o.dropOff.map((g) => groupIds(g.items))).then(renderMonths).catch(() => {});
+    }
+
+    function valOf(m) {
+      return outlookData.salarySet ? (m.pctOfSalary || 0) : (m.total || 0);
+    }
+    function fmtVal(v) {
+      return outlookData.salarySet ? `${Math.round(v)}%` : short(v);
+    }
+
+    function renderHero() {
+      const { o, today } = outlookData;
+      const el = document.getElementById('ol-hero');
+      const ahead = o.committed.filter((m) => m.offset >= 0);
+      if (!ahead.length) { el.innerHTML = '<div class="empty">No bills in the registry.</div>'; return; }
+      const now = ahead[0];
+      let lastDrop = null;
+      ahead.forEach((m, k) => { if (k && m.total < ahead[k - 1].total) lastDrop = m; });
+      const thisMonth = today.slice(0, 7);
+      const next = o.dropOff.find((g) => g.freedFrom > thisMonth);
+      const label = outlookData.salarySet ? 'Bills, % of salary' : 'Bills each month';
+      const big = `ol-big${outlookData.salarySet ? '' : ' rp'}`;
+      let head = `<div class="${big}"><span>${esc(fmtVal(valOf(now)))}</span></div>`;
+      let by = '<div class="ol-by">No drops in the next 9 months.</div>';
+      if (lastDrop) {
+        head = `<div class="${big}"><span>${esc(fmtVal(valOf(now)))}</span>
+          <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M2 8h16M12 2l6 6-6 6" fill="none" stroke="var(--good-text)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="to">${esc(fmtVal(valOf(lastDrop)))}</span></div>`;
+        by = `<div class="ol-by">by ${esc(monthLabel(lastDrop.month))} · <b>${esc(short(now.total - lastDrop.total))}/mo lighter</b></div>`;
+      }
+      el.innerHTML = `<div class="ol-k">${label}</div>${head}${by}${lastDrop ? stepsSvg(ahead) : ''}${next ? nextDrop(next, today) : ''}`;
+    }
+
+    // A staircase of the months ahead, this month at the top left.
+    function stepsSvg(ahead) {
+      const vals = ahead.map(valOf);
+      const hi = Math.max(...vals);
+      const lo = Math.min(...vals);
+      const W = 354;
+      const H = 46;
+      const y = (v) => (hi === lo ? 4 : 4 + ((hi - v) / (hi - lo)) * (H - 8));
+      const step = W / vals.length;
+      let d = `M0 ${y(vals[0]).toFixed(1)}`;
+      vals.forEach((v, k) => {
+        if (k) d += ` V${y(v).toFixed(1)}`;
+        d += ` H${((k + 1) * step).toFixed(1)}`;
+      });
+      const from = fmtVal(vals[0]);
+      const to = fmtVal(vals[vals.length - 1]);
+      return `<svg class="ol-steps" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bills step down from ${esc(from)} to ${esc(to)}">
+        <path d="${d} V${H} H0 Z" fill="var(--good-bg)" opacity="0.55"/>
+        <path d="${d}" fill="none" stroke="var(--good-text)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+
+    function dropWho(g) {
+      return g.items.length === 1 ? g.items[0].name : `${g.items.length} installments`;
+    }
+    function nextDrop(g, today) {
+      const days = Math.max(0, daysUntil(today, g.freedFrom));
+      const what = g.items.length === 1 ? `${g.items[0].name} ends` : `${g.items.length} installments end`;
+      return `<div class="ol-next"><div><div class="k">Next drop · ${esc(MONTHS[Number(g.freedFrom.slice(5)) - 1])}</div>
+        <div class="w">${esc(what)} · −${esc(short(g.amount))}/mo</div></div>
+        <div class="d"><b>${days}</b><span>day${days === 1 ? '' : 's'}</span></div></div>`;
+    }
+
+    // Running installments with ALMOST_MAX_LEFT payments or fewer after
+    // this month's, not on Paid off yet. One left (or this month's is the
+    // last) gets the Final payment pill.
+    function renderAlmost() {
+      const { o, items } = outlookData;
+      const done = new Set((o.paidOff || []).map((i) => i.id).filter(Boolean));
+      const list = items.filter((i) => leftAfterThis(i) !== null && leftAfterThis(i) <= ALMOST_MAX_LEFT && !(i.id && done.has(i.id)))
+        .sort((a, b) => leftAfterThis(a) - leftAfterThis(b) || b.amount - a.amount);
+      const card = document.getElementById('almost-card');
+      card.hidden = !list.length;
+      if (!list.length) return;
+      const C = 2 * Math.PI * 18;
+      document.getElementById('almost').innerHTML = list.map((i) => {
+        const left = leftAfterThis(i);
+        const dash = `${((C * i.installment) / i.totalMonths).toFixed(1)} ${C.toFixed(1)}`;
+        const final = left <= 1;
+        const tail = left === 0 ? 'last one this month' : (left === 1 ? `last one ${monthLabel(i.endsMonth)}` : `${left} to go`);
+        return `<li><svg class="ol-ring${isNear(i) ? ' near' : ''}" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="tr" cx="22" cy="22" r="18" fill="none" stroke-width="5"/>
+            <circle class="fg" cx="22" cy="22" r="18" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="${dash}" transform="rotate(-90 22 22)"/></svg>
+          <div class="mid"><div class="name">${esc(i.name)}${final ? '<span class="pill s-final">Final payment</span>' : ''}</div><div class="meta">${esc(`${i.installment} of ${i.totalMonths} · ${tail}`)}</div></div>
+          <div class="amt">${esc(short(i.amount))}</div></li>`;
       }).join('');
     }
 
+    // Bars run from 0 to the highest month in view, so drops show. Future
+    // months get a tick at this month's level; the gap below it is striped.
+    function renderMonths() {
+      if (!outlookData) return;
+      const { o, salarySet } = outlookData;
+      const vals = o.committed.map(valOf);
+      const max = Math.max(1e-9, ...vals);
+      const nowRow = o.committed.find((m) => m.offset === 0);
+      const nowVal = nowRow ? valOf(nowRow) : null;
+      const w = (v) => Math.max(0, Math.min(100, (v / max) * 100)).toFixed(1);
+      const byMonth = new Map(o.dropOff.map((g) => [g.freedFrom, g]));
+      const shown = new Set();
+      const rows = o.committed.map((m) => {
+        const v = valOf(m);
+        const when = m.offset < 0 ? ' past' : (m.offset === 0 ? ' now' : '');
+        const future = m.offset > 0 && nowVal !== null;
+        const freed = future && v < nowVal ? `<span class="freed" style="width:${w(nowVal)}%"></span>` : '';
+        const tick = future ? `<span class="tick" style="left:calc(${w(nowVal)}% - 1px)"></span>` : '';
+        const pct = salarySet ? `<span class="p">${esc(`${(m.pctOfSalary || 0).toFixed(1)}%`)}</span>` : '';
+        const row = `<div class="bar-row${when}${salarySet ? '' : ' no-pct'}"><span class="m">${esc(monthLabel(m.month))}</span>
+          <span class="bar-track">${freed}<span class="fill" style="width:${w(v)}%"></span>${tick}</span>
+          <span class="v">${esc(short(m.total))}</span>${pct}</div>`;
+        const g = m.offset > 0 ? byMonth.get(m.month) : null;
+        if (g) shown.add(g.freedFrom);
+        const out = row + (g ? dropChip(g) : '');
+        return m.offset === 0 ? `<div class="ol-now">${out}</div>` : out;
+      }).join('');
+      const later = o.dropOff.filter((g) => !shown.has(g.freedFrom));
+      const laterHtml = later.length ? `<details class="ol-later"${document.querySelector('details.ol-later[open]') ? ' open' : ''}><summary>Later: ${later.length} more drop${later.length === 1 ? '' : 's'}</summary>
+        ${later.map((g) => dropChip(g, true)).join('')}</details>` : '';
+      document.getElementById('committed').innerHTML = rows + laterHtml;
+    }
+
+    function dropChip(g, withMonth) {
+      const imp = impactFor(groupIds(g.items));
+      const buys = [];
+      if (imp && imp.weekly) buys.push(`<div>+${esc(short(imp.weekly))}/wk day-to-day</div>`);
+      if (imp && imp.soonerDays > 0) buys.push(`<div>${esc(weeksText(imp.soonerDays))}</div>`);
+      const head = `<span class="amt">−${esc(short(g.amount))} <span class="who">· ${esc(dropWho(g))}</span></span>`;
+      const when = withMonth ? `<div class="when">From ${esc(monthLabel(g.freedFrom))}</div>` : '';
+      if (g.items.length === 1) {
+        return `<div class="ol-drop">${when}<div class="h">${head}</div><div class="buys">${buys.join('')}</div></div>`;
+      }
+      const open = dropOpen.has(g.freedFrom);
+      const list = g.items.slice().sort((a, b) => b.amount - a.amount)
+        .map((i) => `<div><span>${esc(i.name)}</span><span>${esc(short(i.amount))}</span></div>`).join('');
+      return `<div class="ol-drop">${when}<button type="button" class="h" data-drop="${esc(g.freedFrom)}" aria-expanded="${open}">${head}
+          <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="list"${open ? '' : ' hidden'}>${list}</div><div class="buys">${buys.join('')}</div></div>`;
+    }
+    document.getElementById('committed').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-drop]');
+      if (!b) return;
+      const k = b.dataset.drop;
+      const open = !dropOpen.has(k);
+      if (open) dropOpen.add(k); else dropOpen.delete(k);
+      b.setAttribute('aria-expanded', String(open));
+      b.parentElement.querySelector('.list').hidden = !open;
+    });
+
+    // ?action=impact, cached per group ("IB-1,IB-2"). Groups without IDs
+    // are skipped.
+    const impactCache = new Map();
+    const impactKey = (ids) => ids.slice().sort().join(',');
+    function impactFor(ids) {
+      return ids.length ? impactCache.get(impactKey(ids)) || null : null;
+    }
+    async function loadImpacts(groups) {
+      const want = [];
+      groups.forEach((ids) => {
+        const k = impactKey(ids);
+        if (ids.length && !impactCache.has(k) && !want.includes(k)) want.push(k);
+      });
+      if (!want.length) return;
+      const r = await PageKit.getJson(`/api/installments-summary?action=impact&groups=${encodeURIComponent(want.slice(0, 30).join(';'))}`);
+      (r.groups || []).forEach((g) => impactCache.set(impactKey(g.ids), g));
+    }
+
     // ── Paid off ───────────────────────────────────────────────────────────
-    // Finished in the last PAID_OFF_FRESH_DAYS days: highlighted, tagged New,
-    // and what Replay plays (else the latest one). Tap a row to replay it.
+    // A total and a chip per finished installment (last 12 months). Recent
+    // ones (PAID_OFF_FRESH_DAYS) are green with New, and are what Replay
+    // plays (else the latest one). Tap a chip to replay it.
     let paidOffList = [];
     let paidOffToday = '';
     function isRecent(i, today) {
@@ -667,20 +1285,16 @@
       card.hidden = !paidOffList.length;
       if (card.hidden) return;
       const freed = paidOffList.reduce((s, i) => s + i.amount, 0);
-      document.getElementById('paid-off-sum').textContent = `+${formatIDR(freed)}/mo back · ${paidOffList.length} in 12 months`;
+      document.getElementById('paid-off-sum').textContent = `+${short(freed)}/mo back`;
+      document.getElementById('paid-off-count').textContent = `${paidOffList.length} finished in the last 12 months`;
       document.getElementById('paid-off').innerHTML = paidOffList.map((i, k) => {
         const recent = isRecent(i, today);
-        const meta = [i.totalMonths ? `${i.totalMonths}/${i.totalMonths}` : '', `done ${dayMonth(i.finishedOn)}`,
-          i.totalPaid ? `${formatIDR(i.totalPaid)} paid` : ''].filter(Boolean).join(' · ');
-        return `<li data-po="${k}"${recent ? ' class="po-recent"' : ''}><div class="row">
-          <div><div class="name"><span class="po-check">✓</span>${esc(i.name)}${recent ? '<span class="po-new">New</span>' : ''}</div><div class="meta">${esc(meta)}</div></div>
-          <div class="right"><div class="po-amt">+${esc(formatIDR(i.amount))}/mo</div><div class="meta">from ${esc(monthLabel(i.freedFrom))}</div></div>
-        </div></li>`;
+        return `<button type="button" class="po-chip${recent ? ' po-recent' : ''}" data-po="${k}"><span class="po-check" aria-hidden="true">✓</span>${esc(i.name)}${recent ? '<span class="po-new">New</span>' : ''}</button>`;
       }).join('');
     }
     document.getElementById('paid-off').addEventListener('click', (e) => {
-      const li = e.target.closest('li[data-po]');
-      if (li) showCelebration([paidOffList[Number(li.dataset.po)]]);
+      const b = e.target.closest('button[data-po]');
+      if (b) showCelebration([paidOffList[Number(b.dataset.po)]]);
     });
     document.getElementById('paid-off-replay').addEventListener('click', () => {
       const recent = paidOffList.filter((i) => isRecent(i, paidOffToday));
@@ -712,6 +1326,24 @@
       const fresh = newlyPaidOff(list, today);
       if (fresh.length) showCelebration(fresh);
     }
+    // The celebration's "What it buys you", once ?action=impact answers.
+    async function fillBuys(el, ids) {
+      if (!ids.length) return;
+      try { await loadImpacts([ids]); } catch (_) { return; }
+      const imp = impactFor(ids);
+      if (!imp || !el.isConnected) return;
+      const box = el.querySelector('.po-buys');
+      const wk = box.querySelector('[data-k="weekly"]');
+      const so = box.querySelector('[data-k="sooner"]');
+      if (imp.weekly) { wk.querySelector('b').textContent = `+${short(imp.weekly)} a week`; wk.hidden = false; }
+      if (imp.soonerDays > 0) {
+        so.querySelector('b').textContent = weeksText(imp.soonerDays);
+        so.querySelector('span').textContent = `${monthLabel(imp.debtFreeWithout.slice(0, 7))} → ${monthLabel(imp.debtFreeWith.slice(0, 7))}`;
+        so.hidden = false;
+      }
+      box.hidden = wk.hidden && so.hidden;
+    }
+
     // Shows the panel for `fresh`; closing it marks them celebrated, so a
     // replay also counts as seen.
     function showCelebration(fresh) {
@@ -731,6 +1363,10 @@
         : `<div class="po-name">${fresh.length} installments</div>
           <ul class="po-list">${fresh.map((i) => `<li><span><span class="po-check">✓</span>${esc(i.name)}</span><span>+${esc(formatIDR(i.amount))}</span></li>`).join('')}</ul>`}
         <div class="po-freed">+${esc(formatIDR(freed))}/mo${one ? ` from ${esc(monthLabel(one.freedFrom))}` : ''}</div>
+        <div class="po-buys" hidden><div class="k">What it buys you</div>
+          <div class="it" data-k="weekly" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2 8h16M6 2v4M14 2v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><div><b></b><span>day-to-day allowance</span></div></div>
+          <div class="it" data-k="sooner" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V3M4 3h11l-2.5 3.5L15 10H4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b></b><span></span></div></div>
+        </div>
         <button type="button" class="po-ok">Nice</button>
       </div>`;
       document.body.appendChild(el);
@@ -744,6 +1380,7 @@
       document.addEventListener('keydown', onKey);
       el.addEventListener('click', (e) => { if (e.target === el || e.target.classList.contains('po-ok')) close(); });
       el.querySelector('.po-ok').focus();
+      fillBuys(el, groupIds(fresh));
       if (navigator.vibrate) navigator.vibrate([25, 60, 40, 60, 90]);
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) confetti(el.querySelector('canvas'));
     }
@@ -812,12 +1449,14 @@
       try {
         const p = await fetch(`/api/installments-summary?action=page${cycleOffset ? `&offset=${cycleOffset}` : ''}`).then((r) => r.json());
         if (p.error) throw new Error(p.error);
+        pageToday = p.today;
+        loadCyBalances();
         cycleCache = new Map([[p.cycle.offset, p.cycle]]);
         cycleRequest += 1;
         renderNotices(p);
         renderCycle(p.cycle);
         renderCommitments(p.commitments);
-        renderOutlook(p.outlook, p.salarySet);
+        renderOutlook(p);
         renderPaidOff(p.outlook.paidOff, p.today);
         // ?celebrate=<key>[,<key>…] (Home's banner, the paid-off push) plays those;
         // otherwise anything not celebrated yet on this device.
@@ -829,6 +1468,7 @@
         else celebratePaidOff(p.outlook.paidOff, p.today);
       } catch (err) {
         heroTotalEl.textContent = '—';
+        document.getElementById('hero-copy').hidden = true;
         heroMetaEl.innerHTML = `<span class="error">${esc(err.message)}</span>`;
       }
     }
