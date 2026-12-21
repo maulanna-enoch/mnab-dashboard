@@ -12,7 +12,9 @@
 //                   haven't started (not known yet) and before the budget
 //                   start date
 //   incomes         spread income parts feeding the week (boostForWeek)
-//   expenses        spread expense parts coming off it (spreadExpenseLines)
+//   expenses        spread expense parts coming off it: parts 2..N of
+//                   purchases from earlier weeks (isSpreadDeduction); part 1
+//                   is spending in the purchase week
 //   spent / left    weekly-budget spending and what's left; null ahead
 //
 // Weeks: `back` weeks before the chosen one, the chosen one (offset weeks
@@ -23,7 +25,7 @@
 // GET /api/cashflow-summary?action=allowance (api/cashflow-summary.js).
 
 const {
-  computeWeek, variableLines, spreadExpenseLines, spreadPartInfo, spreadBoosts, boostForWeek,
+  computeWeek, variableLines, spreadExpenseLines, isSpreadDeduction, spreadPartInfo, spreadBoosts, boostForWeek,
   weekStartFor, jakartaToday, dayFromIso, isoFromDay, MAX_SPREAD_WEEKS, MAX_HISTORY_WEEKS,
 } = require('./week');
 
@@ -76,7 +78,7 @@ function computeAllowance(rows, settings, options = {}) {
   // first, as computeWeek does) and spread income.
   const envelopeOf = typeof options.envelopeOf === 'function' ? options.envelopeOf : null;
   const { lines } = variableLines(rows);
-  const parts = spreadExpenseLines(lines.filter((l) => !(envelopeOf && envelopeOf(l))), weekStartIndex).filter((l) => l.spread);
+  const parts = spreadExpenseLines(lines.filter((l) => !(envelopeOf && envelopeOf(l))), weekStartIndex).filter(isSpreadDeduction);
   const partsByWeek = new Map();
   parts.forEach((l) => {
     const ws = weekStartFor(l.day, weekStartIndex);
