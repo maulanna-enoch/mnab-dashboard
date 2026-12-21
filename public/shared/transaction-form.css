@@ -239,7 +239,27 @@
   .txf-loc-hint { display: none !important; }
   .txf-tray:not(.txf-transfer) #txf-sof-label, #txf-cat-label { visibility: hidden; }
   .txf-tray:not(.txf-transfer) #txf-sof-label { display: none; }
+  /* Transfer: From / To tabs, one account list at a time; a taller tray. */
+  .txf-tray[data-panel="account"] { height: clamp(300px, 55vh, 480px); }
+  .txf-tray.txf-transfer .txf-acct-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    position: sticky; top: 0; z-index: 1; background: var(--card); padding-bottom: 8px;
+  }
+  .txf-acct-tabs button {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0;
+    padding: 6px 12px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  }
+  .txf-acct-tabs button.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .txf-acct-tab-l { font-size: 11px; color: var(--muted); }
+  .txf-acct-tab-v { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .txf-tray.txf-transfer #txf-sof-label, .txf-tray.txf-transfer #txf-to-label { display: none; }
+  .txf-tray.txf-transfer.txf-step-to #txf-sof-list,
+  .txf-tray.txf-transfer.txf-step-to #txf-f-sof { display: none !important; }
+  .txf-tray.txf-transfer:not(.txf-step-to) #txf-transfer-to-group,
+  .txf-tray.txf-transfer:not(.txf-step-to) #txf-pair-block { display: none !important; }
 }
+.txf-acct-tabs { display: none; }
 /* A pre-filled amount the keypad will replace on the first digit. */
 .txf-amount-input.txf-amount-fresh { background: rgba(var(--ov), 0.08); border-radius: 6px; }
 @media (min-width: 1024px) { .txf-amount-input.txf-amount-fresh { background: transparent; } }

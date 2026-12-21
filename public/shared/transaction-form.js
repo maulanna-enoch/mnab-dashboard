@@ -99,6 +99,10 @@
             </section>
 
             <section class="txf-panel" data-panel="account" aria-label="Account">
+              <div class="txf-acct-tabs" id="txf-acct-tabs" role="tablist">
+                <button type="button" role="tab" data-step="from"><span class="txf-acct-tab-l"></span><span class="txf-acct-tab-v"></span></button>
+                <button type="button" role="tab" data-step="to"><span class="txf-acct-tab-l"></span><span class="txf-acct-tab-v"></span></button>
+              </div>
               <label class="txf-field-label" id="txf-sof-label" for="txf-f-sof">Account</label>
               <div class="txf-opt-list" id="txf-sof-list" role="listbox" aria-labelledby="txf-sof-label"></div>
               <select id="txf-f-sof" class="txf-field txf-native-sof"></select>
@@ -2224,6 +2228,12 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-expanded', on ? 'true' : 'false');
     });
+    if (name === 'account' && isTransferMode()) {
+      // Open on the side still to pick; Convert's own account is fixed.
+      const toFirst = isConvertMode() || (state.sofEl.value && !state.transferToEl.value);
+      state.acctStep = toFirst ? 'to' : 'from';
+      state.tray.classList.toggle('txf-step-to', toFirst);
+    }
     if (name === 'account') renderSofList();
     if (name === 'date') renderQuickDates();
     if (name === 'category') renderCatGrid();
@@ -2357,7 +2367,35 @@
   }
   function renderSofList() {
     setHtml(state.sofListEl, optListHtml(state.sofEl));
-    if (isTransferMode()) setHtml(state.toListEl, optListHtml(state.transferToEl));
+    if (isTransferMode()) {
+      setHtml(state.toListEl, optListHtml(state.transferToEl));
+      renderAcctTabs();
+    }
+  }
+
+  // Phones, Transfer: From and To are two tabs over one list at a time.
+  // Stacked, the To list started below every From account (10+ cards), out
+  // of sight in the short tray.
+  function setAcctStep(step) {
+    state.acctStep = step;
+    state.tray.classList.toggle('txf-step-to', step === 'to');
+    renderAcctTabs();
+    state.trayBody.scrollTop = 0;
+  }
+  function renderAcctTabs() {
+    const short = (t) => t.replace(/ account| \(this entry\)/g, '');
+    [[state.sofEl, state.sofLabel, 'from'], [state.transferToEl, state.transferToLabel, 'to']].forEach(([sel, lab, step]) => {
+      const b = state.acctTabsEl.querySelector(`[data-step="${step}"]`);
+      b.querySelector('.txf-acct-tab-l').textContent = short(lab.textContent);
+      b.querySelector('.txf-acct-tab-v').textContent = sel.value || 'Choose';
+      const on = state.acctStep === step;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  function onAcctTabClick(e) {
+    const b = e.target.closest('[data-step]');
+    if (b) setAcctStep(b.dataset.step);
   }
 
   function onSofListClick(e) {
@@ -2368,6 +2406,11 @@
     select.value = b.dataset.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     renderSofList();
+    // Picked From with no To yet: on to the To tab.
+    if (isTransferMode() && select === state.sofEl && !state.transferToEl.value) {
+      setAcctStep('to');
+      return;
+    }
     // A transfer needs both accounts before going back to the keypad. One to
     // or from an investment account stays here: its "Also log a buy" block
     // (and units) sits under the lists.
@@ -2809,6 +2852,8 @@
       chipBtns: Array.from(rootEl.querySelectorAll('#txf-chips .txf-chip')),
       sofListEl: rootEl.querySelector('#txf-sof-list'),
       toListEl: rootEl.querySelector('#txf-to-list'),
+      acctTabsEl: rootEl.querySelector('#txf-acct-tabs'),
+      acctStep: 'from',
       quickDatesEl: rootEl.querySelector('#txf-quick-dates'),
       otherDateVal: rootEl.querySelector('#txf-other-date-val'),
       otherDateInput: rootEl.querySelector('#txf-other-date-input'),
@@ -3047,6 +3092,7 @@
     state.amountInput.addEventListener('keydown', () => { state.keypadFresh = false; state.amountInput.classList.remove('txf-amount-fresh'); });
     state.sofListEl.addEventListener('click', onSofListClick);
     state.toListEl.addEventListener('click', onSofListClick);
+    state.acctTabsEl.addEventListener('click', onAcctTabClick);
     state.quickDatesEl.addEventListener('click', onQuickDateClick);
     state.monthStepsEl.addEventListener('click', onMonthStepClick);
     state.otherDateInput.addEventListener('change', onOtherDateChange);
