@@ -1,4 +1,6 @@
-const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, getSheetsClient, getWriteSheetsClient } = require('./_lib/sheets');
+const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, fetchBudgetContext, fetchStealsRows, getSheetsClient, getWriteSheetsClient } = require('./_lib/sheets');
+const { endImpacts } = require('./_lib/outlook-impact');
+const { withTransactionSteals } = require('./_lib/txn-steals');
 const { ManageError } = require('./_lib/manage');
 const { addBill, updateBill, endBill } = require('./_lib/bills-write');
 const { fetchAccountsForReconcile, todayWIBDate } = require('./_lib/reconcile');
@@ -100,6 +102,36 @@ async function actionPage(req, res) {
   res.status(200).json({ ...page, updatedAt: new Date().toISOString() });
 }
 
+// GET ?action=impact&groups=IB-1,IB-2;IB-7 -- what each group of
+// installments ending buys you: the weekly allowance boost and how many
+// days sooner the debt-free date gets (api/_lib/outlook-impact.js). Groups
+// are separated by ";", IDs inside a group by ",". The Bills page asks
+// for it after the page loads (Outlook's drop chips, the celebration), so
+// ?action=page and Payday don't pay for the extra reads.
+const MAX_IMPACT_GROUPS = 30;
+async function actionImpact(req, res) {
+  const raw = String((req.query && req.query.groups) || '');
+  const groups = raw.split(';').map((g) => g.split(',').map((x) => x.trim()).filter(Boolean)).filter((g) => g.length);
+  if (!groups.length || groups.length > MAX_IMPACT_GROUPS || groups.some((g) => g.some((id) => !/^IB-\d+$/.test(id)))) {
+    res.status(400).json({ error: `Bad "groups": up to ${MAX_IMPACT_GROUPS} groups of IB-n IDs, e.g. ?groups=IB-1,IB-2;IB-7` });
+    return;
+  }
+  const t = todayWIBDate();
+  const today = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+  const [ctx, logRows] = await Promise.all([fetchBudgetContext({ asOf: today }), fetchStealsRows()]);
+  const result = endImpacts({
+    settings: ctx.settings,
+    stealsRows: withTransactionSteals(logRows, ctx.stealRows),
+    billRows: ctx.billRows,
+    isCardRow: ctx.isCardRow,
+    billsFor: ctx.billsFor,
+    dayToDayFor: ctx.dayToDayFor,
+    today,
+  }, groups);
+  res.setHeader('Cache-Control', 'no-store');
+  res.status(200).json({ ...result, today, updatedAt: new Date().toISOString() });
+}
+
 // ?offset=N for the cycle view: 0 = the pay cycle today is in, -1 the one
 // before, +1 the one after (|N| up to MAX_CYCLE_OFFSET). Writes a 400 and
 // returns null when it's bad.
@@ -163,6 +195,7 @@ module.exports = async (req, res) => {
     if (Object.prototype.hasOwnProperty.call(BILL_WRITES, action)) return await actionBillWrite(req, res, action);
     if (req.query && req.query.action === 'page') return await actionPage(req, res);
     if (req.query && req.query.action === 'paid-off') return await actionPaidOff(res);
+    if (req.query && req.query.action === 'impact') return await actionImpact(req, res);
     if (req.query && req.query.action === 'cycle') return await actionCycle(req, res);
     if (req.query && req.query.action === 'registry') return await actionRegistry(res);
     if (req.query && req.query.action === 'committed') return await actionCommitted(req, res);

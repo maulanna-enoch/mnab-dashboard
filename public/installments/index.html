@@ -203,18 +203,6 @@
   .sub-rows { list-style: none; margin: 6px 0 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); }
   .sub-rows li { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8rem; padding: 4px 0; }
   .sub-rows .meta { font-size: 0.7rem; }
-  /* Outlook rows: month · bar · Rp · % on one line, phones included. */
-  .bar-row { display: grid; grid-template-columns: 58px minmax(24px, 1fr) auto auto; align-items: center; gap: 8px; font-size: 0.8rem; padding: 4px 0; font-variant-numeric: tabular-nums; }
-  .bar-row.no-pct { grid-template-columns: 58px minmax(24px, 1fr) auto; }
-  .bar-track { background: var(--line); border-radius: 999px; height: 8px; overflow: hidden; }
-  .bar-fill { display: block; background: var(--accent); height: 100%; border-radius: 999px; }
-  .bar-row .v { text-align: right; color: var(--text); white-space: nowrap; }
-  .bar-row .p { text-align: right; color: var(--muted); white-space: nowrap; min-width: 40px; }
-  .bar-row .m { color: var(--muted); white-space: nowrap; }
-  .bar-row.past .bar-fill { opacity: 0.45; }
-  .bar-row.past .v { color: var(--muted); }
-  .bar-row.now .m, .bar-row.now .v { color: var(--text); font-weight: 600; }
-  @media (max-width: 379px) { .bar-row { gap: 6px; font-size: 0.74rem; grid-template-columns: 52px minmax(16px, 1fr) auto auto; } }
   .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; }
   .pay-btn { display: block; margin: 6px 0 0 auto; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-size: 0.75rem; font-weight: 700; padding: 4px 14px; cursor: pointer; }
   .pay-btn:active { opacity: 0.8; }
@@ -239,20 +227,83 @@
   .pk-sheet .pk-two .pk-input { min-width: 0; }
   #commitments li.tappable { cursor: pointer; }
   .pk-check { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 0.85rem; }
-  /* Installment progress (Commitments) and the last payment. */
+  /* Installment progress (Commitments): grey while 3+ payments are left,
+     green for the last two (same rule as Outlook's Almost there rings). */
   .ib-prog { display: block; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 6px; max-width: 220px; }
-  .ib-prog > span { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
-  .ib-prog.last > span { background: linear-gradient(90deg, var(--accent), var(--yellow)); }
-  .pill.s-final { background: var(--yellow-bg); color: var(--yellow); margin: 0 0 0 6px; vertical-align: 1px; }
-  /* Paid off (Outlook). */
-  #paid-off-card[hidden] { display: none; }
-  .po-sum { font-size: 0.85rem; color: var(--good-text); font-weight: 600; margin-bottom: 4px; }
-  .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; margin-right: 6px; vertical-align: 1px; }
-  .rows .po-amt { color: var(--good-text); font-weight: 600; }
-  #paid-off > li { cursor: pointer; }
-  #paid-off > li.po-recent { background: var(--good-bg); border-bottom-color: transparent; border-radius: 12px; padding: 10px; margin: 4px -10px; }
-  .po-new { display: inline-block; font-size: 0.65rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--good-text-2); border: 1px solid var(--good-border); border-radius: 999px; padding: 0 6px; margin-left: 6px; vertical-align: 2px; }
-  .po-replay { background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 0; }
+  .ib-prog > span { display: block; height: 100%; border-radius: 999px; background: var(--dim); }
+  .ib-prog.near > span { background: var(--accent); }
+  .pill.s-final { background: var(--good-bg); color: var(--good-text-2); margin: 0 0 0 6px; vertical-align: 1px; }
+  /* Outlook hero. */
+  .ol-hero .ol-k { font-size: 0.75rem; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+  .ol-big { display: flex; align-items: baseline; gap: 10px; margin-top: 8px; font-size: 2.4rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .ol-big .to { color: var(--good-text); }
+  .ol-big svg { align-self: center; flex: none; }
+  .ol-big.rp { font-size: 1.9rem; flex-wrap: wrap; row-gap: 4px; }
+  .ol-by { font-size: 0.9rem; color: var(--text-3); margin-top: 8px; }
+  .ol-by b { color: var(--good-text); }
+  .ol-steps { display: block; width: 100%; height: 46px; margin-top: 12px; }
+  .ol-next { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--left-bg); border-radius: 12px; padding: 10px 12px; margin-top: 12px; }
+  .ol-next .k { font-size: 0.75rem; color: var(--good-text-2); font-weight: 700; }
+  .ol-next .w { font-size: 0.82rem; color: var(--text-3); margin-top: 2px; }
+  .ol-next .d { text-align: right; flex: none; }
+  .ol-next .d b { display: block; font-size: 1.4rem; font-weight: 800; color: var(--good-text); line-height: 1; }
+  .ol-next .d span { font-size: 0.7rem; color: var(--muted); }
+  /* Almost there. */
+  .ol-almost > li { display: flex; align-items: center; gap: 12px; }
+  .ol-ring { flex: none; }
+  .ol-ring .tr { stroke: var(--track); }
+  .ol-ring .fg { stroke: var(--dim); }
+  .ol-ring.near .fg { stroke: var(--accent); }
+  .ol-almost .mid { flex: 1; min-width: 0; }
+  /* Paid off: a total and one chip per installment (tap = replay). */
+  #paid-off-card[hidden], #almost-card[hidden] { display: none; }
+  .po-sum { font-size: 1.35rem; color: var(--good-text); font-weight: 800; }
+  .po-count { font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
+  .po-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .po-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; border-radius: 999px; font: inherit; font-size: 0.82rem; font-weight: 600; padding: 6px 12px 6px 8px; background: var(--line-soft); color: var(--text-2); border: 1px solid var(--line); cursor: pointer; }
+  .po-chip.po-recent { background: var(--good-bg); color: var(--text); border-color: var(--add-border); }
+  .po-check { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 999px; background: var(--good-bg); color: var(--good-text-2); font-size: 0.7rem; font-weight: 800; flex: none; }
+  .po-new { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--good-text-2); border: 1px solid var(--good-text); border-radius: 999px; padding: 0 6px; }
+  .po-replay { display: inline-flex; align-items: center; gap: 6px; background: none; border: none; color: var(--good-text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; padding: 8px 0 8px 8px; }
+  /* Month by month: grey bars, green only for what's freed. */
+  .ol-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 0.7rem; color: var(--muted); }
+  .ol-legend i { display: inline-block; width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
+  .bar-row { display: grid; grid-template-columns: 58px minmax(24px, 1fr) 64px 44px; align-items: center; gap: 8px; font-size: 0.8rem; padding: 5px 0; font-variant-numeric: tabular-nums; }
+  .bar-row.no-pct { grid-template-columns: 58px minmax(24px, 1fr) 64px; }
+  .bar-row .m { color: var(--muted); white-space: nowrap; }
+  .bar-row .v { text-align: right; color: var(--text-2); white-space: nowrap; }
+  .bar-row .p { text-align: right; color: var(--muted); white-space: nowrap; }
+  .bar-track { position: relative; display: block; height: 10px; background: var(--track); border-radius: 999px; }
+  .bar-track > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
+  .bar-track .fill { background: var(--border-strong); }
+  .bar-track .freed { background: repeating-linear-gradient(135deg, var(--good-text) 0 2px, var(--good-bg) 2px 5px); }
+  .bar-track .tick { right: auto; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
+  .bar-row.past .m, .bar-row.past .v { color: var(--dim); }
+  .bar-row.past .fill { background: var(--border); }
+  .ol-now { background: var(--line-soft); border-radius: 10px; margin: 2px -8px; padding: 0 8px; }
+  .bar-row.now .m, .bar-row.now .v { color: var(--text); font-weight: 700; }
+  .bar-row.now .fill { background: var(--text-3); }
+  @media (max-width: 379px) { .bar-row { gap: 6px; font-size: 0.74rem; grid-template-columns: 50px minmax(16px, 1fr) 58px 40px; } .bar-row.no-pct { grid-template-columns: 50px minmax(16px, 1fr) 58px; } .ol-drop { margin-left: 56px !important; } }
+  .ol-drop { margin: 2px 0 6px 66px; background: var(--line-soft); border-radius: 10px; padding: 8px 10px; }
+  .ol-drop .h { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+  .ol-drop button.h { cursor: pointer; min-height: 28px; margin: -4px 0; }
+  .ol-drop .amt { font-size: 0.82rem; font-weight: 700; color: var(--good-text); }
+  .ol-drop .who { font-weight: 500; color: var(--text-3); }
+  .ol-drop .chev { flex: none; transition: transform 0.15s; color: var(--muted); }
+  .ol-drop .h[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  .ol-drop .list { margin: 6px 0; border-left: 2px solid var(--border); padding-left: 8px; }
+  .ol-drop .list[hidden] { display: none; }
+  .ol-drop .list div { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; color: var(--text-3); padding: 1px 0; }
+  .ol-drop .list span:last-child { color: var(--muted); }
+  .ol-drop .buys { font-size: 0.75rem; color: var(--muted); margin-top: 3px; }
+  .ol-drop .buys:empty { display: none; }
+  details.ol-later { margin-top: 8px; }
+  details.ol-later > summary { font-size: 0.75rem; color: var(--muted); cursor: pointer; list-style: none; padding: 6px 0; }
+  details.ol-later > summary::-webkit-details-marker { display: none; }
+  details.ol-later > summary::before { content: '▸ '; }
+  details.ol-later[open] > summary::before { content: '▾ '; }
+  details.ol-later .ol-drop { margin-left: 0; }
+  details.ol-later .ol-drop .when { font-size: 0.72rem; color: var(--muted); margin-bottom: 2px; }
   /* Paid-off celebration: shown once per finished installment. */
   .po-burst { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(0, 0, 0, 0.55); }
   .po-burst canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -266,6 +317,14 @@
   .po-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 0.85rem; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .po-list li:last-child { border-bottom: none; }
   .po-ok { margin-top: 18px; width: 100%; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-weight: 700; padding: 10px 0; cursor: pointer; }
+  .po-buys { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; text-align: left; display: flex; flex-direction: column; gap: 8px; }
+  .po-buys[hidden] { display: none; }
+  .po-buys .k { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+  .po-buys .it { display: flex; align-items: center; gap: 12px; background: var(--line-soft); border-radius: 12px; padding: 10px 12px; }
+  .po-buys .it[hidden] { display: none; }
+  .po-buys .it svg { flex: none; color: var(--good-text); }
+  .po-buys .it b { display: block; font-size: 0.95rem; }
+  .po-buys .it span { font-size: 0.75rem; color: var(--muted); }
   @keyframes po-pop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
   @keyframes po-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg) scale(1.15); } 60% { transform: rotate(10deg) scale(1.1); } }
   @media (prefers-reduced-motion: reduce) { .po-panel, .po-emoji { animation: none; } }
@@ -313,20 +372,20 @@
 
   <!-- Outlook: when it gets lighter. -->
   <section class="panel" id="panel-outlook" hidden>
+    <div class="card wide ol-hero" id="ol-hero"><div class="empty">Loading…</div></div>
+    <div class="card wide" id="almost-card" hidden>
+      <div class="card-title"><span class="t">Almost there</span></div>
+      <ul class="rows ol-almost" id="almost"></ul>
+    </div>
     <div class="card wide" id="paid-off-card" hidden>
-      <div class="card-title"><span class="t">Paid off</span><button type="button" class="po-replay" id="paid-off-replay">🎉 Replay</button></div>
+      <div class="card-title"><span class="t">Paid off</span><button type="button" class="po-replay" id="paid-off-replay"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7a5 5 0 1 0 1.5-3.6M2 2v3h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Replay</button></div>
       <div class="po-sum" id="paid-off-sum"></div>
-      <ul class="rows" id="paid-off"></ul>
+      <div class="po-count" id="paid-off-count"></div>
+      <div class="po-chips" id="paid-off"></div>
     </div>
     <div class="card wide">
-      <div class="card-title"><span class="t" id="committed-title">Committed each month</span></div>
-      <div class="card-sub">Bills and installments from the registry, 3 months back to 9 ahead.</div>
+      <div class="card-title"><span class="t">Month by month</span><span class="ol-legend"><i></i>today's level</span></div>
       <div id="committed"><div class="empty">Loading…</div></div>
-    </div>
-    <div class="card wide">
-      <div class="card-title"><span class="t">Ending soon</span></div>
-      <div class="card-sub">Why the bars drop: what ends, and what it frees from the month after.</div>
-      <ul class="rows" id="drop-off"><li class="empty">Loading…</li></ul>
     </div>
   </section>
 
@@ -385,6 +444,15 @@
     function isLastPayment(i) {
       return !!(i.installment && i.totalMonths && i.installment === i.totalMonths);
     }
+    // Payments after this month's (installment n of total -> total - n), or
+    // null for a row that isn't a running installment. Two or fewer: green.
+    function leftAfterThis(i) {
+      return i.installment && i.totalMonths && !i.startsMonth ? Math.max(0, i.totalMonths - i.installment) : null;
+    }
+    function isNear(i) {
+      const left = leftAfterThis(i);
+      return left !== null && left <= 2;
+    }
     function lastPill(i) {
       return isLastPayment(i) ? '<span class="pill s-final">Last one</span>' : '';
     }
@@ -392,7 +460,7 @@
     function installmentBar(i) {
       if (!i.installment || !i.totalMonths || i.startsMonth) return '';
       const pct = Math.max(0, Math.min(100, (i.installment / i.totalMonths) * 100));
-      return `<span class="ib-prog${isLastPayment(i) ? ' last' : ''}"><span style="width:${pct.toFixed(1)}%"></span></span>`;
+      return `<span class="ib-prog${isNear(i) ? ' near' : ''}"><span style="width:${pct.toFixed(1)}%"></span></span>`;
     }
 
     // ── Tabs (remembered in the URL hash) ──────────────────────────────────
@@ -629,32 +697,208 @@
     }
 
     // ── Outlook ────────────────────────────────────────────────────────────
-    function renderOutlook(o, salarySet) {
-      document.getElementById('committed-title').textContent = salarySet ? 'Committed as % of salary' : 'Committed each month';
-      // Rp always; % of salary beside it once the salary is set. Past
-      // months are faded, this month is bold.
-      const max = Math.max(1, ...o.committed.map((m) => (salarySet ? m.pctOfSalary : m.total) || 0));
-      document.getElementById('committed').innerHTML = o.committed.map((m) => {
-        const v = salarySet ? m.pctOfSalary : m.total;
-        const width = Math.max(0, Math.min(100, (salarySet ? v : (v / max) * 100) || 0));
-        const when = m.offset < 0 ? ' past' : (m.offset === 0 ? ' now' : '');
-        const pct = salarySet ? `<span class="p">${esc(`${(m.pctOfSalary || 0).toFixed(1)}%`)}</span>` : '';
-        return `<div class="bar-row${when}${salarySet ? '' : ' no-pct'}"><span class="m">${esc(monthLabel(m.month))}</span><span class="bar-track"><span class="bar-fill" style="width:${width}%"></span></span><span class="v">${esc(formatIDR(m.total))}</span>${pct}</div>`;
-      }).join('');
-      const el = document.getElementById('drop-off');
-      if (!o.dropOff.length) { el.innerHTML = '<li class="empty">Nothing with an end date.</li>'; return; }
-      el.innerHTML = o.dropOff.map((g) => {
-        const freed = salarySet && g.pctOfSalary !== null ? `${formatIDR(g.amount)} (${g.pctOfSalary.toFixed(1)}%)` : formatIDR(g.amount);
-        return `<li><div class="row">
-          <div><div class="name">From ${esc(monthLabel(g.freedFrom))}</div><div class="meta">${esc(g.items.map((i) => i.name).join(', '))} · last payment ${esc(monthLabel(g.endsMonth))}</div></div>
-          <div class="right"><div class="amt">−${esc(freed)}</div><div class="meta">${formatIDR(g.freedTotal)}/mo freed so far</div></div>
-        </div></li>`;
+    // Hero (where the bills go, next drop), Almost there, Paid off, then the
+    // month-by-month bars with a chip under each month that gets lighter.
+    // What each drop buys (weekly boost, debt-free sooner) comes from
+    // ?action=impact after the page has loaded.
+    const ALMOST_MAX_LEFT = 3;
+    let outlookData = null; // { o, salarySet, today, items }
+    const dropOpen = new Set(); // freedFrom months whose chip is expanded
+
+    const short = (n) => Money.short(n);
+    function weeksText(days) {
+      if (!(days > 0)) return '';
+      if (days < 7) return `Debt-free ${days} day${days === 1 ? '' : 's'} sooner`;
+      const w = Math.round(days / 7);
+      return `Debt-free ${w} week${w === 1 ? '' : 's'} sooner`;
+    }
+    function groupIds(items) {
+      return (items || []).map((i) => i.id).filter(Boolean);
+    }
+    function daysUntil(today, ym) {
+      return Math.round((Date.parse(`${ym}-01T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86400000);
+    }
+
+    function renderOutlook(p) {
+      const o = p.outlook;
+      const c = p.commitments;
+      const items = c.fromCash.concat(...c.onCards.map((card) => card.items));
+      outlookData = { o, salarySet: p.salarySet, today: p.today, items };
+      renderHero();
+      renderAlmost();
+      renderMonths();
+      loadImpacts(o.dropOff.map((g) => groupIds(g.items))).then(renderMonths).catch(() => {});
+    }
+
+    function valOf(m) {
+      return outlookData.salarySet ? (m.pctOfSalary || 0) : (m.total || 0);
+    }
+    function fmtVal(v) {
+      return outlookData.salarySet ? `${Math.round(v)}%` : short(v);
+    }
+
+    function renderHero() {
+      const { o, today } = outlookData;
+      const el = document.getElementById('ol-hero');
+      const ahead = o.committed.filter((m) => m.offset >= 0);
+      if (!ahead.length) { el.innerHTML = '<div class="empty">No bills in the registry.</div>'; return; }
+      const now = ahead[0];
+      let lastDrop = null;
+      ahead.forEach((m, k) => { if (k && m.total < ahead[k - 1].total) lastDrop = m; });
+      const thisMonth = today.slice(0, 7);
+      const next = o.dropOff.find((g) => g.freedFrom > thisMonth);
+      const label = outlookData.salarySet ? 'Bills, % of salary' : 'Bills each month';
+      const big = `ol-big${outlookData.salarySet ? '' : ' rp'}`;
+      let head = `<div class="${big}"><span>${esc(fmtVal(valOf(now)))}</span></div>`;
+      let by = '<div class="ol-by">No drops in the next 9 months.</div>';
+      if (lastDrop) {
+        head = `<div class="${big}"><span>${esc(fmtVal(valOf(now)))}</span>
+          <svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M2 8h16M12 2l6 6-6 6" fill="none" stroke="var(--good-text)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="to">${esc(fmtVal(valOf(lastDrop)))}</span></div>`;
+        by = `<div class="ol-by">by ${esc(monthLabel(lastDrop.month))} · <b>${esc(short(now.total - lastDrop.total))}/mo lighter</b></div>`;
+      }
+      el.innerHTML = `<div class="ol-k">${label}</div>${head}${by}${lastDrop ? stepsSvg(ahead) : ''}${next ? nextDrop(next, today) : ''}`;
+    }
+
+    // A staircase of the months ahead, this month at the top left.
+    function stepsSvg(ahead) {
+      const vals = ahead.map(valOf);
+      const hi = Math.max(...vals);
+      const lo = Math.min(...vals);
+      const W = 354;
+      const H = 46;
+      const y = (v) => (hi === lo ? 4 : 4 + ((hi - v) / (hi - lo)) * (H - 8));
+      const step = W / vals.length;
+      let d = `M0 ${y(vals[0]).toFixed(1)}`;
+      vals.forEach((v, k) => {
+        if (k) d += ` V${y(v).toFixed(1)}`;
+        d += ` H${((k + 1) * step).toFixed(1)}`;
+      });
+      const from = fmtVal(vals[0]);
+      const to = fmtVal(vals[vals.length - 1]);
+      return `<svg class="ol-steps" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Bills step down from ${esc(from)} to ${esc(to)}">
+        <path d="${d} V${H} H0 Z" fill="var(--good-bg)" opacity="0.55"/>
+        <path d="${d}" fill="none" stroke="var(--good-text)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+
+    function dropWho(g) {
+      return g.items.length === 1 ? g.items[0].name : `${g.items.length} installments`;
+    }
+    function nextDrop(g, today) {
+      const days = Math.max(0, daysUntil(today, g.freedFrom));
+      const what = g.items.length === 1 ? `${g.items[0].name} ends` : `${g.items.length} installments end`;
+      return `<div class="ol-next"><div><div class="k">Next drop · ${esc(MONTHS[Number(g.freedFrom.slice(5)) - 1])}</div>
+        <div class="w">${esc(what)} · −${esc(short(g.amount))}/mo</div></div>
+        <div class="d"><b>${days}</b><span>day${days === 1 ? '' : 's'}</span></div></div>`;
+    }
+
+    // Running installments with ALMOST_MAX_LEFT payments or fewer after
+    // this month's, not on Paid off yet. One left (or this month's is the
+    // last) gets the Final payment pill.
+    function renderAlmost() {
+      const { o, items } = outlookData;
+      const done = new Set((o.paidOff || []).map((i) => i.id).filter(Boolean));
+      const list = items.filter((i) => leftAfterThis(i) !== null && leftAfterThis(i) <= ALMOST_MAX_LEFT && !(i.id && done.has(i.id)))
+        .sort((a, b) => leftAfterThis(a) - leftAfterThis(b) || b.amount - a.amount);
+      const card = document.getElementById('almost-card');
+      card.hidden = !list.length;
+      if (!list.length) return;
+      const C = 2 * Math.PI * 18;
+      document.getElementById('almost').innerHTML = list.map((i) => {
+        const left = leftAfterThis(i);
+        const dash = `${((C * i.installment) / i.totalMonths).toFixed(1)} ${C.toFixed(1)}`;
+        const final = left <= 1;
+        const tail = left === 0 ? 'last one this month' : (left === 1 ? `last one ${monthLabel(i.endsMonth)}` : `${left} to go`);
+        return `<li><svg class="ol-ring${isNear(i) ? ' near' : ''}" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="tr" cx="22" cy="22" r="18" fill="none" stroke-width="5"/>
+            <circle class="fg" cx="22" cy="22" r="18" fill="none" stroke-width="5" stroke-linecap="round" stroke-dasharray="${dash}" transform="rotate(-90 22 22)"/></svg>
+          <div class="mid"><div class="name">${esc(i.name)}${final ? '<span class="pill s-final">Final payment</span>' : ''}</div><div class="meta">${esc(`${i.installment} of ${i.totalMonths} · ${tail}`)}</div></div>
+          <div class="amt">${esc(short(i.amount))}</div></li>`;
       }).join('');
     }
 
+    // Bars run from 0 to the highest month in view, so drops show. Future
+    // months get a tick at this month's level; the gap below it is striped.
+    function renderMonths() {
+      if (!outlookData) return;
+      const { o, salarySet } = outlookData;
+      const vals = o.committed.map(valOf);
+      const max = Math.max(1e-9, ...vals);
+      const nowRow = o.committed.find((m) => m.offset === 0);
+      const nowVal = nowRow ? valOf(nowRow) : null;
+      const w = (v) => Math.max(0, Math.min(100, (v / max) * 100)).toFixed(1);
+      const byMonth = new Map(o.dropOff.map((g) => [g.freedFrom, g]));
+      const shown = new Set();
+      const rows = o.committed.map((m) => {
+        const v = valOf(m);
+        const when = m.offset < 0 ? ' past' : (m.offset === 0 ? ' now' : '');
+        const future = m.offset > 0 && nowVal !== null;
+        const freed = future && v < nowVal ? `<span class="freed" style="width:${w(nowVal)}%"></span>` : '';
+        const tick = future ? `<span class="tick" style="left:calc(${w(nowVal)}% - 1px)"></span>` : '';
+        const pct = salarySet ? `<span class="p">${esc(`${(m.pctOfSalary || 0).toFixed(1)}%`)}</span>` : '';
+        const row = `<div class="bar-row${when}${salarySet ? '' : ' no-pct'}"><span class="m">${esc(monthLabel(m.month))}</span>
+          <span class="bar-track">${freed}<span class="fill" style="width:${w(v)}%"></span>${tick}</span>
+          <span class="v">${esc(short(m.total))}</span>${pct}</div>`;
+        const g = m.offset > 0 ? byMonth.get(m.month) : null;
+        if (g) shown.add(g.freedFrom);
+        const out = row + (g ? dropChip(g) : '');
+        return m.offset === 0 ? `<div class="ol-now">${out}</div>` : out;
+      }).join('');
+      const later = o.dropOff.filter((g) => !shown.has(g.freedFrom));
+      const laterHtml = later.length ? `<details class="ol-later"${document.querySelector('details.ol-later[open]') ? ' open' : ''}><summary>Later: ${later.length} more drop${later.length === 1 ? '' : 's'}</summary>
+        ${later.map((g) => dropChip(g, true)).join('')}</details>` : '';
+      document.getElementById('committed').innerHTML = rows + laterHtml;
+    }
+
+    function dropChip(g, withMonth) {
+      const imp = impactFor(groupIds(g.items));
+      const buys = [];
+      if (imp && imp.weekly) buys.push(`<div>+${esc(short(imp.weekly))}/wk day-to-day</div>`);
+      if (imp && imp.soonerDays > 0) buys.push(`<div>${esc(weeksText(imp.soonerDays))}</div>`);
+      const head = `<span class="amt">−${esc(short(g.amount))} <span class="who">· ${esc(dropWho(g))}</span></span>`;
+      const when = withMonth ? `<div class="when">From ${esc(monthLabel(g.freedFrom))}</div>` : '';
+      if (g.items.length === 1) {
+        return `<div class="ol-drop">${when}<div class="h">${head}</div><div class="buys">${buys.join('')}</div></div>`;
+      }
+      const open = dropOpen.has(g.freedFrom);
+      const list = g.items.slice().sort((a, b) => b.amount - a.amount)
+        .map((i) => `<div><span>${esc(i.name)}</span><span>${esc(short(i.amount))}</span></div>`).join('');
+      return `<div class="ol-drop">${when}<button type="button" class="h" data-drop="${esc(g.freedFrom)}" aria-expanded="${open}">${head}
+          <svg class="chev" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div class="list"${open ? '' : ' hidden'}>${list}</div><div class="buys">${buys.join('')}</div></div>`;
+    }
+    document.getElementById('committed').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-drop]');
+      if (!b) return;
+      const k = b.dataset.drop;
+      const open = !dropOpen.has(k);
+      if (open) dropOpen.add(k); else dropOpen.delete(k);
+      b.setAttribute('aria-expanded', String(open));
+      b.parentElement.querySelector('.list').hidden = !open;
+    });
+
+    // ?action=impact, cached per group ("IB-1,IB-2"). Groups without IDs
+    // are skipped.
+    const impactCache = new Map();
+    const impactKey = (ids) => ids.slice().sort().join(',');
+    function impactFor(ids) {
+      return ids.length ? impactCache.get(impactKey(ids)) || null : null;
+    }
+    async function loadImpacts(groups) {
+      const want = [];
+      groups.forEach((ids) => {
+        const k = impactKey(ids);
+        if (ids.length && !impactCache.has(k) && !want.includes(k)) want.push(k);
+      });
+      if (!want.length) return;
+      const r = await PageKit.getJson(`/api/installments-summary?action=impact&groups=${encodeURIComponent(want.slice(0, 30).join(';'))}`);
+      (r.groups || []).forEach((g) => impactCache.set(impactKey(g.ids), g));
+    }
+
     // ── Paid off ───────────────────────────────────────────────────────────
-    // Finished in the last PAID_OFF_FRESH_DAYS days: highlighted, tagged New,
-    // and what Replay plays (else the latest one). Tap a row to replay it.
+    // A total and a chip per finished installment (last 12 months). Recent
+    // ones (PAID_OFF_FRESH_DAYS) are green with New, and are what Replay
+    // plays (else the latest one). Tap a chip to replay it.
     let paidOffList = [];
     let paidOffToday = '';
     function isRecent(i, today) {
@@ -667,20 +911,16 @@
       card.hidden = !paidOffList.length;
       if (card.hidden) return;
       const freed = paidOffList.reduce((s, i) => s + i.amount, 0);
-      document.getElementById('paid-off-sum').textContent = `+${formatIDR(freed)}/mo back · ${paidOffList.length} in 12 months`;
+      document.getElementById('paid-off-sum').textContent = `+${short(freed)}/mo back`;
+      document.getElementById('paid-off-count').textContent = `${paidOffList.length} finished in the last 12 months`;
       document.getElementById('paid-off').innerHTML = paidOffList.map((i, k) => {
         const recent = isRecent(i, today);
-        const meta = [i.totalMonths ? `${i.totalMonths}/${i.totalMonths}` : '', `done ${dayMonth(i.finishedOn)}`,
-          i.totalPaid ? `${formatIDR(i.totalPaid)} paid` : ''].filter(Boolean).join(' · ');
-        return `<li data-po="${k}"${recent ? ' class="po-recent"' : ''}><div class="row">
-          <div><div class="name"><span class="po-check">✓</span>${esc(i.name)}${recent ? '<span class="po-new">New</span>' : ''}</div><div class="meta">${esc(meta)}</div></div>
-          <div class="right"><div class="po-amt">+${esc(formatIDR(i.amount))}/mo</div><div class="meta">from ${esc(monthLabel(i.freedFrom))}</div></div>
-        </div></li>`;
+        return `<button type="button" class="po-chip${recent ? ' po-recent' : ''}" data-po="${k}"><span class="po-check" aria-hidden="true">✓</span>${esc(i.name)}${recent ? '<span class="po-new">New</span>' : ''}</button>`;
       }).join('');
     }
     document.getElementById('paid-off').addEventListener('click', (e) => {
-      const li = e.target.closest('li[data-po]');
-      if (li) showCelebration([paidOffList[Number(li.dataset.po)]]);
+      const b = e.target.closest('button[data-po]');
+      if (b) showCelebration([paidOffList[Number(b.dataset.po)]]);
     });
     document.getElementById('paid-off-replay').addEventListener('click', () => {
       const recent = paidOffList.filter((i) => isRecent(i, paidOffToday));
@@ -712,6 +952,24 @@
       const fresh = newlyPaidOff(list, today);
       if (fresh.length) showCelebration(fresh);
     }
+    // The celebration's "What it buys you", once ?action=impact answers.
+    async function fillBuys(el, ids) {
+      if (!ids.length) return;
+      try { await loadImpacts([ids]); } catch (_) { return; }
+      const imp = impactFor(ids);
+      if (!imp || !el.isConnected) return;
+      const box = el.querySelector('.po-buys');
+      const wk = box.querySelector('[data-k="weekly"]');
+      const so = box.querySelector('[data-k="sooner"]');
+      if (imp.weekly) { wk.querySelector('b').textContent = `+${short(imp.weekly)} a week`; wk.hidden = false; }
+      if (imp.soonerDays > 0) {
+        so.querySelector('b').textContent = weeksText(imp.soonerDays);
+        so.querySelector('span').textContent = `${monthLabel(imp.debtFreeWithout.slice(0, 7))} → ${monthLabel(imp.debtFreeWith.slice(0, 7))}`;
+        so.hidden = false;
+      }
+      box.hidden = wk.hidden && so.hidden;
+    }
+
     // Shows the panel for `fresh`; closing it marks them celebrated, so a
     // replay also counts as seen.
     function showCelebration(fresh) {
@@ -731,6 +989,10 @@
         : `<div class="po-name">${fresh.length} installments</div>
           <ul class="po-list">${fresh.map((i) => `<li><span><span class="po-check">✓</span>${esc(i.name)}</span><span>+${esc(formatIDR(i.amount))}</span></li>`).join('')}</ul>`}
         <div class="po-freed">+${esc(formatIDR(freed))}/mo${one ? ` from ${esc(monthLabel(one.freedFrom))}` : ''}</div>
+        <div class="po-buys" hidden><div class="k">What it buys you</div>
+          <div class="it" data-k="weekly" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="4" width="16" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M2 8h16M6 2v4M14 2v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><div><b></b><span>day-to-day allowance</span></div></div>
+          <div class="it" data-k="sooner" hidden><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 18V3M4 3h11l-2.5 3.5L15 10H4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><div><b></b><span></span></div></div>
+        </div>
         <button type="button" class="po-ok">Nice</button>
       </div>`;
       document.body.appendChild(el);
@@ -744,6 +1006,7 @@
       document.addEventListener('keydown', onKey);
       el.addEventListener('click', (e) => { if (e.target === el || e.target.classList.contains('po-ok')) close(); });
       el.querySelector('.po-ok').focus();
+      fillBuys(el, groupIds(fresh));
       if (navigator.vibrate) navigator.vibrate([25, 60, 40, 60, 90]);
       if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) confetti(el.querySelector('canvas'));
     }
@@ -817,7 +1080,7 @@
         renderNotices(p);
         renderCycle(p.cycle);
         renderCommitments(p.commitments);
-        renderOutlook(p.outlook, p.salarySet);
+        renderOutlook(p);
         renderPaidOff(p.outlook.paidOff, p.today);
         // ?celebrate=<key>[,<key>…] (Home's banner, the paid-off push) plays those;
         // otherwise anything not celebrated yet on this device.
