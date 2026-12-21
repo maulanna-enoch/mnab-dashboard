@@ -51,17 +51,18 @@
 // on their date, each line `hole: true`; `hole` totals them and each
 // category says how much of it was (`holeAmount`).
 //
-// Spread expenses (api/_lib/week.js spreadExpenseLines): since Dec 2026 a
-// spread purchase's weekly parts come off each week's allowance and are not
-// spending, exactly as the weekly budget counts them -- so they're left out
-// of the totals, categories, payees and category detail. `spread.expenses`
-// says how much came off this period's allowance; ?action=allowance
+// Spread expenses (api/_lib/week.js spreadExpenseLines): a spread purchase's
+// part 1 is spending in the week it was bought; its later parts come off
+// each later week's allowance and are not spending (isSpreadDeduction),
+// exactly as the weekly budget counts them -- so they're left out of the
+// totals, categories, payees and category detail. `spread.expenses` says
+// how much came off this period's allowance; ?action=allowance
 // (api/_lib/allowance.js) lists them.
 //
 // Pure functions only; the endpoint is
 // GET /api/cashflow-summary?action=where (api/cashflow-summary.js).
 
-const { variableLines, spreadExpenseLines, spreadBoosts, boostForWeek, weekStartFor, jakartaToday, dayFromIso, isoFromDay, MAX_SPREAD_WEEKS } = require('./week');
+const { variableLines, spreadExpenseLines, isSpreadDeduction, spreadBoosts, boostForWeek, weekStartFor, jakartaToday, dayFromIso, isoFromDay, MAX_SPREAD_WEEKS } = require('./week');
 const { cycleOfDay, paydayOf, addMonths: addCycles, monthLabel } = require('./envelopes');
 
 const UNCATEGORISED = 'Uncategorised';
@@ -183,8 +184,8 @@ function computeWhere(rows, settings, options = {}) {
     else budgetRaw.push(l);
   });
   const splitLines = spreadExpenseLines(budgetRaw, weekStartIndex);
-  const all = splitLines.filter((l) => !l.spread);
-  const spreadParts = splitLines.filter((l) => l.spread);
+  const all = splitLines.filter((l) => !isSpreadDeduction(l));
+  const spreadParts = splitLines.filter(isSpreadDeduction);
   // Every line, budget (spread) and envelope, already tagged.
   const everything = all.concat(envAll);
   // What the period counts: a week, the weekly budget's lines; a month,

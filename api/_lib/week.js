@@ -48,13 +48,15 @@
 //     flagged `spreadCarried`. Only weekly-budget lines spread: a line paid
 //     from an envelope counts there whole, on its date. Each part carries
 //     `spread: { weeks, weekNumber, total, remaining, lastWeekEnds }`.
-//     Since Dec 2026 a spread part is NOT spending: it comes off the week's
-//     allowance instead (`spreadOut`), the mirror of spread income adding
-//     to it. available = max(0, allowance + boost + carry-in) - spreadOut,
-//     and `spent` / `transactions` hold the other lines only, so `left`,
-//     rollover, `kept` and the streak come out exactly as before. The
-//     current week lists its parts in `spreadExpenses` and reports parts
-//     still to come as `spreadAhead`.
+//     Part 1 is ordinary spending in the purchase week (in `spent` and
+//     `transactions`, with its `spread` info). Each later part is NOT
+//     spending: it comes off that week's allowance instead (`spreadOut`),
+//     the mirror of spread income adding to it -- a week pays only for what
+//     earlier weeks bought (isSpreadDeduction). available = max(0, allowance
+//     + boost + carry-in) - spreadOut, so `left`, rollover, `kept` and the
+//     streak come out exactly as when every part counted as spending. The
+//     current week lists its deductions in `spreadExpenses` and reports
+//     parts still to come as `spreadAhead`.
 //
 // Dates are handled as whole day numbers (days since 1970-01-01) built from
 // date parts -- never toISOString() on a local Date, which shifts WIB dates
@@ -236,6 +238,13 @@ function spreadExpenseLines(lines, weekStartIndex) {
   return out;
 }
 
+// A spread-expense part that comes off its week's allowance: parts 2..N.
+// Part 1 is spending in the week it was bought (Dec 2026: a week's
+// deductions are only what earlier weeks bought).
+function isSpreadDeduction(l) {
+  return !!(l.spread && l.spreadCarried);
+}
+
 // Today's soft budget: the per-day figure as it stood at the end of
 // yesterday -- (available - spent before today) / days left, today
 // included -- so it holds still all day instead of dropping with each
@@ -335,10 +344,11 @@ function computeWeek(rows, settings, options = {}) {
     if (env) envelopeLines.push({ ...l, envelope: env });
     else budgetLines.push(l);
   });
-  // Spread-expense parts come off the allowance; the rest is spending.
+  // Later spread-expense parts come off their week's allowance; the rest
+  // (part 1 included) is spending.
   const split = spreadExpenseLines(budgetLines, weekStartIndex);
-  const lines = split.filter((l) => !l.spread);
-  const spreadParts = split.filter((l) => l.spread);
+  const lines = split.filter((l) => !isSpreadDeduction(l));
+  const spreadParts = split.filter(isSpreadDeduction);
   const allowanceFor = typeof options.allowanceFor === 'function' ? options.allowanceFor : null;
   const boosts = spreadBoosts(rows, weekStartIndex);
   if (undatedCount) warnings.push(`${undatedCount} Variable transaction(s) have no date and aren't counted in any week.`);
@@ -464,6 +474,7 @@ module.exports = {
   spreadBoosts,
   boostForWeek,
   spreadExpenseLines,
+  isSpreadDeduction,
   spreadPartInfo,
   parseSpreadWeeks,
   MAX_SPREAD_WEEKS,
