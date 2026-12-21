@@ -16,6 +16,8 @@
  *
  * RULES, first match wins:
  *   1. Transfer = TRUE              -> Transfer   (Kind Rule "transfer")
+ *      the paying leg of a move into an investment account -> Variable
+ *      (Kind Rule "invest"), or the Kind picked by hand (Kind Rule "manual")
  *   2. Income                       -> Income     ("income")
  *      with a spending category     -> Variable   ("offset")
  *   3. Kind set by hand             -> as set     ("manual")
@@ -105,7 +107,16 @@ function kinds_isManual_(storedKind, storedRule) {
  */
 function kinds_classify_(f, payeeKinds) {
   f = f || {};
-  if (f.isTransfer) return { kind: 'Transfer', rule: 'transfer' };
+  if (f.isTransfer) {
+    // investOut: see kinds_investLegs_(). undefined = not looked up: a Kind
+    // picked by hand on a transfer row is kept (the dashboard recomputes).
+    if (f.investOut !== false) {
+      var picked = kinds_manualTransfer_(f.storedKind, f.storedRule);
+      if (picked) return { kind: picked, rule: 'manual' };
+    }
+    if (f.investOut) return { kind: 'Variable', rule: 'invest' };
+    return { kind: 'Transfer', rule: 'transfer' };
+  }
   if (f.type === 'Income') return f.offset ? { kind: 'Variable', rule: 'offset' } : { kind: 'Income', rule: 'income' };
   if (kinds_isManual_(f.storedKind, f.storedRule)) {
     return { kind: kinds_normalize_(f.storedKind, KINDS_SPENDING), rule: 'manual' };
@@ -115,6 +126,47 @@ function kinds_classify_(f, payeeKinds) {
   var key = String(f.payee || '').trim().toLowerCase();
   if (payeeKinds && key && payeeKinds[key]) return { kind: payeeKinds[key], rule: 'payee' };
   return { kind: 'Variable', rule: 'default' };
+}
+
+// A transfer row's hand-picked Kind (Kind Rule "manual" only).
+function kinds_manualTransfer_(storedKind, storedRule) {
+  if (String(storedRule === null || storedRule === undefined ? '' : storedRule).trim().toLowerCase() !== 'manual') return null;
+  var k = kinds_normalize_(storedKind);
+  return k && k !== 'Income' ? k : null;
+}
+
+/**
+ * Which rows are the paying leg (Expense, not on an investment account) of
+ * a transfer into an investment account (Accounts Type contains "invest"):
+ * the other leg has the same Payment ID, else the payee is
+ * "Transfer to <account>". Returns an array of booleans, one per row.
+ * Mirrors markInvestLegs() in api/_lib/kinds.js.
+ */
+function kinds_investLegs_(rows) {
+  var out = rows.map(function () { return false; });
+  var acc = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Accounts');
+  if (!acc || acc.getLastRow() < 2) return out;
+  var invest = {};
+  acc.getRange(2, 1, acc.getLastRow() - 1, 2).getValues().forEach(function (a) {
+    if (a[0] && /invest/i.test(String(a[1] || ''))) invest[String(a[0]).trim().toLowerCase()] = true;
+  });
+  if (!Object.keys(invest).length) return out;
+  var byPid = {};
+  rows.forEach(function (r, i) {
+    if (r.isTransfer && r.type === 'Income' && r.pid) byPid[r.pid] = (byPid[r.pid] || []).concat([i]);
+  });
+  rows.forEach(function (r, i) {
+    var sof = String(r.sof || '').trim().toLowerCase();
+    if (!r.isTransfer || r.type === 'Income' || invest[sof]) return;
+    var others = (r.pid && byPid[r.pid]) || [];
+    if (others.length) {
+      out[i] = !!invest[String(rows[others[0]].sof || '').trim().toLowerCase()];
+      return;
+    }
+    var m = /^\s*(?:transfer|payment)\s+to\s+(.+?)\s*$/i.exec(String(r.payee || ''));
+    out[i] = !!(m && invest[m[1].toLowerCase()]);
+  });
+  return out;
 }
 
 function kinds_truthy_(v) {
@@ -223,6 +275,15 @@ function kinds_plan_(sheet, payeeKinds) {
   function get(r, h) { return h && h in col ? r[col[h]] : ''; }
   // Income rows need their category: a spending one makes them Variable.
   var catCtx = typeof categories_classify_ === 'function' && 'Category' in col ? categories_context_() : null;
+  var investOut = kinds_investLegs_(values.map(function (r) {
+    return {
+      type: String(get(r, 'Income/Expense')).trim() === 'Income' ? 'Income' : 'Expense',
+      isTransfer: kinds_truthy_(get(r, 'Transfer')),
+      pid: String(get(r, 'Payment ID') || '').trim(),
+      sof: get(r, 'SOF'),
+      payee: payeeHeader ? String(r[col[payeeHeader]] || '').trim() : ''
+    };
+  }));
 
   values.forEach(function (r, i) {
     var storedKind = r[kindCol];
@@ -243,6 +304,7 @@ function kinds_plan_(sheet, payeeKinds) {
     var res = kinds_classify_({
       type: type,
       isTransfer: isTransfer,
+      investOut: investOut[i],
       billId: get(r, BILL_ID_COLUMN_NAME),
       notes: get(r, 'Notes'),
       payee: payee,

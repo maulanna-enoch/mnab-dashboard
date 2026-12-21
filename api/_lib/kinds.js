@@ -15,6 +15,10 @@
 //
 // Rules, first match wins:
 //   1. Transfer flag             -> Transfer   (rule "transfer")
+//      the paying leg of a move
+//      into an investment account -> Variable  (rule "invest"), or the
+//                                     Kind picked by hand (Variable /
+//                                     Fixed / Transfer, rule "manual")
 //   2. Income                    -> Income     (rule "income")
 //      with a spending category  -> Variable   (rule "offset")
 //   3. Kind set by hand          -> as set     (rule "manual")
@@ -78,6 +82,41 @@ function isManualKind(storedKind, storedRule) {
   return rule === '' || rule === 'manual';
 }
 
+// A transfer row's hand-picked Kind: only with Kind Rule "manual" (a
+// blank rule there is the old automatic "Transfer").
+function manualTransferKind(storedKind, storedRule) {
+  const rule = String(storedRule == null ? '' : storedRule).trim().toLowerCase();
+  if (rule !== 'manual') return null;
+  const k = normalizeKind(storedKind);
+  return k && k !== 'Income' ? k : null;
+}
+
+// Sets r.investOut on every row: true on the Expense leg, on a cash, bank
+// or card account, of a transfer whose other leg (same Payment ID) is on an
+// investment account (Accounts Type contains "invest"); false otherwise.
+// A leg with no partner row falls back to its payee ("Transfer to <acct>").
+// accounts: [{ name, type }]. Returns rows.
+function markInvestLegs(rows, accounts) {
+  const invest = new Set((accounts || [])
+    .filter((a) => /invest/i.test(String(a.type || '')))
+    .map((a) => normalizePayeeKey(a.name)));
+  const byPid = new Map();
+  (rows || []).forEach((r) => {
+    if (!r.isTransfer || !r.paymentId) return;
+    if (!byPid.has(r.paymentId)) byPid.set(r.paymentId, []);
+    byPid.get(r.paymentId).push(r);
+  });
+  (rows || []).forEach((r) => {
+    r.investOut = false;
+    if (!invest.size || !r.isTransfer || r.type === 'Income' || invest.has(normalizePayeeKey(r.sof))) return;
+    const other = (byPid.get(r.paymentId) || []).find((o) => o !== r && o.type === 'Income');
+    if (other) { r.investOut = invest.has(normalizePayeeKey(other.sof)); return; }
+    const m = /^\s*(?:transfer|payment)\s+to\s+(.+?)\s*$/i.exec(String(r.payee || ''));
+    r.investOut = !!(m && invest.has(normalizePayeeKey(m[1])));
+  });
+  return rows;
+}
+
 function normalizePayeeKey(name) {
   return String(name || '').trim().toLowerCase();
 }
@@ -89,9 +128,21 @@ function normalizePayeeKey(name) {
 //   leave it out and an Income row reads Income, as before.
 // payeeKinds: { lowercasedPayee: 'Fixed' | 'Variable' } (optional)
 // Returns { kind, rule }.
+// investOut: this row is the paying leg (Expense, cash/bank/card) of a
+//   transfer into an investment account (markInvestLegs()). true -> rule
+//   "invest"; false -> a plain transfer; undefined (a save path that didn't
+//   look) -> a Kind picked by hand on a transfer row is kept as is, so it
+//   gets written; readers recompute with the real flag.
 function classifyKind(fields, payeeKinds) {
   const f = fields || {};
-  if (f.isTransfer) return { kind: 'Transfer', rule: 'transfer' };
+  if (f.isTransfer) {
+    if (f.investOut !== false) {
+      const picked = manualTransferKind(f.storedKind, f.storedRule);
+      if (picked) return { kind: picked, rule: 'manual' };
+    }
+    if (f.investOut) return { kind: 'Variable', rule: 'invest' };
+    return { kind: 'Transfer', rule: 'transfer' };
+  }
   if (f.type === 'Income') return f.offset ? { kind: 'Variable', rule: 'offset' } : { kind: 'Income', rule: 'income' };
   if (isManualKind(f.storedKind, f.storedRule)) {
     return { kind: normalizeSpendingKind(f.storedKind), rule: 'manual' };
@@ -120,13 +171,17 @@ function payeeKindMap(payeeRows) {
 //   neither                 -> keep whatever the row had (an inline edit,
 //                              swipe-to-clear etc. never mentions Kind)
 // existing: { storedKind, storedRule } of the row being edited (add: none).
+const f0 = (x) => x || {};
 function kindForSave(fields, request, existing, payeeKinds) {
   const req = request || {};
   const ex = existing || {};
   let storedKind = ex.storedKind || null;
   let storedRule = ex.storedRule || null;
-  if (req.kindManual === true && normalizeSpendingKind(req.kind)) {
-    storedKind = normalizeSpendingKind(req.kind);
+  const picked = f0(fields).isTransfer
+    ? (normalizeKind(req.kind) !== 'Income' ? normalizeKind(req.kind) : null)
+    : normalizeSpendingKind(req.kind);
+  if (req.kindManual === true && picked) {
+    storedKind = picked;
     storedRule = 'manual';
   } else if (req.kindManual === false) {
     storedKind = null;
@@ -156,10 +211,12 @@ function planBulkKind(rows, rowNumbers, choice, payeeKinds) {
     seen.add(n);
     const r = byRow.get(n);
     if (!r) { missing.push(n); return; }
-    if (r.isTransfer || r.type === 'Income') { skipped.push(n); return; }
+    // A transfer into an investment account counts like spending, so it
+    // can be set too (markInvestLegs() must have run on rows).
+    if ((r.isTransfer && !r.investOut) || r.type === 'Income') { skipped.push(n); return; }
     const request = pick === 'auto' ? { kindManual: false } : { kindManual: true, kind: pick };
     const { kind, rule } = kindForSave(
-      { type: r.type, isTransfer: r.isTransfer, billId: r.billId, notes: r.notes, payee: r.payee },
+      { type: r.type, isTransfer: r.isTransfer, investOut: r.investOut, billId: r.billId, notes: r.notes, payee: r.payee },
       request,
       { storedKind: r.storedKind, storedRule: r.storedKindRule },
       payeeKinds,
@@ -215,6 +272,7 @@ module.exports = {
   normalizeBillId,
   isManualKind,
   classifyKind,
+  markInvestLegs,
   kindForSave,
   planBulkKind,
   payeeKindMap,

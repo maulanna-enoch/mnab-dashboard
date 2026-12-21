@@ -195,6 +195,7 @@
                 <div class="txf-toggle-row txf-kind-toggle" id="txf-kind-toggle">
                   <button type="button" class="txf-toggle-btn" data-kind="Variable">Variable</button>
                   <button type="button" class="txf-toggle-btn" data-kind="Fixed">Fixed</button>
+                  <button type="button" class="txf-toggle-btn" data-kind="Transfer" style="display:none;">Transfer</button>
                 </div>
                 <div class="txf-kind-hint" id="txf-kind-hint"></div>
               </div>
@@ -801,7 +802,14 @@
     return billRegistry.find((b) => b.id === id) || null;
   }
 
+  // Editing the paying leg of a transfer into an investment account: its
+  // Kind is Variable (rule "invest") or Transfer, picked here.
+  function investLegEdit() {
+    const txn = state.editingRow !== null ? state.editingTxn : null;
+    return !!(txn && txn.transfer && txn.investOut && !isTransferMode());
+  }
   function autoKind() {
+    if (investLegEdit()) return { kind: 'Variable', rule: 'invest' };
     if (state.billId) return { kind: 'Fixed', rule: 'bill' };
     if (/^\s*auto-insert\b/i.test(state.notesEl.value)) return { kind: 'Fixed', rule: 'auto-insert' };
     const key = state.payeeEl.value.trim().toLowerCase();
@@ -823,9 +831,12 @@
   function staticKind() {
     const mode = getToggle('txf-type-toggle', 'type');
     if (mode === 'Transfer') {
+      const side = investSide();
+      if (side && side.type === 'Buy') return { kind: 'Variable', transferLeg: true, why: 'Into an investment account: counts toward the weekly budget.' };
       return { kind: 'Transfer', why: 'Money moving between your own accounts.' };
     }
     const txn = state.editingRow !== null ? state.editingTxn : null;
+    if (investLegEdit()) return null; // Variable / Transfer toggle
     if (txn && txn.transfer) {
       return { kind: 'Transfer', why: 'This row is one leg of a transfer (its Transfer flag is on), so it’s never spending.' };
     }
@@ -955,7 +966,7 @@
   }
   function renderSteal() {
     if (!state || !state.stealGroup) return;
-    const show = isSpreadableExpense() && !splitActive();
+    const show = isSpreadableExpense() && !splitActive() && !investLegEdit();
     state.stealGroup.style.display = show ? '' : 'none';
     if (!show) return;
     state.stealCb.checked = state.stealOn;
@@ -1004,7 +1015,7 @@
       setHtml(state.kindStaticEl, `<span class="txf-kind-pill txf-kind-pill-${fixedKind.kind.toLowerCase()}">${fixedKind.kind}</span>`);
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
-      setHtml(state.kindHintEl, fixedKind.offset
+      setHtml(state.kindHintEl, fixedKind.offset || fixedKind.transferLeg
         ? escapeHtml(fixedKind.why)
         : (fixedKind.kind === 'Income' && state.spreadOn
           ? 'Not spending. While spread (below), it adds to the weekly budget.'
@@ -1012,7 +1023,17 @@
       return;
     }
     const eff = effectiveKind();
+    const investLeg = investLegEdit();
+    state.kindToggle.querySelector('[data-kind="Fixed"]').style.display = investLeg ? 'none' : '';
+    state.kindToggle.querySelector('[data-kind="Transfer"]').style.display = investLeg ? '' : 'none';
     setToggle('txf-kind-toggle', 'kind', eff.kind);
+    if (investLeg) {
+      setHtml(state.billSuggestEl, '');
+      state.billSuggestEl.style.display = 'none';
+      const reset = eff.rule === 'manual' ? ' <button type="button" class="txf-link-btn" data-kind-action="auto">Use automatic</button>' : '';
+      setHtml(state.kindHintEl, (eff.kind === 'Transfer' ? 'Not counted in the weekly allowance.' : 'Into an investment account: counts toward the weekly allowance.') + reset);
+      return;
+    }
 
     // Bill link line: the linked bill (with Unlink), or a suggestion.
     const linked = state.billId ? billById(state.billId) : null;
@@ -1153,7 +1174,7 @@
     if (!state.catGroup) return;
     const CUI = global.CategoryUI;
     const kindNow = staticKind();
-    if (!CUI || (kindNow && kindNow.kind === 'Transfer')) {
+    if (!CUI || investLegEdit() || (kindNow && (kindNow.kind === 'Transfer' || kindNow.transferLeg))) {
       state.catGroup.style.display = 'none';
       return;
     }
@@ -1651,14 +1672,18 @@
     const from = state.sofEl.value;
     const to = state.transferToEl.value;
     renderInvest();
+    renderKind(); // into an investment account reads Variable
     if (!from || !to) {
       state.transferHintEl.innerHTML = '';
       state.transferHintEl.style.display = 'none';
       return;
     }
+    const buy = investSide();
     const lines = [
       `Adds money going out of <b>${escapeHtml(from)}</b> and the same amount coming into <b>${escapeHtml(to)}</b>.`,
-      'Both are marked as a transfer, so this doesn’t count as spending or income.',
+      buy && buy.type === 'Buy'
+        ? `Counts toward the weekly budget (Variable). Change it from the ${escapeHtml(from)} entry’s Kind.`
+        : 'Both are marked as a transfer, so this doesn’t count as spending or income.',
     ];
     const toAcct = accountByName(to);
     if (toAcct && !isCashAccountType(toAcct.type)) {
@@ -1987,7 +2012,7 @@
     state.kindTouched = false;
     state.billId = isEditOpen && txn.billId ? txn.billId : '';
     state.billIdOriginal = state.billId;
-    state.kindManual = !!(isEditOpen && txn.kindRule === 'manual' && (txn.kind === 'Fixed' || txn.kind === 'Variable'));
+    state.kindManual = !!(isEditOpen && txn.kindRule === 'manual' && (txn.kind === 'Fixed' || txn.kind === 'Variable' || (txn.kind === 'Transfer' && txn.investOut)));
     state.kindChoice = state.kindManual ? txn.kind : 'Variable';
     state.catTouched = false;
     state.catManual = !!(isEditOpen && txn.categoryRule === 'manual' && txn.category);

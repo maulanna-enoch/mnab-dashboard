@@ -48,7 +48,7 @@ const {
 } = require('./_lib/sheets');
 const { attachSplits, splitForList } = require('./_lib/splits');
 const { buildCategoryContext, DEFAULT_CATEGORIES } = require('./_lib/categories');
-const { classifyKind, payeeKindMap } = require('./_lib/kinds');
+const { classifyKind, payeeKindMap, markInvestLegs } = require('./_lib/kinds');
 const investments = require('./_lib/investments');
 
 // A Transfer (or Convert to transfer) to or from an investment account can
@@ -905,6 +905,7 @@ function kindFields(r, payeeKinds, categoryCtx) {
     offset,
     type: r.type,
     isTransfer: r.isTransfer,
+    investOut: r.investOut,
     billId: r.billId,
     notes: r.notes,
     payee: r.payee,
@@ -946,6 +947,7 @@ async function actionDetail(query, res) {
     // Split lines, best-effort too: without them a split row shows whole.
     fetchSplitRows(sheets).catch(() => null),
   ]);
+  markInvestLegs(txnRows, accounts);
   const payeeKinds = payeeKindMap(payeeRows);
   const categoryCtx = buildCategoryContext(catRows.categories, payeeRows, billCategoryMap(billRows));
   const rows = txnRows

@@ -45,6 +45,7 @@
     payee: 'from the payee’s Kind',
     default: 'automatic',
     transfer: 'marked as a transfer',
+    invest: 'into an investment account, counted as spending',
     income: 'income',
     offset: 'income with a spending category, taken off spending',
   };
@@ -217,7 +218,11 @@
   //   spread: the spread choices (Expense rows; plain Income starts at 1)
   function quickOptions(txn) {
     const d = describe(txn);
-    if (!d || txn.transfer || d.kind === 'Transfer') return null;
+    if (!d) return null;
+    // The paying leg of a transfer into an investment account: counts as
+    // Variable by default; can be taken out of the budget (Transfer).
+    if (txn.transfer && txn.investOut) return { kinds: true, hole: false, spread: QUICK_SPREAD, income: false, invest: true };
+    if (txn.transfer || d.kind === 'Transfer') return null;
     if (validSplit(txn)) return null;
     if (txn.type === 'Income') {
       if (d.kind !== 'Income') return null; // an offset: its category decides
@@ -252,7 +257,7 @@
     const isVar = d.kind === 'Variable';
     const budget = budgetOf(txn);
     const live = opts.income || isVar; // the budget choice only applies to these
-    const cur = !live ? 'fixed' : budget; // the one row that's on
+    const cur = d.kind === 'Transfer' ? 'transfer' : !live ? 'fixed' : budget; // the one row that's on
     const item = (attrs, label, on, key, sub) =>
       `<button type="button" class="knd-qm-opt knd-qm-item${on ? ' on' : ''}" ${attrs} aria-pressed="${on ? 'true' : 'false'}"${key ? ` aria-keyshortcuts="${key}"` : ''}>` +
       `<span class="knd-qm-dot" aria-hidden="true"></span><span class="knd-qm-text">${label}${sub ? ` <span class="knd-qm-sub">${sub}</span>` : ''}</span>` +
@@ -267,7 +272,13 @@
       weeks.map((n) => `<button type="button" class="knd-qm-opt knd-qm-wk${cur === n ? ' on' : ''}" data-qm-budget="${n}" aria-pressed="${cur === n}" aria-label="Spread over ${n} week${n === 1 ? '' : 's'}">${n}</button>`).join('') +
       '</span><kbd class="knd-qm-key">S</kbd></div>';
     let html = '';
-    if (opts.income) {
+    if (opts.invest) {
+      html += item('data-qm-budget="normal"', 'This week', cur === 'normal', 'w', 'Variable') +
+        spreadRow +
+        '<div class="knd-qm-sep" role="separator"></div>' +
+        item('data-qm-kind="Transfer"', 'Transfer', cur === 'transfer', 't', 'not in the budget');
+      if (d.manual) html += item('data-qm-kind="auto"', 'Reset to automatic', false, 'a');
+    } else if (opts.income) {
       html += item('data-qm-budget="normal"', 'Not in the weekly budget', cur === 'normal', 'w') + spreadRow;
     } else {
       html += item('data-qm-budget="normal"', 'This week', cur === 'normal', 'w', 'Variable') +
@@ -331,7 +342,7 @@
         const k = e.key;
         if (k === 'Escape') { e.preventDefault(); e.stopPropagation(); close(null); return; }
         if (k.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); showWeeks(); return; }
-        const map = { f: '[data-qm-kind="Fixed"]', a: '[data-qm-kind="auto"]', w: '[data-qm-budget="normal"]', h: '[data-qm-budget="hole"]' };
+        const map = { f: '[data-qm-kind="Fixed"]', t: '[data-qm-kind="Transfer"]', a: '[data-qm-kind="auto"]', w: '[data-qm-budget="normal"]', h: '[data-qm-budget="hole"]' };
         const sel = map[k.toLowerCase()];
         if (sel) {
           const b = el.querySelector(sel);
@@ -402,7 +413,7 @@
         out.kindManual = true;
         out.kind = pick.kind;
       }
-      if (pick.kind === 'Fixed') {
+      if (pick.kind === 'Fixed' || pick.kind === 'Transfer') {
         if (hadSteal) out.steal = false;
         if (hadSpread) out.spreadWeeks = null;
       }
