@@ -10,6 +10,7 @@ const {
   KIND_RULE_COLUMN,
   BILL_ID_COLUMN,
   classifyKind,
+  markInvestLegs,
   payeeKindMap,
   normalizeSpendingKind,
 } = require('./kinds');
@@ -362,6 +363,7 @@ function classifyTransactionRow(r, payeeKinds, offset) {
     offset: !!offset,
     type: r.type,
     isTransfer: r.isTransfer,
+    investOut: r.investOut,
     billId: r.billId,
     notes: r.notes,
     payee: r.payee,
@@ -402,17 +404,22 @@ function billCategoryMap(billRows) {
 // small reads, in parallel: the Payees tab (Kind and Category defaults),
 // the Categories tab and installmentsbills (bill categories).
 async function fetchClassifiedTransactionRows() {
-  const [rows, payees, cats, bills] = await Promise.all([
+  const [rows, payees, cats, bills, accounts] = await Promise.all([
     fetchTransactionRows(),
     fetchPayeeRows(),
     fetchCategoryRows(),
     fetchInstallmentRows(),
+    fetchAccountRows(),
   ]);
-  return classifyRows(rows, payees, cats, bills).rows;
+  return classifyRows(rows, payees, cats, bills, accounts).rows;
 }
 
 // Adds Kind and Category to every row (in place). Returns { rows, ctx }.
-function classifyRows(rows, payees, cats, bills) {
+// accounts (optional): marks the paying legs of transfers into investment
+// accounts, which count as Variable (markInvestLegs in kinds.js).
+const INVEST_CATEGORY = 'Investing';
+function classifyRows(rows, payees, cats, bills, accounts) {
+  if (accounts) markInvestLegs(rows, accounts);
   const payeeKinds = payeeKindMap(payees);
   const ctx = buildCategoryContext(cats.categories, payees, billCategoryMap(bills));
   rows.forEach((r) => {
@@ -426,6 +433,14 @@ function classifyRows(rows, payees, cats, bills) {
     const { kind, rule } = classifyTransactionRow(r, payeeKinds, cat.offset);
     r.kind = kind;
     r.kindRule = rule;
+    // A transfer into an investment account counted as spending has no
+    // category of its own (transfers get none): give it one, so Where it
+    // went doesn't list it as Uncategorised.
+    if (r.isTransfer && r.investOut && kind !== 'Transfer' && !r.category) {
+      r.category = INVEST_CATEGORY;
+      r.categoryGroup = 'Savings';
+      r.categoryRule = 'invest';
+    }
   });
   return { rows, ctx };
 }
@@ -454,14 +469,15 @@ async function fetchSplitRows(sheetsClient) {
 // rows are the ledger view (one per transactions row); pass them through
 // expandSplitRows() for the budget view.
 async function fetchClassifiedTransactionRowsWithSplits() {
-  const [rows, payees, cats, bills, splits] = await Promise.all([
+  const [rows, payees, cats, bills, splits, accounts] = await Promise.all([
     fetchTransactionRows(),
     fetchPayeeRows(),
     fetchCategoryRows(),
     fetchInstallmentRows(),
     fetchSplitRows(),
+    fetchAccountRows(),
   ]);
-  const { ctx } = classifyRows(rows, payees, cats, bills);
+  const { ctx } = classifyRows(rows, payees, cats, bills, accounts);
   const { orphans } = attachSplits(rows, splits.byId, ctx);
   const splitWarnings = splits.warnings.slice();
   if (orphans.length) splitWarnings.push(`Split lines on the Splits tab point at an Inbox ID no transaction has: ${orphans.slice(0, 5).join(', ')}${orphans.length > 5 ? '…' : ''}.`);

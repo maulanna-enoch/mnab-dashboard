@@ -9,6 +9,7 @@ const {
   fetchPayeeRows,
   writeTransactionKind,
   fetchTransactionRows,
+  fetchAccountRows,
   ensureTransactionsColumns,
   fetchCategoryContext,
   fetchSplitRows,
@@ -20,7 +21,7 @@ const { readSaveContext, planCategoryForEdit, planKindForEdit, cellRanges, payee
 const { setCleared } = require('./_lib/cleared');
 const { parseSpreadWeeks } = require('./_lib/week');
 const { categoryForSave, planBulkCategory, CATEGORY_COLUMN, CATEGORY_RULE_COLUMN } = require('./_lib/categories');
-const { kindForSave, planBulkKind, payeeKindMap, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
+const { kindForSave, planBulkKind, payeeKindMap, markInvestLegs, normalizeBillId, KIND_COLUMN, KIND_RULE_COLUMN, BILL_ID_COLUMN } = require('./_lib/kinds');
 // Shared with the browser bulk bar so the confirm text and the server agree.
 const { canMatch, pickKeeper, resultingBillId } = require('../public/shared/txn-match.js');
 
@@ -38,11 +39,13 @@ async function setKindBulk(body) {
   }
   const sheets = getWriteSheetsClient();
   const spreadsheetId = process.env.SHEET_ID;
-  const [rows, payees, headerMap] = await Promise.all([
+  const [rows, payees, headerMap, accounts] = await Promise.all([
     fetchTransactionRows(),
     fetchPayeeRows(sheets),
     getHeaderMap(sheets, spreadsheetId, 'transactions'),
+    fetchAccountRows(),
   ]);
+  markInvestLegs(rows, accounts);
   let plan;
   try {
     plan = planBulkKind(rows, rowNumbers, body.kind, payeeKindMap(payees));

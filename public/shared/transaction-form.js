@@ -99,6 +99,10 @@
             </section>
 
             <section class="txf-panel" data-panel="account" aria-label="Account">
+              <div class="txf-acct-tabs" id="txf-acct-tabs" role="tablist">
+                <button type="button" role="tab" data-step="from"><span class="txf-acct-tab-l"></span><span class="txf-acct-tab-v"></span></button>
+                <button type="button" role="tab" data-step="to"><span class="txf-acct-tab-l"></span><span class="txf-acct-tab-v"></span></button>
+              </div>
               <label class="txf-field-label" id="txf-sof-label" for="txf-f-sof">Account</label>
               <div class="txf-opt-list" id="txf-sof-list" role="listbox" aria-labelledby="txf-sof-label"></div>
               <select id="txf-f-sof" class="txf-field txf-native-sof"></select>
@@ -191,6 +195,7 @@
                 <div class="txf-toggle-row txf-kind-toggle" id="txf-kind-toggle">
                   <button type="button" class="txf-toggle-btn" data-kind="Variable">Variable</button>
                   <button type="button" class="txf-toggle-btn" data-kind="Fixed">Fixed</button>
+                  <button type="button" class="txf-toggle-btn" data-kind="Transfer" style="display:none;">Transfer</button>
                 </div>
                 <div class="txf-kind-hint" id="txf-kind-hint"></div>
               </div>
@@ -797,7 +802,14 @@
     return billRegistry.find((b) => b.id === id) || null;
   }
 
+  // Editing the paying leg of a transfer into an investment account: its
+  // Kind is Variable (rule "invest") or Transfer, picked here.
+  function investLegEdit() {
+    const txn = state.editingRow !== null ? state.editingTxn : null;
+    return !!(txn && txn.transfer && txn.investOut && !isTransferMode());
+  }
   function autoKind() {
+    if (investLegEdit()) return { kind: 'Variable', rule: 'invest' };
     if (state.billId) return { kind: 'Fixed', rule: 'bill' };
     if (/^\s*auto-insert\b/i.test(state.notesEl.value)) return { kind: 'Fixed', rule: 'auto-insert' };
     const key = state.payeeEl.value.trim().toLowerCase();
@@ -819,9 +831,12 @@
   function staticKind() {
     const mode = getToggle('txf-type-toggle', 'type');
     if (mode === 'Transfer') {
+      const side = investSide();
+      if (side && side.type === 'Buy') return { kind: 'Variable', transferLeg: true, why: 'Into an investment account: counts toward the weekly budget.' };
       return { kind: 'Transfer', why: 'Money moving between your own accounts.' };
     }
     const txn = state.editingRow !== null ? state.editingTxn : null;
+    if (investLegEdit()) return null; // Variable / Transfer toggle
     if (txn && txn.transfer) {
       return { kind: 'Transfer', why: 'This row is one leg of a transfer (its Transfer flag is on), so it’s never spending.' };
     }
@@ -951,7 +966,7 @@
   }
   function renderSteal() {
     if (!state || !state.stealGroup) return;
-    const show = isSpreadableExpense() && !splitActive();
+    const show = isSpreadableExpense() && !splitActive() && !investLegEdit();
     state.stealGroup.style.display = show ? '' : 'none';
     if (!show) return;
     state.stealCb.checked = state.stealOn;
@@ -1000,7 +1015,7 @@
       setHtml(state.kindStaticEl, `<span class="txf-kind-pill txf-kind-pill-${fixedKind.kind.toLowerCase()}">${fixedKind.kind}</span>`);
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
-      setHtml(state.kindHintEl, fixedKind.offset
+      setHtml(state.kindHintEl, fixedKind.offset || fixedKind.transferLeg
         ? escapeHtml(fixedKind.why)
         : (fixedKind.kind === 'Income' && state.spreadOn
           ? 'Not spending. While spread (below), it adds to the weekly budget.'
@@ -1008,7 +1023,17 @@
       return;
     }
     const eff = effectiveKind();
+    const investLeg = investLegEdit();
+    state.kindToggle.querySelector('[data-kind="Fixed"]').style.display = investLeg ? 'none' : '';
+    state.kindToggle.querySelector('[data-kind="Transfer"]').style.display = investLeg ? '' : 'none';
     setToggle('txf-kind-toggle', 'kind', eff.kind);
+    if (investLeg) {
+      setHtml(state.billSuggestEl, '');
+      state.billSuggestEl.style.display = 'none';
+      const reset = eff.rule === 'manual' ? ' <button type="button" class="txf-link-btn" data-kind-action="auto">Use automatic</button>' : '';
+      setHtml(state.kindHintEl, (eff.kind === 'Transfer' ? 'Not counted in the weekly allowance.' : 'Into an investment account: counts toward the weekly allowance.') + reset);
+      return;
+    }
 
     // Bill link line: the linked bill (with Unlink), or a suggestion.
     const linked = state.billId ? billById(state.billId) : null;
@@ -1149,7 +1174,7 @@
     if (!state.catGroup) return;
     const CUI = global.CategoryUI;
     const kindNow = staticKind();
-    if (!CUI || (kindNow && kindNow.kind === 'Transfer')) {
+    if (!CUI || investLegEdit() || (kindNow && (kindNow.kind === 'Transfer' || kindNow.transferLeg))) {
       state.catGroup.style.display = 'none';
       return;
     }
@@ -1647,14 +1672,18 @@
     const from = state.sofEl.value;
     const to = state.transferToEl.value;
     renderInvest();
+    renderKind(); // into an investment account reads Variable
     if (!from || !to) {
       state.transferHintEl.innerHTML = '';
       state.transferHintEl.style.display = 'none';
       return;
     }
+    const buy = investSide();
     const lines = [
       `Adds money going out of <b>${escapeHtml(from)}</b> and the same amount coming into <b>${escapeHtml(to)}</b>.`,
-      'Both are marked as a transfer, so this doesn’t count as spending or income.',
+      buy && buy.type === 'Buy'
+        ? `Counts toward the weekly budget (Variable). Change it from the ${escapeHtml(from)} entry’s Kind.`
+        : 'Both are marked as a transfer, so this doesn’t count as spending or income.',
     ];
     const toAcct = accountByName(to);
     if (toAcct && !isCashAccountType(toAcct.type)) {
@@ -1983,7 +2012,7 @@
     state.kindTouched = false;
     state.billId = isEditOpen && txn.billId ? txn.billId : '';
     state.billIdOriginal = state.billId;
-    state.kindManual = !!(isEditOpen && txn.kindRule === 'manual' && (txn.kind === 'Fixed' || txn.kind === 'Variable'));
+    state.kindManual = !!(isEditOpen && txn.kindRule === 'manual' && (txn.kind === 'Fixed' || txn.kind === 'Variable' || (txn.kind === 'Transfer' && txn.investOut)));
     state.kindChoice = state.kindManual ? txn.kind : 'Variable';
     state.catTouched = false;
     state.catManual = !!(isEditOpen && txn.categoryRule === 'manual' && txn.category);
@@ -2224,6 +2253,12 @@
       b.classList.toggle('active', on);
       b.setAttribute('aria-expanded', on ? 'true' : 'false');
     });
+    if (name === 'account' && isTransferMode()) {
+      // Open on the side still to pick; Convert's own account is fixed.
+      const toFirst = isConvertMode() || (state.sofEl.value && !state.transferToEl.value);
+      state.acctStep = toFirst ? 'to' : 'from';
+      state.tray.classList.toggle('txf-step-to', toFirst);
+    }
     if (name === 'account') renderSofList();
     if (name === 'date') renderQuickDates();
     if (name === 'category') renderCatGrid();
@@ -2357,7 +2392,35 @@
   }
   function renderSofList() {
     setHtml(state.sofListEl, optListHtml(state.sofEl));
-    if (isTransferMode()) setHtml(state.toListEl, optListHtml(state.transferToEl));
+    if (isTransferMode()) {
+      setHtml(state.toListEl, optListHtml(state.transferToEl));
+      renderAcctTabs();
+    }
+  }
+
+  // Phones, Transfer: From and To are two tabs over one list at a time.
+  // Stacked, the To list started below every From account (10+ cards), out
+  // of sight in the short tray.
+  function setAcctStep(step) {
+    state.acctStep = step;
+    state.tray.classList.toggle('txf-step-to', step === 'to');
+    renderAcctTabs();
+    state.trayBody.scrollTop = 0;
+  }
+  function renderAcctTabs() {
+    const short = (t) => t.replace(/ account| \(this entry\)/g, '');
+    [[state.sofEl, state.sofLabel, 'from'], [state.transferToEl, state.transferToLabel, 'to']].forEach(([sel, lab, step]) => {
+      const b = state.acctTabsEl.querySelector(`[data-step="${step}"]`);
+      b.querySelector('.txf-acct-tab-l').textContent = short(lab.textContent);
+      b.querySelector('.txf-acct-tab-v').textContent = sel.value || 'Choose';
+      const on = state.acctStep === step;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  function onAcctTabClick(e) {
+    const b = e.target.closest('[data-step]');
+    if (b) setAcctStep(b.dataset.step);
   }
 
   function onSofListClick(e) {
@@ -2368,6 +2431,11 @@
     select.value = b.dataset.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
     renderSofList();
+    // Picked From with no To yet: on to the To tab.
+    if (isTransferMode() && select === state.sofEl && !state.transferToEl.value) {
+      setAcctStep('to');
+      return;
+    }
     // A transfer needs both accounts before going back to the keypad. One to
     // or from an investment account stays here: its "Also log a buy" block
     // (and units) sits under the lists.
@@ -2809,6 +2877,8 @@
       chipBtns: Array.from(rootEl.querySelectorAll('#txf-chips .txf-chip')),
       sofListEl: rootEl.querySelector('#txf-sof-list'),
       toListEl: rootEl.querySelector('#txf-to-list'),
+      acctTabsEl: rootEl.querySelector('#txf-acct-tabs'),
+      acctStep: 'from',
       quickDatesEl: rootEl.querySelector('#txf-quick-dates'),
       otherDateVal: rootEl.querySelector('#txf-other-date-val'),
       otherDateInput: rootEl.querySelector('#txf-other-date-input'),
@@ -3047,6 +3117,7 @@
     state.amountInput.addEventListener('keydown', () => { state.keypadFresh = false; state.amountInput.classList.remove('txf-amount-fresh'); });
     state.sofListEl.addEventListener('click', onSofListClick);
     state.toListEl.addEventListener('click', onSofListClick);
+    state.acctTabsEl.addEventListener('click', onAcctTabClick);
     state.quickDatesEl.addEventListener('click', onQuickDateClick);
     state.monthStepsEl.addEventListener('click', onMonthStepClick);
     state.otherDateInput.addEventListener('change', onOtherDateChange);

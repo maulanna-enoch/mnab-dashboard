@@ -35,6 +35,7 @@ module.exports = async (req, res) => {
         // rule that set it, and the Bill ID (Source ID) if any.
         kind: r.kind,
         kindRule: r.kindRule,
+        investOut: !!r.investOut,
         billId: r.billId,
         // Category system (C1): effective category, its group and the rule
         // that set it (see api/_lib/categories.js). category is null for
