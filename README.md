@@ -1,5 +1,7 @@
 # MNAB Dashboard
 
+Changing the UI? Read [`docs/design-guidelines.md`](docs/design-guidelines.md) first.
+
 A mobile-friendly dashboard. Pages:
 
 ### Home (`/`)
@@ -114,7 +116,10 @@ Debt Exit plan WS3. One request, `GET /api/installments-summary?action=page`
   first, Paid greyed out at the bottom. A cash bill is paid when a
   non-Pending transaction carries its Bill ID (`Source ID`) between the
   previous and next due date; amount mismatches and auto-inserted rows still
-  waiting to be confirmed are flagged.
+  waiting to be confirmed are flagged. A statement that hasn't closed is an
+  estimate: charges so far plus the bills still expected on it, never less
+  than the bills listed on it. Bills land on a statement by their rows' SOF
+  and Month, the same rule as its amount.
 - **Commitments** — what you're signed up for, by how it's paid: *From
   cash*, then one card per credit card with its bills and cicilan and its
   recent statements. A row is "on a card" when its SOF is a credit card

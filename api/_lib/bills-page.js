@@ -32,9 +32,9 @@
 // A cash item counts as paid for one due date when a transaction carries
 // its Bill ID (Source ID), isn't Pending (an auto-inserted row stays Pending
 // until you confirm it), and is dated after the previous due date and before
-// the next one -- so an early or a late payment both count. A card item is
-// "charged" by the same test around its charge date. Card statements come
-// from api/_lib/statements.js.
+// the next one -- so an early or a late payment both count. A card item goes
+// by its rows' SOF and billing Month instead (see statementContents), the
+// same rule as the statement's amount in api/_lib/statements.js.
 //
 // An unpaid cash bill also carries `payTxn` when that window holds a still-
 // Pending auto-insert row: the page's Pay button opens that row (dated
@@ -114,15 +114,6 @@ function dueDateInCycle(day, cycle) {
   if (a >= cycle.start && a < cycle.payroll) return a;
   const b = clampedDay(cycle.payroll.getUTCFullYear(), cycle.payroll.getUTCMonth(), d);
   return b >= cycle.start && b < cycle.payroll ? b : null;
-}
-
-// When a card item with this day of month is charged for statement `month`:
-// on or before the 12th it's in that month, after it in the month before
-// (the billing-month rule in api/_lib/reconcile.js).
-function chargeDateForStatement(day, month) {
-  const [y, m] = month.split('-').map(Number);
-  const d = Math.max(1, Math.min(Number(day) || 1, 31));
-  return d <= STATEMENT_CLOSE_DAY ? clampedDay(y, m - 1, d) : clampedDay(y, m - 2, d);
 }
 
 // How many months after its charge a card row lands on a statement (0 or
@@ -325,25 +316,54 @@ function statementRows(txns) {
   }));
 }
 
-// The card items that land on one card's statement for `month`.
+// The card items that land on `card`'s statement for `month`.
+//
+// This must agree with the statement's own amount, which sums rows by SOF
+// and Month (statements.js). So an item is on the statement when
+//   - rows with its Bill ID are filed there (same SOF and Month): charged,
+//     or inserted while they're all still Pending. `onStatement` is what
+//     they add up to; they're already in the statement's amount; or
+//   - nothing is filed yet and its charge for this statement (statementLag
+//     months earlier) counts in the registry: expected. Skipped when that
+//     same charge is already filed on another statement, which counts it.
+// Matching by charge date alone let last month's row stand in for this
+// month's, so the item looked charged but was in no amount.
+//
 // `cardRows` includes switched-off rows; countsInMonth() keeps the ones
 // still charged to this statement (e.g. an installment's last payment).
-function statementContents(cardRows, month, ctx) {
+const SAME_CHARGE_DAYS = 10; // a row this close to a charge date is that charge
+function statementContents(cardRows, card, month, ctx) {
   const items = [];
+  const [y, m] = month.split('-').map(Number);
+  const onThis = (t) => sameName(t.sof, card) && t.month === month;
   cardRows.forEach((r) => {
     if (!r.dayOfMonth) return;
-    const charge = chargeDateForStatement(r.dayOfMonth, month);
+    const rows = (r.id ? ctx.txnsByBill.get(String(r.id).trim().toUpperCase()) || [] : [])
+      .filter((t) => !(t.isTransfer && t.type === 'Income')); // payments aren't charges
+    const filed = rows.filter(onThis);
+    const signed = (t) => (t.type === 'Income' ? -1 : 1) * (Number(t.amount) || 0);
+    const onStatement = Math.round(filed.reduce((sum, t) => sum + signed(t), 0) * 100) / 100;
+    const charge = clampedDay(y, m - 1 - statementLag(r, ctx.txnsByBill), r.dayOfMonth);
     const chargeMonth = monthOf(charge);
-    if (!countsInMonth(r, chargeMonth, ctx)) return;
-    const item = withPayment(baseItem(r, chargeMonth), r, matchAround(ctx.txnsByBill, r, charge));
-    delete item.payTxn; // charged to the card -- nothing to pay from here
-    item.chargeDate = iso(charge);
-    // Charged: a confirmed row. Inserted: only a still-Pending row (usually
-    // InstallmentsBills.gs's auto-insert, dated ahead) -- it already counts
-    // in the statement's amount, so it must not be added again as expected.
-    if (item.paidAmount !== undefined) item.status = STATUS_CHARGED;
-    else if (item.awaitingConfirm) item.status = STATUS_INSERTED;
-    else item.status = STATUS_EXPECTED;
+    let item;
+    if (onStatement > 0) {
+      const confirmed = filed.filter((t) => !t.isPending);
+      item = baseItem(r, chargeMonth);
+      item.onStatement = onStatement;
+      item.chargeDate = iso(filed.reduce((d, t) => (t.date > d ? t.date : d), filed[0].date));
+      item.mismatch = Math.abs(onStatement - r.amount) >= MISMATCH_TOLERANCE;
+      item.status = confirmed.length ? STATUS_CHARGED : STATUS_INSERTED;
+      if (confirmed.length) item.paidAmount = onStatement;
+      else item.awaitingConfirm = true;
+    } else {
+      if (!countsInMonth(r, chargeMonth, ctx)) return;
+      const elsewhere = rows.some((t) => t.sof && t.month && !onThis(t)
+        && Math.abs(t.date - charge) <= SAME_CHARGE_DAYS * MS_PER_DAY);
+      if (elsewhere) return;
+      item = baseItem(r, chargeMonth);
+      item.chargeDate = iso(charge);
+      item.status = STATUS_EXPECTED;
+    }
     items.push(item);
   });
   return items.sort((a, b) => a.chargeDate.localeCompare(b.chargeDate));
@@ -380,8 +400,9 @@ function needsAttention(active) {
 //   - card statements due in the cycle (or closing in it, with no Statement
 //     Due Day). A statement still open (before its 12th close) is shown as
 //     an estimate: what's charged to it so far plus the registry items
-//     expected on it that haven't been charged yet -- day-to-day card
-//     spending still to come isn't in it;
+//     expected on it that haven't been charged yet, and never less than
+//     the items listed on it -- day-to-day card spending still to come
+//     isn't in it;
 //   - only the current cycle also carries an earlier statement that is
 //     still unpaid, so a past cycle doesn't keep relisting it.
 // `paidTotal` is what was actually paid against the cycle's items.
@@ -427,7 +448,7 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
       if (!inCycle && !overdueUnpaid) return;
       // All rows on the card, switched-off ones included: statementContents
       // decides which of those were still charged to this statement.
-      const contents = statementContents(cardRows, s.month, c);
+      const contents = statementContents(cardRows, s.card, s.month, c);
       let amount = s.amount;
       let estimated = false;
       let expectedAmount = 0;
@@ -435,7 +456,10 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
         // Only items with no row on the card yet: charged and inserted ones
         // are already in s.amount.
         expectedAmount = contents.filter((i) => i.status === STATUS_EXPECTED).reduce((sum, i) => sum + i.amount, 0);
-        amount = Math.round((Math.max(0, s.amount) + expectedAmount) * 100) / 100;
+        // Never below the bills listed on it: a refund or credit can pull
+        // the charges so far under them, but the bills are still coming.
+        const listed = contents.reduce((sum, i) => sum + (i.onStatement !== undefined ? i.onStatement : i.amount), 0);
+        amount = Math.round(Math.max(Math.max(0, s.amount) + expectedAmount, listed) * 100) / 100;
         estimated = true;
       }
       if (isOpen && amount <= 0.5 && !s.paid) return; // nothing on it yet, nothing expected
@@ -676,7 +700,6 @@ module.exports = {
   payCycle,
   buildCycle,
   dueDateInCycle,
-  chargeDateForStatement,
   statementLag,
   paidOffFor,
   paidOffKey,
