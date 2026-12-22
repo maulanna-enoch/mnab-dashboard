@@ -116,9 +116,18 @@ function dueDateInCycle(day, cycle) {
   return b >= cycle.start && b < cycle.payroll ? b : null;
 }
 
+// The occurrence of `day` (of the month) closest to `date`.
+function nearestCharge(date, day) {
+  const d = Math.max(1, Math.min(Number(day) || 1, 31));
+  return [-1, 0, 1].map((k) => clampedDay(date.getUTCFullYear(), date.getUTCMonth() + k, d))
+    .reduce((best, x) => (Math.abs(x - date) < Math.abs(best - date) ? x : best));
+}
+
 // How many months after its charge a card row lands on a statement (0 or
 // 1, rarely 2). Read from the bill's own transactions: the newest one that
-// has both a date and a billing Month gives Month − month of date. With no
+// has both a date and a billing Month gives Month − month of the charge date
+// it's nearest to (not of its own date: a day-1 bill posted on 30 Dec is
+// January's charge). With no
 // such transaction, falls back to the closing-day rule (day 13+ → next
 // month). Outlook counts card rows in the statement month, the month the
 // money actually leaves (a cicilan charged on the 16th of its last month is
@@ -128,7 +137,7 @@ function statementLag(r, txnsByBill) {
   const known = list.filter((t) => t.date && /^\d{4}-\d{2}$/.test(String(t.month || '')))
     .sort((a, b) => b.date - a.date);
   if (known.length) {
-    const lag = monthsBetween(monthOf(known[0].date), known[0].month);
+    const lag = monthsBetween(monthOf(nearestCharge(known[0].date, r.dayOfMonth)), known[0].month);
     if (lag >= 0 && lag <= 2) return lag;
   }
   return (Number(r.dayOfMonth) || 1) <= STATEMENT_CLOSE_DAY ? 0 : 1;
@@ -324,15 +333,17 @@ function statementRows(txns) {
 //     or inserted while they're all still Pending. `onStatement` is what
 //     they add up to; they're already in the statement's amount; or
 //   - nothing is filed yet and its charge for this statement (statementLag
-//     months earlier) counts in the registry: expected. Skipped when that
-//     same charge is already filed on another statement, which counts it.
+//     months earlier) counts in the registry: expected. An open statement
+//     always lists it, so a bill never goes missing from an estimate
+//     because one of its rows was filed on another month or card. A closed
+//     one skips a charge that's filed on another statement.
 // Matching by charge date alone let last month's row stand in for this
 // month's, so the item looked charged but was in no amount.
 //
 // `cardRows` includes switched-off rows; countsInMonth() keeps the ones
 // still charged to this statement (e.g. an installment's last payment).
 const SAME_CHARGE_DAYS = 10; // a row this close to a charge date is that charge
-function statementContents(cardRows, card, month, ctx) {
+function statementContents(cardRows, card, month, ctx, isOpen) {
   const items = [];
   const [y, m] = month.split('-').map(Number);
   const onThis = (t) => sameName(t.sof, card) && t.month === month;
@@ -357,7 +368,7 @@ function statementContents(cardRows, card, month, ctx) {
       else item.awaitingConfirm = true;
     } else {
       if (!countsInMonth(r, chargeMonth, ctx)) return;
-      const elsewhere = rows.some((t) => t.sof && t.month && !onThis(t)
+      const elsewhere = !isOpen && rows.some((t) => t.sof && t.month && !onThis(t)
         && Math.abs(t.date - charge) <= SAME_CHARGE_DAYS * MS_PER_DAY);
       if (elsewhere) return;
       item = baseItem(r, chargeMonth);
@@ -448,7 +459,7 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
       if (!inCycle && !overdueUnpaid) return;
       // All rows on the card, switched-off ones included: statementContents
       // decides which of those were still charged to this statement.
-      const contents = statementContents(cardRows, s.card, s.month, c);
+      const contents = statementContents(cardRows, s.card, s.month, c, isOpen);
       let amount = s.amount;
       let estimated = false;
       let expectedAmount = 0;
