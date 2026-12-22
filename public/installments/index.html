@@ -194,7 +194,7 @@
   .pill.s-paid, .pill.s-charged { background: var(--good-bg); color: var(--good-text-2); }
   .pill.s-due-soon, .pill.s-billed { background: var(--yellow-bg); color: var(--yellow); }
   .pill.s-late { background: var(--bad-bg); color: var(--bad-text-2); }
-  .pill.s-upcoming, .pill.s-open, .pill.s-none, .pill.s-expected, .pill.s-unpaid, .pill.s-inserted { background: var(--chip-bg); color: var(--muted); }
+  .pill.s-upcoming, .pill.s-open, .pill.s-none, .pill.s-expected, .pill.s-unpaid, .pill.s-inserted, .pill.s-estimate { background: var(--chip-bg); color: var(--muted); }
   details.inside { margin-top: 8px; }
   details.inside > summary { font-size: 0.75rem; color: var(--muted); cursor: pointer; list-style: none; }
   details.inside > summary::-webkit-details-marker { display: none; }
@@ -206,7 +206,6 @@
   .empty { font-size: 0.85rem; color: var(--muted); padding: 8px 0; }
   .pay-btn { display: block; margin: 6px 0 0 auto; background: var(--accent); color: var(--on-accent); border: none; border-radius: 999px; font: inherit; font-size: 0.75rem; font-weight: 700; padding: 4px 14px; cursor: pointer; }
   .pay-btn:active { opacity: 0.8; }
-  .pill.s-estimate { background: var(--chip-bg); color: var(--blue-text); }
   .cycle-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -8px -8px 14px; }
   .cycle-nav button { background: var(--line); border: none; color: var(--text); width: 36px; height: 36px; border-radius: 999px; font: inherit; font-size: 1.2rem; line-height: 1; cursor: pointer; flex: none; }
   .cycle-nav button:disabled { opacity: 0.3; cursor: default; }
@@ -266,7 +265,6 @@
   .cy-w .w { font-size: 0.7rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
   .cy-w .w.late { color: var(--bad-text-2); background: var(--bad-bg); padding: 1px 6px; border-radius: 999px; }
   .cy-w .w.soon { color: var(--yellow); }
-  .cy-w .w.est { color: var(--blue-text); }
   .cy-p .pay-btn { margin: 0; padding: 3px 10px; font-size: 0.7rem; }
   .cy-inside { margin: -2px 0 10px 84px; border-left: 2px solid var(--border); padding-left: 8px; }
   .cy-inside[hidden] { display: none; }
@@ -666,7 +664,7 @@
 
     function whenTag(i) {
       if (i.status === 'paid') return i.paidDate ? `<span class="w">Paid ${esc(dm(i.paidDate))}</span>` : '';
-      if (i.estimated) return '<span class="w est">Estimate</span>';
+      if (i.estimated) return '<span class="w">Estimate</span>';
       if (cycleWhen === 'past') return '<span class="w late">Unpaid</span>';
       if (!i.dueDate || !pageToday) return '';
       const d = daysFrom(pageToday, i.dueDate);
@@ -691,7 +689,7 @@
         meta = [MONTHS[Number(String(i.statementMonth).slice(5)) - 1], i.estimated ? `closes ${dm(i.closeDate)}` : '',
           n ? `${n} bill${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
         if (!paid && i.paidAmount) flags.push(`${formatIDR(i.paidAmount)} of ${formatIDR(i.amount)} paid so far`);
-        const lines = (i.contents || []).map((c) => `<div><span>${esc(c.name)}${c.status === 'expected' ? ' <span class="x">· expected</span>' : ''}</span><span>${esc(formatIDR(c.amount))}</span></div>`);
+        const lines = (i.contents || []).map((c) => `<div><span>${esc(c.name)}${c.status === 'expected' ? ' <span class="x">· expected</span>' : ''}</span><span>${esc(formatIDR(c.onStatement !== undefined ? c.onStatement : c.amount))}</span></div>`);
         if (i.estimated) lines.unshift(`<div><span class="x">Charged so far</span><span>${esc(formatIDR(i.chargedSoFar))}</span></div>`);
         if (lines.length) inside = `<div class="cy-inside"${cycleOpen.has(key) ? '' : ' hidden'}>${lines.join('')}</div>`;
       } else {
