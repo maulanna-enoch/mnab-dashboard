@@ -1238,6 +1238,8 @@
       state.catChoice = value;
     }
     renderKind(); // re-renders the category too; an income offset changes Kind
+    renderCatGrid(); // the phone grid and chip show the pick too
+    renderChips();
   }
 
   function onCategoryHintClick(e) {
@@ -2523,7 +2525,7 @@
   }
 
   // Category grid (phones): the categories this type can take, in their
-  // groups' order, plus Automatic and "All…" for the searchable picker.
+  // groups' order, after Search (opens the full picker) and Automatic.
   function renderCatGrid() {
     const CUI = global.CategoryUI;
     const data = state.catData;
@@ -2539,12 +2541,12 @@
     });
     if (type === 'Income') usable = usable.filter((c) => c.group === 'Income').concat(usable.filter((c) => c.group !== 'Income'));
     const auto = autoCategory();
-    let html = `<button type="button" class="txf-cat-opt txf-cat-opt-plain${current ? '' : ' active'}" data-cat="auto">Automatic${auto.category ? ` · ${escapeHtml(auto.category)}` : ''}</button>`;
+    let html = '<button type="button" class="txf-cat-opt txf-cat-opt-plain txf-cat-search" data-cat-more="1">Search categories</button>';
+    html += `<button type="button" class="txf-cat-opt txf-cat-opt-plain${current ? '' : ' active'}" data-cat="auto">Automatic${auto.category ? ` · ${escapeHtml(auto.category)}` : ''}</button>`;
     html += usable.map((c) => {
       const on = c.name.toLowerCase() === current;
       return `<button type="button" class="txf-cat-opt${on ? ' active' : ''}" data-cat="${escapeHtml(c.name)}" style="--ctg:${escapeHtml(c.colour || '#9ca3af')}"><span class="ctg-dot" aria-hidden="true"></span>${escapeHtml(c.name)}</button>`;
     }).join('');
-    html += '<button type="button" class="txf-cat-opt txf-cat-opt-plain" data-cat-more="1">Search…</button>';
     setHtml(state.catGridEl, html);
   }
 
