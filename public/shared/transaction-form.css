@@ -215,7 +215,7 @@
 .txf-qd small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
 .txf-qd.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
-/* Category grid (phones): tap a category; "More…" opens the full picker. */
+/* Category grid (phones): tap a category; the search row on top opens the full picker. */
 .txf-cat-grid { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 10px; }
 .txf-cat-grid:empty { display: none; }
 .txf-cat-opt {
@@ -226,6 +226,7 @@
 .txf-cat-opt.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .txf-cat-opt .ctg-dot { background: var(--ctg); }
 .txf-cat-opt-plain { color: var(--muted); }
+.txf-cat-search { flex: 0 0 100%; min-height: 40px; border-radius: 10px; }
 /* With the grid there, the picker button is only needed on wide screens. */
 .txf-has-grid .txf-cat-btn { display: none; }
 

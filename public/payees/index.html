@@ -171,10 +171,10 @@
       <span id="rl-apply-text"></span>
       <button type="button" id="rl-apply-btn">Review</button>
     </div>
+    <div class="rl-apply-idle" id="rl-apply-idle" hidden><button type="button" class="rl-link" id="rl-apply-idle-btn">Apply rules to existing rows</button></div>
     <div id="rl-loading" class="loading" hidden>Loading…</div>
     <div id="rl-error" class="error" hidden></div>
     <div class="rl-list" id="rl-list"></div>
-    <div class="rl-apply-idle" id="rl-apply-idle" hidden><button type="button" class="rl-link" id="rl-apply-idle-btn">Apply rules to existing rows</button></div>
   </div>
 
   <div id="pane-payees">
@@ -260,12 +260,12 @@
   <a class="back-link" id="ap-back">← Rename rules</a>
   <h1>Apply to existing rows</h1>
   <p class="sub" id="ap-sum" style="margin:0 0 10px;"></p>
-  <div id="ap-error" class="error" hidden></div>
-  <div id="ap-list"></div>
-  <div class="actions-row">
+  <div class="actions-row ap-actions">
     <button class="btn btn-ghost" id="ap-cancel">Cancel</button>
     <button class="btn btn-primary" id="ap-go" disabled>Apply</button>
   </div>
+  <div id="ap-error" class="error" hidden></div>
+  <div id="ap-list"></div>
 </div>
 
 <div class="wrap" id="screen-detail" style="display:none;">
