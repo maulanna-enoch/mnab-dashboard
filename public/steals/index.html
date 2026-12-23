@@ -428,6 +428,12 @@
       </section>`;
   }
 
+  // A Payback of a reserve type shows as "Menabung": the type says which kind
+  // of steal it repays, which reads wrong on money put in. Display only: the
+  // sheet and the hole keep the real type.
+  const SAVED = 'Menabung';
+  const typeLabel = (r) => (r.reserve && keyOf(r.direction) === 'payback' ? SAVED : r.type);
+
   function entryHtml(r) {
     const k = kindOf(r);
     const amount = Number(r.amount) || 0;
@@ -440,7 +446,7 @@
       if (r.splitLine) subs.push(`line ${r.splitLine} of ${r.splitCount}`);
       src = r.sof || '';
     } else {
-      name = r.type || '(no type)';
+      name = typeLabel(r) || '(no type)';
       if (k === 'other') subs.push(r.direction || '?');
       if (r.reason) subs.push(Money.note(r.reason));
       if (r.fee) subs.push(`fee ${short(r.fee)}`);
@@ -473,7 +479,7 @@
     const by = new Map();
     list.forEach((r) => {
       const k = kindOf(r);
-      const name = r.fromTransaction ? (r.sof || '(no account)') : (r.source || r.type || '(no source)');
+      const name = r.fromTransaction ? (r.sof || '(no account)') : (r.source || (filter === 'back' ? typeLabel(r) : r.type) || '(no source)');
       const key = `${r.fromTransaction ? 'tx' : 'log'}|${name}`;
       if (!by.has(key)) by.set(key, { name, spent: !!r.fromTransaction, out: 0, back: 0, nOut: 0, nBack: 0, nOther: 0 });
       const g = by.get(key);
@@ -590,7 +596,7 @@
       </div>
       <div class="pk-two">
         <label class="pk-field"><span>Date</span><input class="pk-input" id="sl-f-date" type="date" value="${esc(r.date || '')}" /></label>
-        <label class="pk-field"><span>Type</span><select class="pk-input" id="sl-f-type">${types.map((t) => `<option ${keyOf(t) === keyOf(r.type) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+        <label class="pk-field"><span>Type</span><select class="pk-input" id="sl-f-type">${types.map((t) => `<option value="${esc(t)}" ${keyOf(t) === keyOf(r.type) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       </div>
       <label class="pk-field"><span>Amount</span><input class="pk-input" id="sl-f-amount" inputmode="numeric" data-amount value="${esc(fmtAmount(r.amount))}" placeholder="0" /><small>Rupiah, without the fee.</small></label>
       ${cols.fee ? `<label class="pk-field"><span>Fee</span><input class="pk-input" id="sl-f-fee" inputmode="numeric" data-amount value="${esc(fmtAmount(r.fee))}" placeholder="0" /><small>Optional: cash advance fee, interest, redemption fee.</small></label>` : ''}
@@ -610,7 +616,11 @@
     const help = () => {
       el.querySelector('#sl-dir-help').textContent = direction === 'Steal'
         ? 'Took money from your future self.'
-        : 'Put it back, e.g. topped the reksadana up again. Pick the type being repaid.';
+        : 'Put it back, e.g. topped the reksadana up again.';
+      [...el.querySelector('#sl-f-type').options].forEach((o) => {
+        const reserve = (st.reserveTypes || []).some((t) => keyOf(t) === keyOf(o.value)) || (!!r.reserve && keyOf(o.value) === keyOf(r.type));
+        o.textContent = typeLabel({ reserve, direction, type: o.value });
+      });
       el.querySelectorAll('[data-dir]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.dir === direction)));
     };
     help();
