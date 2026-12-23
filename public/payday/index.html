@@ -135,6 +135,14 @@
   .pill.now { background: var(--good-bg); color: var(--good-text-2); }
   .pill.soon, .pill.extra { background: var(--yellow-bg); color: var(--yellow); }
   .pill.later, .pill.past, .pill.paid { background: var(--chip-bg); color: var(--muted); }
+  .g-subhead { margin-top: 6px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+  /* A payee with several transactions: expands inside the list. */
+  .rows li.grp { display: block; }
+  .rows li.grp details { border-top: 0; }
+  .rows li.grp summary { justify-content: space-between; gap: 10px; padding: 0; min-height: 0; }
+  .rows li.grp .chev { width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
+  .rows .sub { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; }
+  .rows .sub li { padding: 5px 0; border-top: 0; font-size: 0.76rem; color: var(--muted); }
   .g-link { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; margin-top: 2px; font-size: 0.8rem; font-weight: 600; color: var(--muted); text-decoration: none; }
   .g-link svg { width: 14px; height: 14px; }
   .g-empty { font-size: 0.82rem; color: var(--muted); padding: 4px 0; }
@@ -421,12 +429,37 @@
       const body = (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
       return row('cards', 'Card statements', sub, c.total, c.pct, body);
     }
+    // Day-to-day from bank, one line per payee (biggest first); a payee with
+    // several transactions expands to list them.
+    function byPayee(items) {
+      const groups = new Map();
+      items.forEach((i) => {
+        const name = String(i.payee || '').trim();
+        const key = name.toLowerCase().replace(/\s+/g, ' ') || `category:${i.category || ''}`;
+        if (!groups.has(key)) groups.set(key, { key, name: name ? Money.payee(name) : (i.category || '—'), total: 0, items: [] });
+        const g = groups.get(key);
+        g.total += i.amount;
+        g.items.push(i);
+      });
+      return [...groups.values()].sort((a, b) => b.total - a.total);
+    }
+    let bankGroups = [];
     function bankRow(d) {
       const b = d.bank;
-      const items = b.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
+      bankGroups = byPayee(b.items);
+      const meta = (i) => esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '));
+      const items = bankGroups.map((g, n) => {
+        const line = (sub, chev) => `<div><div class="name">${esc(g.name)}${chev}</div><div class="meta">${sub}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(g.total)}</div></div>`;
+        if (g.items.length === 1) return `<li>${line(meta(g.items[0]), '')}</li>`;
+        return `<li class="grp"><details data-payee="${n}"${openRows.has(`bank:${g.key}`) ? ' open' : ''}>
+          <summary>${line(plural(g.items.length, 'transaction'), CHEV)}</summary>
+          <ul class="sub">${g.items.map((i) => `<li><span>${meta(i)}</span><span class="num">${formatIDR(i.amount)}</span></li>`).join('')}</ul>
+        </details></li>`;
+      }).join('');
       const body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">None so far.</div>';
-      return row('bank', 'Day-to-day from bank', `${plural(b.count, 'transaction')} so far`, b.total, b.pct, body);
+      const sub = b.count ? `${plural(bankGroups.length, 'payee')} · ${plural(b.count, 'transaction')} so far` : 'None so far';
+      return row('bank', 'Day-to-day from bank', sub, b.total, b.pct, body);
     }
     function feeRow(d) {
       const s = d.steals;
@@ -435,18 +468,27 @@
         : [`${feePct} of the hole`, s.rollingCount ? `${s.rollingCount} rolling` : ''].filter(Boolean).join(' · ');
       const items = s.items.map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · owed ${esc(formatIDR(i.owed))}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.fee)}</div>${i.rollDate ? `<span class="pill ${i.rollsThisPeriod ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`).join('');
-      // Upcoming payday: what the running period adds to (or takes off) the hole.
-      const c = s.carried;
-      const carried = c ? `<li><div><div class="name">${esc(dayMonth(c.from))} payday</div><div class="meta">hole ${c.owed < 0 ? 'shrinks' : 'grows'} by ${esc(formatIDR(Math.abs(c.owed)))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(c.fee)}</div></div></li>` : '';
-      const body = (items || carried ? `<ul class="rows">${items}${carried}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>') + link('/steals', 'Open Steals');
+      let body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>';
+      if (d.period.upcoming && d.hole.before !== null) {
+        // The fee is on the hole this payday starts with; today's sources
+        // don't add up to it, so only the ones to roll are listed.
+        const rolls = s.items.filter((i) => i.rollsThisPeriod).map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(i.owed)}</div><span class="pill soon">Roll ${esc(dayMonth(i.rollDate))}</span></div></li>`).join('');
+        body = `<div class="g-empty num">${feePct} × ${esc(formatIDR(d.hole.before))}</div>`
+          + (rolls ? `<div class="g-subhead">To roll this period</div><ul class="rows">${rolls}</ul>` : '');
+      }
+      body += link('/steals', 'Open Steals');
       return row('fee', 'Hole fee', sub, s.total, s.pct, body);
     }
 
     function renderGoes(d) {
       const rows = document.getElementById('goes-rows');
       rows.innerHTML = billsRow(d) + cardsRow(d) + bankRow(d) + feeRow(d);
-      rows.querySelectorAll('details').forEach((el) => el.addEventListener('toggle', () => {
+      rows.querySelectorAll('details[data-payee]').forEach((el) => el.addEventListener('toggle', () => {
+        const k = `bank:${bankGroups[Number(el.dataset.payee)].key}`;
+        if (el.open) openRows.add(k); else openRows.delete(k);
+      }));
+      rows.querySelectorAll('details[data-key]').forEach((el) => el.addEventListener('toggle', () => {
         const k = el.dataset.key;
         openRows.delete(k); openRows.delete(`-${k}`);
         if (el.open) openRows.add(k); else if (WIDE.matches) openRows.add(`-${k}`);

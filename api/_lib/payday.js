@@ -49,8 +49,8 @@
 // ahead of time: expected salary (unless a salary row is already dated
 // there), the Bills page's cycle for that payday (seen from today, so a
 // statement that hasn't closed is an estimate). Its hole starts where the
-// current period's ends (X -> Y now, then Y -> Z), and its fee is charged on
-// that Y: `steals.carried` = Y - X, the part no Steals row holds yet. Once the
+// current period's ends (X -> Y now, then Y -> Z), and its fee is the rate on
+// that whole Y, not a sum over today's sources. Once the
 // salary lands, even early, that same date is the current period, so a link
 // made before payday keeps opening the right one.
 //
@@ -416,15 +416,9 @@ function computePayday(inputs) {
   });
   // Upcoming period: start from the hole the current one leaves behind.
   let holeStart = hole ? hole.amount : null;
-  let carried = null;
-  if (upcoming && hole) {
-    const now = computePayday({ ...inputs, payday: null });
-    holeStart = now.hole.after;
-    const owed = now.hole.after - now.hole.before;
-    if (owed) carried = { from: now.period.nominalStart, owed, fee: round(owed * feeRate) };
-  }
-  const principal = paybacks.reduce((a, i) => a + i.owed, 0) + (carried ? carried.owed : 0);
-  const fees = Math.max(0, paybacks.reduce((a, i) => a + i.fee, 0) + (carried ? carried.fee : 0));
+  if (upcoming && hole) holeStart = computePayday({ ...inputs, payday: null }).hole.after;
+  const principal = upcoming ? holeStart || 0 : paybacks.reduce((a, i) => a + i.owed, 0);
+  const fees = upcoming ? round(principal * feeRate) : paybacks.reduce((a, i) => a + i.fee, 0);
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- what's left ----
@@ -489,7 +483,6 @@ function computePayday(inputs) {
       rollingCount: rolling.length,
       rolling: round(rolling.reduce((a, i) => a + i.owed, 0)),
       items: paybacks,
-      carried,
     },
     bank: {
       count: bankItems.length,
