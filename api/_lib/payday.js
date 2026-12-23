@@ -42,6 +42,16 @@
 // size when that setting is blank). None -> monthly_salary_rp is used as
 // the expected salary and the page says so.
 //
+// ---- The upcoming payday (prep) ------------------------------------------
+//
+// `payday` ('YYYY-MM-DD') asks for the period of that nominal payday. When
+// it's after the current period's, the NEXT period is worked out instead,
+// ahead of time: expected salary (unless a salary row is already dated
+// there), the Bills page's cycle for that payday (seen from today, so a
+// statement that hasn't closed is an estimate) and today's hole. Once the
+// salary lands, even early, that same date is the current period, so a link
+// made before payday keeps opening the right one.
+//
 // ---- Bills and card statements ---------------------------------------------
 //
 // Reuses the Bills page's own cycle (api/_lib/bills-page.js, WS3) so the
@@ -104,7 +114,7 @@ const {
   parseSpreadWeeks,
 } = require('./week');
 const { isReserveType, actualHole } = require('./debt');
-const { buildBillsPage, PAYROLL_DAY } = require('./bills-page');
+const { buildBillsPage, payCycle, PAYROLL_DAY } = require('./bills-page');
 const { isCreditCardType } = require('./statements');
 const { withTransactionSteals, stealsOnStatement } = require('./txn-steals');
 
@@ -198,8 +208,26 @@ function payPeriod(today, paydayDay, lines, expectedSalary) {
   return null;
 }
 
+// The pay period after `cur` (see "The upcoming payday" above).
+function upcomingPeriod(cur, paydayDay, lines, expectedSalary) {
+  const a = cur.next;
+  const { y, m0 } = ymOfDay(a);
+  const next = nominalPayday(y, m0 + 1, paydayDay);
+  const found = findSalary(lines, a - PAYDAY_WINDOW_DAYS, a + PAYDAY_WINDOW_DAYS, expectedSalary);
+  const start = found ? Math.min(...found.lines.map((l) => l.day)) : a;
+  return { start, next, anchor: a, salary: found, startSource: found ? 'transaction' : 'setting' };
+}
+
+// Whole Bills-page cycles from the one `today` is in to the one `day` is in.
+function cyclesAhead(today, day) {
+  const a = payCycle(new Date(today * DAY_MS)).start;
+  const b = payCycle(new Date(day * DAY_MS)).start;
+  return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+}
+
 // Steals log -> one payback line per source, reserve types only.
-function stealsPaybacks(rows, { today, startDate, feeRate }) {
+// `rollFrom`: rollover dates before it are over (default today).
+function stealsPaybacks(rows, { today, startDate, feeRate, rollFrom = today }) {
   const bySource = new Map();
   (rows || []).forEach((r) => {
     const amount = Number(r.amount) || 0;
@@ -224,7 +252,7 @@ function stealsPaybacks(rows, { today, startDate, feeRate }) {
     const owed = g.steals - g.paybacks;
     if (owed <= 0.5) return;
     const dates = g.dueDates.slice().sort();
-    const upcoming = dates.filter((d) => d >= today);
+    const upcoming = dates.filter((d) => d >= rollFrom);
     const rollDate = upcoming.length ? upcoming[0] : (dates.length ? dates[dates.length - 1] : null);
     const fee = owed * feeRate;
     items.push({ source: g.source, type: g.type, owed: round(owed), fee: round(fee), total: round(owed + fee), rollDate });
@@ -247,6 +275,8 @@ function stealsPaybacks(rows, { today, startDate, feeRate }) {
 //   investmentRows  Investments tab activities (parseActivities().rows);
 //               optional
 //   today       'YYYY-MM-DD' (Jakarta)
+//   payday      'YYYY-MM-DD', optional: a payday after the current period's
+//               gives the upcoming period
 // }
 function computePayday(inputs) {
   const s = inputs.settings || {};
@@ -262,7 +292,11 @@ function computePayday(inputs) {
 
   // ---- period + salary ----
   const lines = incomeLines(inputs.txRows, cardNames);
-  const p = payPeriod(today, paydayDay, lines, expectedSalary);
+  const cur = payPeriod(today, paydayDay, lines, expectedSalary);
+  const wanted = inputs.payday ? dayFromIso(inputs.payday) : null;
+  if (inputs.payday && wanted === null) throw new Error(`Invalid "payday" ${inputs.payday} -- expected YYYY-MM-DD`);
+  const upcoming = wanted !== null && wanted > cur.anchor;
+  const p = upcoming ? upcomingPeriod(cur, paydayDay, lines, expectedSalary) : cur;
   let salaryAmount = null;
   let salary;
   const salaryRows = new Set();
@@ -284,11 +318,10 @@ function computePayday(inputs) {
   } else {
     salaryAmount = expectedSalary;
     salary = { amount: expectedSalary, source: expectedSalary === null ? null : 'setting', how: null, date: null, payee: null, sof: null, rows: [], expected: expectedSalary };
-    warnings.push(expectedSalary === null
-      ? 'No salary found this period and monthly_salary_rp is not set.'
-      : 'No salary transaction found yet -- using monthly_salary_rp from Settings.');
+    if (expectedSalary === null) warnings.push('No salary found this period and monthly_salary_rp is not set.');
+    else if (!upcoming) warnings.push('No salary transaction found yet -- using monthly_salary_rp from Settings.');
   }
-  if (p.startSource === 'setting') {
+  if (p.startSource === 'setting' && !upcoming) {
     warnings.push(`Pay period starts on payday_day_of_month (${paydayDay}); payroll can land earlier when that day is a weekend or holiday.`);
   }
 
@@ -302,13 +335,16 @@ function computePayday(inputs) {
   // ---- bills + statements: the Bills page's cycle ----
   // Look at the cycle as of the later of today and the nominal payday, so a
   // salary that landed a day or two early already shows the new cycle.
-  const billsRef = Math.max(today, p.anchor);
+  // The upcoming period steps the cycle ahead instead and keeps the real
+  // today, so nothing reads as closed or late before it is.
+  const billsRef = upcoming ? today : Math.max(today, p.anchor);
   const page = buildBillsPage({
     registry: inputs.registry || [],
     txns: inputs.ledgerRows || inputs.txRows || [],
     accounts,
     salary: salaryAmount,
     today: new Date(billsRef * DAY_MS),
+    cycleOffset: upcoming ? cyclesAhead(today, p.anchor) : 0,
   });
   const billItems = page.cycle.items.filter((i) => i.type === 'bill');
   const stmtItems = page.cycle.items.filter((i) => i.type === 'statement');
@@ -318,7 +354,7 @@ function computePayday(inputs) {
   const stmtLines = stmtItems.map((i) => {
     const full = Number(i.amount) || 0;
     const dayToDay = Math.max(0, Math.min(full, dayToDayOnStatement(budgetRows, i.sof, i.statementMonth)));
-    return { card: i.sof, month: i.statementMonth, status: i.status, amount: round(full), dayToDay: round(dayToDay) };
+    return { card: i.sof, month: i.statementMonth, status: i.status, estimated: !!i.estimated, amount: round(full), dayToDay: round(dayToDay) };
   });
   const stmtTotal = stmtLines.reduce((a, l) => a + l.amount, 0);
 
@@ -364,10 +400,18 @@ function computePayday(inputs) {
   } else {
     const startDate = s.hole_start_date || null;
     hole = actualHole(allSteals, { today: inputs.today, startDate });
-    paybacks = stealsPaybacks(allSteals, { today: inputs.today, startDate, feeRate });
+    paybacks = stealsPaybacks(allSteals, {
+      today: inputs.today,
+      startDate,
+      feeRate,
+      rollFrom: upcoming ? isoFromDay(Math.max(today, p.start)) : inputs.today,
+    });
   }
   const nextIso = isoFromDay(p.next);
-  paybacks.forEach((i) => { i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso; });
+  const startIso = isoFromDay(p.start);
+  paybacks.forEach((i) => {
+    i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso && (!upcoming || i.rollDate >= startIso);
+  });
   const principal = paybacks.reduce((a, i) => a + i.owed, 0);
   const fees = paybacks.reduce((a, i) => a + i.fee, 0);
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
@@ -394,7 +438,10 @@ function computePayday(inputs) {
       nominalStart: isoFromDay(p.anchor),
       startSource: p.startSource,
       paydayDay,
+      upcoming,
     },
+    // Nominal paydays of the two periods the page can show.
+    paydays: { current: isoFromDay(cur.anchor), upcoming: isoFromDay(cur.next) },
     salary,
     extraIncome: { total: round(extraTotal), count: extraItems.length, items: extraItems },
     fromHole: { total: round(fromHoleTotal), count: fromHoleItems.length, items: fromHoleItems },
@@ -414,6 +461,7 @@ function computePayday(inputs) {
       total: round(stmtTotal),
       pct: pctOf(stmtTotal, base),
       dayToDay: round(stmtDayToDay),
+      estimatedCount: stmtLines.filter((l) => l.estimated && l.status !== 'paid').length,
       lines: stmtLines,
       paid: round(stmtItems.reduce((a, i) => a + (Number(i.paidAmount) || 0), 0)),
       remaining: round(stmtItems.reduce((a, i) => a + (i.status === 'paid' ? 0 : Number(i.remaining) || 0), 0)),
@@ -446,13 +494,17 @@ function computePayday(inputs) {
   };
 }
 
-// GET /api/cashflow-summary?action=payday[&date=YYYY-MM-DD]. The Sheets
+// GET /api/cashflow-summary?action=payday[&date=YYYY-MM-DD][&payday=YYYY-MM-DD]. The Sheets
 // modules are required here, not at the top, so computePayday() can be
 // tested in Node without googleapis.
 async function handlePayday(req, res) {
   const q = req.query || {};
   if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
     res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
+    return;
+  }
+  if (q.payday && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.payday))) {
+    res.status(400).json({ error: 'Invalid "payday" -- expected YYYY-MM-DD' });
     return;
   }
   // Settings, transactions (split lines expanded) and the bill registry
@@ -481,6 +533,7 @@ async function handlePayday(req, res) {
       stealsRows,
       investmentRows: parseActivities(investmentValues).rows,
       today,
+      payday: q.payday ? String(q.payday) : null,
     });
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -497,6 +550,7 @@ module.exports = {
   incomeLines,
   findSalary,
   payPeriod,
+  upcomingPeriod,
   stealsPaybacks,
   dayToDayOnStatement,
   withdrawnForHole,

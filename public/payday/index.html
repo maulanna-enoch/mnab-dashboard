@@ -93,6 +93,10 @@
   .inc-row.total { border-top: 1px solid var(--line-soft, var(--line)); margin-top: 4px; padding-top: 6px; font-weight: 600; }
   .link-btn { font: inherit; font-size: 0.85rem; font-weight: 600; color: var(--add-text); background: none; border: 0; padding: 10px 0 0; min-height: 44px; cursor: pointer; text-align: left; }
 
+  /* ── Which payday: the running period or the upcoming one ── */
+  .seg-toggle.pd-which { margin: 0 0 12px; }
+  :root[data-theme="light"] .pd-which button[aria-pressed="true"] { background: var(--card); }
+
   /* ── Extra income preview ── */
   .seg-toggle { display: flex; gap: 4px; background: var(--track); border-radius: 999px; padding: 4px; margin: 10px 0; }
   .seg-toggle button { flex: 1; min-height: 40px; background: none; border: 0; border-radius: 999px; color: var(--muted); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
@@ -166,6 +170,8 @@
       </button>
     </header>
 
+    <div class="seg-toggle pd-which" id="which" role="group" aria-label="Payday" hidden></div>
+
     <div id="notices"></div>
 
     <main class="grid">
@@ -217,6 +223,9 @@
     const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const WIDE = window.matchMedia('(min-width: 1024px)');
     let data = null;
+    // The payday asked for ('YYYY-MM-DD'); null = the running period.
+    let payday = (/^\d{4}-\d{2}-\d{2}$/.exec(new URLSearchParams(location.search).get('payday') || '') || [null])[0];
+    let loadSeq = 0; // only the latest request renders
     let allocation = 'hole'; // extra income preview: 'hole' | 'buffer' (client-side only)
     const openRows = new Set(); // which list rows are open, kept across reloads
 
@@ -260,6 +269,23 @@
       document.getElementById('period').innerHTML =
         `<span class="short">${esc(dayMonth(p.start))} – ${esc(dayMonth(p.end))} · ${p.days} days</span>`
         + `<span class="long">${esc(weekdayDayMonth(p.start))} → next payroll ${esc(weekdayDayMonth(p.nextPayday))} · ${p.days} days</span>`;
+    }
+    // Two paydays: the one being lived on and the upcoming one. The choice
+    // is in the URL (?payday=), so a refresh or Back keeps it.
+    function renderWhich(d) {
+      const el = document.getElementById('which');
+      const up = !!d.period.upcoming;
+      el.hidden = !d.paydays;
+      if (!d.paydays) return;
+      el.innerHTML = [[d.paydays.current, !up], [d.paydays.upcoming, up]]
+        .map(([day, on]) => `<button type="button" data-payday="${esc(day)}" aria-pressed="${on}">${esc(weekdayDayMonth(day))}</button>`).join('');
+      el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+        if (b.getAttribute('aria-pressed') === 'true') return;
+        el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        payday = b.dataset.payday;
+        history.replaceState(null, '', `?payday=${payday}`);
+        load();
+      }));
     }
     function renderNotices(d) {
       const list = [...(d.warnings || []), ...(d.settingsWarnings || []).filter((w) => /payday|salary|allowance|day-to-day|daytoday/i.test(w))];
@@ -389,9 +415,9 @@
     }
     function cardsRow(d) {
       const c = d.statements;
-      const sub = [plural(c.count, 'statement'), c.paidCount ? `${c.paidCount} paid` : ''].filter(Boolean).join(' · ');
+      const sub = [plural(c.count, 'statement'), c.paidCount ? `${c.paidCount} paid` : '', c.estimatedCount ? `${c.estimatedCount} estimated` : ''].filter(Boolean).join(' · ');
       const lines = (c.lines || []).map((l) => `<li><div><div class="name">${esc(l.card)}</div><div class="meta">${esc(monthLabel(l.month))}${l.dayToDay ? ` · day-to-day ${esc(formatIDR(l.dayToDay))}` : ''}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(l.amount)}</div>${l.status === 'paid' ? '<span class="pill paid">Paid</span>' : ''}</div></li>`).join('');
+          <div class="right"><div class="amt num">${formatIDR(l.amount)}</div>${l.status === 'paid' ? '<span class="pill paid">Paid</span>' : l.estimated ? '<span class="pill later">Estimate</span>' : ''}</div></li>`).join('');
       const body = (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
       return row('cards', 'Card statements', sub, c.total, c.pct, body);
     }
@@ -430,6 +456,7 @@
 
     function render(d) {
       renderHeader(d);
+      renderWhich(d);
       renderNotices(d);
       renderHero(d);
       renderPreview(d);
@@ -438,18 +465,21 @@
 
     async function load() {
       const btn = document.getElementById('refresh');
+      const seq = (loadSeq += 1);
       btn.classList.add('busy');
       try {
-        const d = await fetch('/api/cashflow-summary?action=payday').then((r) => r.json());
+        const d = await fetch(`/api/cashflow-summary?action=payday${payday ? `&payday=${payday}` : ''}`).then((r) => r.json());
+        if (seq !== loadSeq) return;
         if (d.error) throw new Error(d.error);
         data = d;
         render(d);
       } catch (err) {
+        if (seq !== loadSeq) return;
         document.getElementById('hero-amt').textContent = '—';
         document.getElementById('hero-hole').innerHTML = `<span class="error">${esc(err.message)}</span>`;
         document.getElementById('period').textContent = '';
       } finally {
-        btn.classList.remove('busy');
+        if (seq === loadSeq) btn.classList.remove('busy');
       }
     }
     document.getElementById('refresh').addEventListener('click', load);
