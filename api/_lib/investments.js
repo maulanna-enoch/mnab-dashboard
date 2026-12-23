@@ -751,6 +751,7 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
 // body: { rowNumber, original, deleteTransfer }. A linked row's pair goes
 // too unless deleteTransfer is false (a fresh pair is deleted; an imported
 // row that was linked goes back to a plain transaction -- deletePaymentRows).
+// A Buy that puts back a steal takes its Payback in Steals with it.
 async function deleteActivity(sheets, body) {
   const b = body || {};
   const { props, values } = await loadLog(sheets);
@@ -758,6 +759,17 @@ async function deleteActivity(sheets, body) {
   if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > values.length) throw new ManageError('Unknown row.');
   const current = currentRow(values, rowNumber);
   if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
+  // First, so a failure here leaves the activity to try again.
+  let payback = null;
+  if (current.type === 'Buy' && current.steal) {
+    try {
+      payback = await planPayback(sheets, { before: current, after: null, was: true, want: false, rows: [] });
+    } catch (err) {
+      if (!(err instanceof ManageError)) throw err;
+      payback = { action: 'missing', run: async () => {} }; // no usable Steals tab: nothing to remove
+    }
+    await payback.run();
+  }
   await sheets.spreadsheets.batchUpdate({
     spreadsheetId: process.env.SHEET_ID,
     requestBody: { requests: [{ deleteDimension: { range: { sheetId: props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }] },
@@ -767,7 +779,7 @@ async function deleteActivity(sheets, body) {
     const r = await links.removeCash(sheets, current.paymentId);
     transfer = { deleted: r.deletedCount || 0, reverted: r.revertedCount || 0 };
   }
-  return { deleted: rowNumber, activity: current, transfer };
+  return { deleted: rowNumber, activity: current, transfer, payback: payback ? payback.action : null };
 }
 
 // ---- links from the transactions side ---------------------------------------

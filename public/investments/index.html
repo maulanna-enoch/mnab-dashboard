@@ -776,7 +776,7 @@
       const undoBox = cashLeg ? `<label class="iv-check" style="margin:10px 0 0"><input type="checkbox" id="iv-del-cash" checked /><span><strong>Also undo the transfer</strong><small>${kept
         ? `The imported ${esc(cashLeg.sof)} entry goes back to a normal ${r.type === 'Buy' ? 'expense' : 'income'}.`
         : `Removes both entries, on ${esc(cashLeg.sof)} and ${esc(r.account)}.`}</small></span></label>` : '';
-      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal ? ' Its Steals log row stays; delete it on the Steals page if needed.' : ''}${undoBox}
+      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal && r.type === 'Buy' ? ' Its Payback in Steals is deleted too.' : ''}${undoBox}
         <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="iv-del-yes">Delete row</button></div></div>`;
       const yes = slot.querySelector('#iv-del-yes');
       yes.focus();
@@ -784,7 +784,7 @@
         const undoCb = slot.querySelector('#iv-del-cash');
         const res = await postJson(`${API}?action=investment-delete`, { rowNumber: r.rowNumber, original, deleteTransfer: !undoCb || undoCb.checked });
         sheet.close();
-        toast(res.transfer ? 'Deleted · transfer undone' : 'Deleted');
+        toast(['Deleted', res.transfer ? 'transfer undone' : '', res.payback === 'removed' ? 'Payback removed' : res.payback === 'missing' ? 'Payback not found, check Steals' : ''].filter(Boolean).join(' · '));
         await load();
       }));
     });
