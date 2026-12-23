@@ -22,8 +22,9 @@
 // Type:
 //   Buy    money in.  Amount (Rp) required; Units (and Price per unit)
 //          for an account tracked in units. Price blank = Amount / Units.
-//   Sell   money out. Same fields. Steal TRUE = it paid for spending (a
-//          Steal row was written to the Steals log when it was saved).
+//          Steal TRUE = it puts back a steal: it has a Payback row in the
+//          Steals log, kept in step by edits (planPayback below).
+//   Sell   money out. Same fields. Steal TRUE = it covers the hole.
 //   Income coupon, interest or dividend paid out. Amount; or, on a
 //          holdings account, Units when it's paid in units (USD yield,
 //          fund units): they add to the units held, worth units x Price
@@ -551,8 +552,67 @@ async function paymentIdCol(sheets, props, values, col) {
 
 const sameDay = (a, b) => String(a || '') === String(b || '');
 
-// body: { rowNumber | null, original, activity, steal, cash }.
-//   Buy   steal: true logs a Payback in the Steals log -- new rows only.
+// ---- a Buy's Payback in Steals ----------------------------------------------
+
+const sameFlow = (a, b) => a.date === b.date && key(a.account) === key(b.account) && Number(a.amount || 0) === Number(b.amount || 0);
+const paybackKey = (a) => ({ source: a.account, date: a.date, amount: a.amount });
+
+function newPayback(activity) {
+  return {
+    rowNumber: null,
+    steal: {
+      date: activity.date,
+      direction: 'Payback',
+      type: STEAL_TYPE,
+      source: activity.account,
+      amount: activity.amount,
+      notes: activity.notes ? `Investments: ${activity.notes}` : 'From Investments',
+    },
+  };
+}
+
+// What an edit does to the Payback: { action, run }, with nothing written
+// until run(). The Payback is found by the Buy's old date, account and
+// amount (steals.findPaybacks). action:
+//   added    newly ticked
+//   existing newly ticked, but Steals already has a Payback for it that no
+//            other ticked Buy accounts for (typed by hand, or left by a save
+//            that failed halfway): used as is, so the hole isn't cut twice
+//   updated  still ticked, with a new date, account or amount
+//   removed  unticked, or no longer a Buy
+//   missing  should be updated or removed, but was changed or deleted on
+//            the Steals page: left alone, and the page says so
+// null when there's nothing to do.
+async function planPayback(sheets, { before, after, was, want, rows }) {
+  if (!was && !want) return null;
+  const noop = async () => {};
+  if (!was) {
+    if (!(after.amount > 0)) throw new ManageError('Amount should be more than 0 to put back a steal.');
+    const found = await steals.findPaybacks(sheets, paybackKey(after));
+    const taken = rows.filter((r) => r.type === 'Buy' && r.steal && r.rowNumber !== before.rowNumber && sameFlow(r, after)).length;
+    if (found.length > taken) return { action: 'existing', run: noop };
+    return { action: 'added', run: () => steals.saveSteal(sheets, newPayback(after)) };
+  }
+  if (want && sameFlow(before, after)) return null;
+  if (want && !(after.amount > 0)) throw new ManageError('Amount should be more than 0 to put back a steal.');
+  const [hit] = await steals.findPaybacks(sheets, paybackKey(before));
+  if (!hit) return { action: 'missing', run: noop };
+  if (!want) return { action: 'removed', run: () => steals.deleteSteal(sheets, { rowNumber: hit.rowNumber, original: hit.steal }) };
+  return {
+    action: 'updated',
+    run: () => steals.saveSteal(sheets, {
+      rowNumber: hit.rowNumber,
+      original: hit.steal,
+      steal: { ...hit.steal, date: after.date, source: after.account, amount: after.amount },
+    }),
+  };
+}
+
+// body: { rowNumber | null, original, activity, steal, payback, cash }.
+//   Buy   new: steal: true logs a Payback in the Steals log. Edit: payback
+//         true / false adds or removes it, and a new date or amount moves it
+//         (planPayback). Sent without payback, an edit keeps the current
+//         mark (a page loaded before this existed sends steal: false).
 //   Sell  steal: true marks the Sell "Covers the hole" (the Steal column),
 //         new or edited; it logs nothing in Steals. The spending it pays
 //         for is flagged From the hole on the transaction itself
@@ -575,14 +635,16 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
   const { props, values, col } = await loadLog(sheets);
   const isEdit = b.rowNumber !== null && b.rowNumber !== undefined && b.rowNumber !== '';
   let rowNumber;
-  let keepSteal = false;
+  let keepSteal = false; // a Sell's mark
+  let hadPayback = false; // a Buy's
   let current = null;
   if (isEdit) {
     rowNumber = Number(b.rowNumber);
     if (!Number.isInteger(rowNumber) || rowNumber < 2) throw new ManageError('Unknown row.');
     current = currentRow(values, rowNumber);
     if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
-    keepSteal = current.steal;
+    keepSteal = current.steal && current.type === 'Sell';
+    hadPayback = current.steal && current.type === 'Buy';
   } else {
     let last = 1;
     for (let i = 1; i < values.length; i += 1) if ((values[i] || []).some((c) => tidy(c))) last = i + 1;
@@ -618,9 +680,14 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
 
   const logSteal = !isEdit && !!b.steal && activity.type === 'Buy';
   const hasSteal = Object.prototype.hasOwnProperty.call(b, 'steal');
+  const wantPayback = isEdit && activity.type === 'Buy' && (typeof b.payback === 'boolean' ? b.payback : hadPayback);
   const mark = activity.type === 'Sell'
     ? (hasSteal ? !!b.steal : keepSteal)
-    : (logSteal || (keepSteal && activity.type === 'Buy'));
+    : (logSteal || wantPayback);
+  // Read before anything is written: a missing Steals tab stops the save.
+  const payback = isEdit
+    ? await planPayback(sheets, { before: current, after: activity, was: hadPayback, want: wantPayback, rows: parseActivities(values).rows })
+    : null;
 
   // Pair moves first: a reconciled leg refuses, and then nothing changes.
   let legsUpdated = 0;
@@ -650,18 +717,9 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
     if (logSteal) {
       // Written before the activity: if the Steals tab is missing the
       // activity isn't saved either, so the page can say so.
-      steal = await steals.saveSteal(sheets, {
-        rowNumber: null,
-        steal: {
-          date: activity.date,
-          direction: 'Payback',
-          type: STEAL_TYPE,
-          source: activity.account,
-          amount: activity.amount,
-          notes: activity.notes ? `Investments: ${activity.notes}` : 'From Investments',
-        },
-      });
+      steal = await steals.saveSteal(sheets, newPayback(activity));
     }
+    if (payback) await payback.run();
     const data = [{ range: `${quote(INVESTMENTS_TAB)}!A${rowNumber}:H${rowNumber}`, values: [rowCells(activity, mark)] }];
     if (paymentId) {
       const pc = await paymentIdCol(sheets, props, values, col);
@@ -683,6 +741,7 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
     created: !isEdit,
     activity,
     steal,
+    payback: payback ? payback.action : null,
     paymentId: paymentId || linkedId || null,
     cash: cashResult ? { account: cashResult.cashAccount, linked: cashResult.linked } : null,
     legsUpdated,
@@ -692,6 +751,7 @@ async function saveActivity(sheets, body, accountNames, opts = {}) {
 // body: { rowNumber, original, deleteTransfer }. A linked row's pair goes
 // too unless deleteTransfer is false (a fresh pair is deleted; an imported
 // row that was linked goes back to a plain transaction -- deletePaymentRows).
+// A Buy that puts back a steal takes its Payback in Steals with it.
 async function deleteActivity(sheets, body) {
   const b = body || {};
   const { props, values } = await loadLog(sheets);
@@ -699,6 +759,17 @@ async function deleteActivity(sheets, body) {
   if (!Number.isInteger(rowNumber) || rowNumber < 2 || rowNumber > values.length) throw new ManageError('Unknown row.');
   const current = currentRow(values, rowNumber);
   if (!sameRow(current, b.original)) throw new ManageError('That row changed in the sheet since this page loaded. Reload and try again.', 409);
+  // First, so a failure here leaves the activity to try again.
+  let payback = null;
+  if (current.type === 'Buy' && current.steal) {
+    try {
+      payback = await planPayback(sheets, { before: current, after: null, was: true, want: false, rows: [] });
+    } catch (err) {
+      if (!(err instanceof ManageError)) throw err;
+      payback = { action: 'missing', run: async () => {} }; // no usable Steals tab: nothing to remove
+    }
+    await payback.run();
+  }
   await sheets.spreadsheets.batchUpdate({
     spreadsheetId: process.env.SHEET_ID,
     requestBody: { requests: [{ deleteDimension: { range: { sheetId: props.sheetId, dimension: 'ROWS', startIndex: rowNumber - 1, endIndex: rowNumber } } }] },
@@ -708,7 +779,7 @@ async function deleteActivity(sheets, body) {
     const r = await links.removeCash(sheets, current.paymentId);
     transfer = { deleted: r.deletedCount || 0, reverted: r.revertedCount || 0 };
   }
-  return { deleted: rowNumber, activity: current, transfer };
+  return { deleted: rowNumber, activity: current, transfer, payback: payback ? payback.action : null };
 }
 
 // ---- links from the transactions side ---------------------------------------
@@ -733,6 +804,7 @@ async function cashLegs(sheets, paymentId) {
 // (transactions-update.js): the other leg and the activity follow its new
 // amount and date. The activity's amount follows only when it equalled the
 // leg's old amount (with a fee they differ, and the fund's figure stays).
+// A Buy that puts back a steal takes its Payback along.
 // Returns null when the pair isn't linked to an activity.
 async function syncFromLeg(sheets, { paymentId, rowNumber, oldAmount, amount, oldDate, date }) {
   const amountChanged = Math.abs(Number(oldAmount) - Number(amount)) >= 0.5;
@@ -746,9 +818,16 @@ async function syncFromLeg(sheets, { paymentId, rowNumber, oldAmount, amount, ol
     date: dateChanged ? date : null,
     exceptRow: rowNumber,
   });
+  const amountFollows = amountChanged && log.col.Amount >= 0 && Math.abs((act.amount || 0) - Number(oldAmount)) < 0.5;
   const cells = [];
+  let payback = null;
+  if (act.type === 'Buy' && act.steal) {
+    const after = { ...act, amount: amountFollows ? Math.round(Number(amount)) : act.amount, date: dateChanged ? date : act.date };
+    payback = await planPayback(sheets, { before: act, after, was: true, want: true, rows: log.rows });
+    if (payback) await payback.run();
+  }
   const at = (h) => `${quote(INVESTMENTS_TAB)}!${colLetter(log.col[h])}${act.rowNumber}`;
-  if (amountChanged && log.col.Amount >= 0 && Math.abs((act.amount || 0) - Number(oldAmount)) < 0.5) {
+  if (amountFollows) {
     cells.push({ range: at('Amount'), values: [[Math.round(Number(amount))]] });
   }
   if (dateChanged && log.col.Date >= 0) cells.push({ range: at('Date'), values: [[date]] });
@@ -758,7 +837,7 @@ async function syncFromLeg(sheets, { paymentId, rowNumber, oldAmount, amount, ol
       requestBody: { valueInputOption: 'USER_ENTERED', data: cells },
     });
   }
-  return { account: act.account, type: act.type, rowNumber: act.rowNumber, amountFollowed: cells.some((c) => c.range === at('Amount')) };
+  return { account: act.account, type: act.type, rowNumber: act.rowNumber, amountFollowed: amountFollows, payback: payback ? payback.action : null };
 }
 
 // The pair was undone from the transactions side (undo-payment): the

@@ -387,6 +387,22 @@ async function deleteSteal(sheets, body) {
   return { deleted: rowNumber, steal: current };
 }
 
+// Payback rows matching an investment Buy (investments.js), which keeps no
+// row reference: same source account, date and amount. Rows logged from
+// /investments first. Each is { rowNumber, steal } for saveSteal / deleteSteal.
+async function findPaybacks(sheets, { source, date, amount }) {
+  const { values, col } = await loadLog(sheets);
+  const out = [];
+  for (let i = 1; i < values.length; i += 1) {
+    if (!hasContent(values[i] || [], col)) continue;
+    const s = rowValues(values, col, i + 1);
+    if (norm(s.direction) === 'payback' && norm(s.source) === norm(source)
+      && s.date === date && Number(s.amount) === Number(amount)) out.push({ rowNumber: i + 1, steal: s });
+  }
+  const ours = (x) => (/^(investments: |from investments$)/i.test(x.steal.notes || '') ? 0 : 1);
+  return out.sort((a, b) => ours(a) - ours(b) || a.rowNumber - b.rowNumber);
+}
+
 module.exports = {
   STEALS_TAB,
   STEAL_DIRECTIONS,
@@ -399,4 +415,5 @@ module.exports = {
   cleanSteal,
   saveSteal,
   deleteSteal,
+  findPaybacks,
 };

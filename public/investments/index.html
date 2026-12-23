@@ -564,7 +564,7 @@
       </div>
       <div class="pk-field" data-f="cash-linked"><span id="iv-linked-label">Paid from</span><div class="iv-linked" id="iv-linked">Loading…</div></div>
       <label class="pk-field" data-f="cash-linked"><span>Amount from the account (Rp)</span><input class="pk-input" id="iv-f-leg-amt" inputmode="numeric" data-amount /></label>
-      <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal"${r && r.type === 'Sell' && r.steal ? ' checked' : ''} /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
+      <label class="iv-check" data-f="steal"><input type="checkbox" id="iv-f-steal"${r && r.steal ? ' checked' : ''} /><span><strong id="iv-steal-title"></strong><small id="iv-steal-help"></small></span></label>
       <label class="pk-field"><span>Notes</span><input class="pk-input" id="iv-f-notes" value="${esc(r ? r.notes : '')}" /></label>
       <div class="pk-form-error" role="alert"></div>
       <div id="iv-confirm-slot"></div>
@@ -601,10 +601,11 @@
       show('cash', flow && isNew);
       show('cash-linked', !!linked);
       if (flow && isNew) renderCash();
-      // Buy (new only): log a Payback in Steals. Sell (new or edit): mark it
+      // Buy: log a Payback in Steals (on an edit, unticking removes it and a
+      // new amount or date moves it). Sell: mark it
       // "Covers the hole" for Payday's Withdrawn; it logs no Steal, since the
       // spending is flagged From the hole on the transaction (#247).
-      show('steal', type === 'Sell' || (isNew && type === 'Buy'));
+      show('steal', flow);
       el.querySelector('#iv-steal-title').textContent = type === 'Sell' ? 'Covers the hole' : 'This puts back a steal';
       el.querySelector('#iv-steal-help').textContent = type === 'Sell' ? '' : 'Also logs a Payback in Steals from the Future.';
     };
@@ -614,7 +615,13 @@
       el.querySelector('#iv-f-account').disabled = true;
       loadLegs();
     }
-    el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => { type = b.dataset.type; update(); scheduleCandidates(); }));
+    el.querySelectorAll('[data-type]').forEach((b) => b.addEventListener('click', () => {
+      type = b.dataset.type;
+      // The two ticks mean different things: an edit's belongs to its own type.
+      if (!isNew) el.querySelector('#iv-f-steal').checked = !!r.steal && type === r.type;
+      update();
+      scheduleCandidates();
+    }));
     cashAccounts().then((list) => { cashList = list; fillCash(); renderCash(); }).catch(() => { cashList = []; fillCash(); });
     el.querySelector('#iv-f-cash').addEventListener('change', (e) => { cashPick = e.target.value; linkRow = null; renderCash(); });
     ['#iv-f-amount', '#iv-f-cash-amt', '#iv-f-date'].forEach((id) => el.querySelector(id).addEventListener('input', scheduleCandidates));
@@ -735,6 +742,7 @@
       const activity = { account, type, date: v('#iv-f-date'), amount, units, price, notes: v('#iv-f-notes') };
       const ticked = el.querySelector('#iv-f-steal').checked;
       const steal = type === 'Sell' ? ticked : (isNew && type === 'Buy' && ticked);
+      const payback = !isNew && type === 'Buy' ? ticked : undefined;
       let cash;
       if (linked) {
         const cashLeg = (legs || []).find((x) => keyOf(x.sof) !== keyOf(r.account));
@@ -749,10 +757,11 @@
           else if (own) cash.amount = Number(own);
         }
       }
-      const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal, cash });
+      const res = await postJson(`${API}?action=investment-save`, { rowNumber: isNew ? null : r.rowNumber, original, activity, steal, payback, cash });
       if (flow && isNew && cashPick) rememberCash(account, cashPick);
       sheet.close();
-      const done = [res.steal ? 'logged a Payback' : '', res.cash ? (res.cash.linked ? `linked the ${res.cash.account} entry` : `transfer ${type === 'Buy' ? 'from' : 'to'} ${res.cash.account} added`) : '', res.legsUpdated ? 'transfer updated' : ''].filter(Boolean);
+      const PAYBACK = { added: 'logged a Payback', existing: 'Payback already in Steals', updated: 'Payback updated', removed: 'Payback removed', missing: 'Payback not found, check Steals' };
+      const done = [res.steal ? 'logged a Payback' : (PAYBACK[res.payback] || ''), res.cash ? (res.cash.linked ? `linked the ${res.cash.account} entry` : `transfer ${type === 'Buy' ? 'from' : 'to'} ${res.cash.account} added`) : '', res.legsUpdated ? 'transfer updated' : ''].filter(Boolean);
       toast(done.length ? `Saved · ${done.join(' · ')}` : 'Saved');
       current = account;
       await load();
@@ -767,7 +776,7 @@
       const undoBox = cashLeg ? `<label class="iv-check" style="margin:10px 0 0"><input type="checkbox" id="iv-del-cash" checked /><span><strong>Also undo the transfer</strong><small>${kept
         ? `The imported ${esc(cashLeg.sof)} entry goes back to a normal ${r.type === 'Buy' ? 'expense' : 'income'}.`
         : `Removes both entries, on ${esc(cashLeg.sof)} and ${esc(r.account)}.`}</small></span></label>` : '';
-      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal ? ' Its Steals log row stays; delete it on the Steals page if needed.' : ''}${undoBox}
+      slot.innerHTML = `<div class="pk-confirm">Delete this ${esc(ACT_LABEL[r.type](r).toLowerCase())} on ${esc(dmy(r.date))}?${r.steal && r.type === 'Buy' ? ' Its Payback in Steals is deleted too.' : ''}${undoBox}
         <div class="pk-actions"><span class="grow"></span><button class="pk-btn danger" id="iv-del-yes">Delete row</button></div></div>`;
       const yes = slot.querySelector('#iv-del-yes');
       yes.focus();
@@ -775,7 +784,7 @@
         const undoCb = slot.querySelector('#iv-del-cash');
         const res = await postJson(`${API}?action=investment-delete`, { rowNumber: r.rowNumber, original, deleteTransfer: !undoCb || undoCb.checked });
         sheet.close();
-        toast(res.transfer ? 'Deleted · transfer undone' : 'Deleted');
+        toast(['Deleted', res.transfer ? 'transfer undone' : '', res.payback === 'removed' ? 'Payback removed' : res.payback === 'missing' ? 'Payback not found, check Steals' : ''].filter(Boolean).join(' · '));
         await load();
       }));
     });

@@ -15,7 +15,7 @@ const { reorderAccounts } = require('./_lib/account-order');
 //                              -> imported rows that could be a Buy's / Sell's
 //                                 cash leg (api/_lib/invest-links.js)
 // GET  ?action=investment-cash&paymentId= -> a linked activity's Transfer legs
-// POST ?action=investment-save   { rowNumber | null, original, activity, steal, cash }
+// POST ?action=investment-save   { rowNumber | null, original, activity, steal, payback, cash }
 //      cash = { account, amount?, linkRowNumber? } also writes (or links) the
 //      Transfer pair for a Buy / Sell; { amount } on a linked edit moves it
 // POST ?action=investment-delete { rowNumber, original, deleteTransfer }
