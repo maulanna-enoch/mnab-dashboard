@@ -48,7 +48,9 @@
 // it's after the current period's, the NEXT period is worked out instead,
 // ahead of time: expected salary (unless a salary row is already dated
 // there), the Bills page's cycle for that payday (seen from today, so a
-// statement that hasn't closed is an estimate) and today's hole. Once the
+// statement that hasn't closed is an estimate). Its hole starts where the
+// current period's ends (X -> Y now, then Y -> Z), and its fee is charged on
+// that Y: `steals.carried` = Y - X, the part no Steals row holds yet. Once the
 // salary lands, even early, that same date is the current period, so a link
 // made before payday keeps opening the right one.
 //
@@ -412,8 +414,17 @@ function computePayday(inputs) {
   paybacks.forEach((i) => {
     i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso && (!upcoming || i.rollDate >= startIso);
   });
-  const principal = paybacks.reduce((a, i) => a + i.owed, 0);
-  const fees = paybacks.reduce((a, i) => a + i.fee, 0);
+  // Upcoming period: start from the hole the current one leaves behind.
+  let holeStart = hole ? hole.amount : null;
+  let carried = null;
+  if (upcoming && hole) {
+    const now = computePayday({ ...inputs, payday: null });
+    holeStart = now.hole.after;
+    const owed = now.hole.after - now.hole.before;
+    if (owed) carried = { from: now.period.nominalStart, owed, fee: round(owed * feeRate) };
+  }
+  const principal = paybacks.reduce((a, i) => a + i.owed, 0) + (carried ? carried.owed : 0);
+  const fees = Math.max(0, paybacks.reduce((a, i) => a + i.fee, 0) + (carried ? carried.fee : 0));
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- what's left ----
@@ -421,11 +432,11 @@ function computePayday(inputs) {
   const committed = billsTotal + stmtTotal + bankTotal + fees;
   const left = totalIn - committed;
   const reborrow = left < 0 ? -left : 0;
-  const holeBefore = hole ? round(hole.amount) : null;
-  const holeAfter = hole ? round(Math.max(0, hole.amount - left)) : null;
+  const holeBefore = hole ? round(holeStart) : null;
+  const holeAfter = hole ? round(Math.max(0, holeStart - left)) : null;
   // Same, if the extra income were kept aside instead of used (preview).
   const leftWithoutExtra = left - extraTotal;
-  const holeAfterWithoutExtra = hole ? round(Math.max(0, hole.amount - leftWithoutExtra)) : null;
+  const holeAfterWithoutExtra = hole ? round(Math.max(0, holeStart - leftWithoutExtra)) : null;
 
   const base = salaryAmount || null;
   return {
@@ -478,6 +489,7 @@ function computePayday(inputs) {
       rollingCount: rolling.length,
       rolling: round(rolling.reduce((a, i) => a + i.owed, 0)),
       items: paybacks,
+      carried,
     },
     bank: {
       count: bankItems.length,

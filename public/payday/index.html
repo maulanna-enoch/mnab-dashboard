@@ -435,7 +435,11 @@
         : [`${feePct} of the hole`, s.rollingCount ? `${s.rollingCount} rolling` : ''].filter(Boolean).join(' · ');
       const items = s.items.map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · owed ${esc(formatIDR(i.owed))}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.fee)}</div>${i.rollDate ? `<span class="pill ${i.rollsThisPeriod ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`).join('');
-      const body = (items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>') + link('/steals', 'Open Steals');
+      // Upcoming payday: what the running period adds to (or takes off) the hole.
+      const c = s.carried;
+      const carried = c ? `<li><div><div class="name">${esc(dayMonth(c.from))} payday</div><div class="meta">hole ${c.owed < 0 ? 'shrinks' : 'grows'} by ${esc(formatIDR(Math.abs(c.owed)))}</div></div>
+          <div class="right"><div class="amt num">${formatIDR(c.fee)}</div></div></li>` : '';
+      const body = (items || carried ? `<ul class="rows">${items}${carried}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>') + link('/steals', 'Open Steals');
       return row('fee', 'Hole fee', sub, s.total, s.pct, body);
     }
 
