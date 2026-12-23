@@ -544,6 +544,9 @@
       else if (since >= 1 && since <= PAYDAY_BANNER_DAYS) { title = 'Payday'; day = last; }
       el.hidden = !title;
       if (!title) return;
+      // Names the payday it's about: before it, /payday would otherwise open
+      // the period that's still running.
+      el.href = `/payday?payday=${iso(day)}`;
       document.getElementById('hm-payday-title').textContent = title;
       document.getElementById('hm-payday-sub').textContent = shortDay(iso(day));
       el.setAttribute('aria-label', `${title}, ${shortDay(iso(day))}: open Payday`);
