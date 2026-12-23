@@ -155,6 +155,11 @@
       // Only a linked leg (Transfer AND a Payment ID) has a partner row to
       // undo; a hand-ticked Transfer row with no Payment ID is a plain row.
       const isPayment = !!(txn.transfer && txn.paymentId);
+      if (isPayment && describePayment(txn).split) {
+        alert(SPLIT_LEG_NOTE);
+        closeOpen(entry, true);
+        return;
+      }
       const message = isPayment ? paymentUndoMessage(txn) : 'Delete this transaction?';
       if (!confirm(message)) return;
       runBusyAction(entry, wrap, actionEl, entry.options.onDelete, txn, isPayment ? 'Undoing…' : 'Deleting…');
@@ -339,6 +344,8 @@
   // prefix -- mirrors paymentIdKind() in api/_lib/reconcile.js, which is
   // what the server's undo-payment actually acts on:
   //   'trf_'          fresh transfer, both legs deleted
+  //   'spl_'          a split's transfer line: goes with the split only, so
+  //                   it can't be undone here (split: true)
   //   'cnv_'          legacy converted card payment, original expense kept
   //   'cv'+p|t+e|i|b  Convert to transfer: p = card payment, t = transfer;
   //                   e/i = the original Expense/Income leg is kept,
@@ -349,11 +356,14 @@
   function describePayment(txn) {
     const prefix = String((txn && txn.paymentId) || '').trim().split('_')[0];
     if (prefix === 'trf') return { cardPayment: false, keep: [] };
+    if (prefix === 'spl') return { cardPayment: false, keep: [], split: true };
     if (prefix === 'cnv') return { cardPayment: true, keep: ['Expense'] };
     const m = /^cv([pt])([eib])$/.exec(prefix);
     if (m) return { cardPayment: m[1] === 'p', keep: m[2] === 'e' ? ['Expense'] : m[2] === 'i' ? ['Income'] : ['Expense', 'Income'] };
     return { cardPayment: true, keep: [] };
   }
+
+  const SPLIT_LEG_NOTE = 'This is part of a split on another account. To change or remove it, edit that transaction’s split.';
 
   function paymentUndoMessage(txn, opts) {
     const d = describePayment(txn);
@@ -371,5 +381,5 @@
       : `Undo this transfer${label}? This removes BOTH this entry and the matching entry on the other account.`;
   }
 
-  global.SwipeActions = { init, rowHTML, setCleared, describePayment, paymentUndoMessage };
+  global.SwipeActions = { init, rowHTML, setCleared, describePayment, paymentUndoMessage, SPLIT_LEG_NOTE };
 })(window);

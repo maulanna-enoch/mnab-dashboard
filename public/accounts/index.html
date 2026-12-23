@@ -2067,6 +2067,7 @@
     // -- mirrors the server's paymentIdKind), so converted / linked pairs
     // say they KEEP the original entries rather than delete them.
     const d = SwipeActions.describePayment(txn);
+    if (d.split) { showAlert(SwipeActions.SPLIT_LEG_NOTE, 'Part of a split'); return; }
     const what = d.cardPayment ? 'card payment' : 'transfer between two accounts';
     const outcome = d.keep.length === 2
       ? 'Undoing it unpairs the two entries -- both stay, as normal, separate transactions.'

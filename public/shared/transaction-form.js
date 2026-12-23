@@ -182,6 +182,7 @@
                   <div id="txf-split-lines"></div>
                   <div class="txf-split-foot">
                     <button type="button" class="txf-link-btn" id="txf-split-add">+ Add line</button>
+                    <button type="button" class="txf-link-btn" id="txf-split-add-transfer">+ Transfer</button>
                     <span class="txf-split-left" id="txf-split-left" aria-live="polite"></span>
                   </div>
                 </div>
@@ -371,6 +372,7 @@
         else if (state.prefillSof) state.sofEl.value = state.prefillSof;
         if (isTransferMode()) applyTypeMode();
         if (state.panel === 'account') renderSofList();
+        if (splitActive()) renderSplit(); // transfer lines list the accounts
         renderChips();
       }
     } catch (err) {
@@ -399,6 +401,7 @@
   function canConvertToTransfer() {
     const txn = state.editingTxn;
     if (!txn || !state.options.supportEditDelete) return false;
+    if (txn.split && (txn.split.lines || []).some((l) => l.transferAccount)) return false; // part of it already is one
     return !txn.transfer && !txn.paymentId;
   }
 
@@ -1263,9 +1266,12 @@
   // One row, several category lines that add up to its amount. Offered on
   // Variable expenses and on income; transfers and Fixed rows stay whole.
   // Each line can spread over weeks like a whole row, except a spending
-  // category on income (a refund), which never spreads. The lines are saved
-  // with a second call after the row itself (transactions-update
-  // { action: 'split' }), or with the row on Add (`split` in the payload).
+  // category on income (a refund), which never spreads.
+  // A line can also be a transfer: money that went to (or, on income, came
+  // from) another of your accounts. The server writes that account's entry.
+  //
+  // The lines are saved with a second call after the row itself
+  // (transactions-update { action: 'split' }), or with the row on Add (`split` in the payload).
   const SPLIT_MIN_LINES = 2;
   const SPLIT_MAX_LINES = 20;
 
@@ -1286,6 +1292,27 @@
   function splitTotal() {
     return state.splitLines.reduce((a, l) => a + splitAmount(l), 0);
   }
+  // Transfer lines (l.transfer): l.account, and l.month on a card.
+  function splitTransferAccount(l) {
+    return l.transfer && l.account ? accountByName(l.account) : null;
+  }
+  function splitLineIsCard(l) {
+    const a = splitTransferAccount(l);
+    return !!a && !isCashAccountType(a.type);
+  }
+  // Money into an investment account counts in the weekly budget unless
+  // taken out, like a whole transfer (kinds.js rule "invest").
+  function splitLineIsInvest(l) {
+    return isInvestAccount(splitTransferAccount(l)) && getToggle('txf-type-toggle', 'type') === 'Expense';
+  }
+  // Bank money paying a card pays the last closed statement; anything else
+  // lands on the card's current one.
+  function splitLineMonth(l) {
+    if (!splitLineIsCard(l)) return '';
+    if (l.month) return l.month;
+    const pays = getToggle('txf-type-toggle', 'type') === 'Expense' && currentSofIsCash();
+    return pays ? guessPaidStatementMonth(state.dateInput.value) : guessBillingMonth(state.dateInput.value, false);
+  }
   function rowAmount() {
     return Number(digitsOnly(state.amountInput.value)) || 0;
   }
@@ -1301,11 +1328,25 @@
       spreadWeeks: Number.isInteger(l.spreadWeeks) && l.spreadWeeks >= 1 ? l.spreadWeeks : null,
       memo: l.memo || '',
       steal: !!l.steal,
+      transfer: !!l.transferAccount,
+      account: l.transferAccount || '',
+      paymentId: l.paymentId || '',
+      month: l.month || '',
+      inBudget: l.inBudget !== false,
     }));
   }
   // The lines as the server takes them.
   function splitPayload() {
-    return state.splitLines.map((l) => ({
+    return state.splitLines.map((l) => (l.transfer ? {
+      transferAccount: l.account,
+      paymentId: l.paymentId || '',
+      month: splitLineMonth(l),
+      category: splitLineIsInvest(l) && l.inBudget !== false ? 'Investing' : 'Transfer',
+      amount: splitAmount(l),
+      spreadWeeks: splitLineIsInvest(l) && l.inBudget !== false ? (l.spreadWeeks || null) : null,
+      memo: l.memo || '',
+      steal: false,
+    } : {
       category: l.category,
       amount: splitAmount(l),
       spreadWeeks: splitLineIsRefund(l) || splitLineSteal(l) ? null : (l.spreadWeeks || null),
@@ -1314,13 +1355,15 @@
     }));
   }
   function splitKey(lines) {
-    return JSON.stringify((lines || []).map((l) => [String(l.category).toLowerCase(), l.amount, l.spreadWeeks || null, l.memo || '', !!l.steal]));
+    return JSON.stringify((lines || []).map((l) => [String(l.category).toLowerCase(), l.amount, l.spreadWeeks || null, l.memo || '', !!l.steal, l.transferAccount || '', l.month || '']));
   }
   // Why the lines can't be saved yet, or ''.
   function splitProblem() {
     const lines = state.splitLines;
     if (lines.length < SPLIT_MIN_LINES) return 'A split needs at least two lines.';
-    if (lines.some((l) => !l.category)) return 'Pick a category for every line.';
+    if (lines.some((l) => l.transfer && !l.account)) return 'Pick an account for every transfer.';
+    if (lines.some((l) => l.transfer && l.account === state.sofEl.value)) return `The transfer needs a different account than ${state.sofEl.value}.`;
+    if (lines.some((l) => !l.transfer && !l.category)) return 'Pick a category for every line.';
     if (lines.some((l) => !splitAmount(l))) return 'Every line needs an amount.';
     const left = rowAmount() - splitTotal();
     if (left > 0) return `${formatRp(left)} still to split.`;
@@ -1340,6 +1383,30 @@
     return `<select class="txf-split-weeks" data-split-field="spreadWeeks" data-i="${i}" aria-label="Spread line ${i + 1}">` +
       `<option value="">${income ? 'Not in budget' : 'This week'}</option>` +
       opts.map((n) => `<option value="${n}"${l.spreadWeeks === n ? ' selected' : ''}>${label(n)}</option>`).join('') +
+      '</select>';
+  }
+  // A transfer line's first cell: the other account.
+  function splitAccountSelect(l, i) {
+    const names = (state.accountsCache || []).map((a) => a.name).filter((n) => n !== state.sofEl.value);
+    if (l.account && names.indexOf(l.account) < 0) names.push(l.account);
+    const dir = getToggle('txf-type-toggle', 'type') === 'Income' ? 'From' : 'To';
+    return `<select class="txf-split-acct" data-split-field="account" data-i="${i}" aria-label="${dir} account for line ${i + 1}">` +
+      `<option value="">${dir} account…</option>` +
+      names.map((n) => `<option value="${escapeHtml(n)}"${n === l.account ? ' selected' : ''}>${dir} ${escapeHtml(n)}</option>`).join('') +
+      '</select>';
+  }
+  function splitTransferMeta(l, i) {
+    if (splitLineIsCard(l)) {
+      return `<label class="txf-split-month">Statement <input type="month" data-split-field="month" data-i="${i}" value="${escapeHtml(splitLineMonth(l))}" aria-label="Statement month for line ${i + 1}" /></label>`;
+    }
+    if (!splitLineIsInvest(l)) return '';
+    const off = l.inBudget === false;
+    const opts = SPREAD_OPTIONS.slice();
+    if (l.spreadWeeks > 1 && opts.indexOf(l.spreadWeeks) < 0) opts.push(l.spreadWeeks);
+    opts.sort((a, b) => a - b);
+    return `<select class="txf-split-weeks" data-split-field="spreadWeeks" data-i="${i}" aria-label="Weekly budget for line ${i + 1}">` +
+      `<option value="off"${off ? ' selected' : ''}>Not in budget</option><option value=""${!off && !(l.spreadWeeks > 1) ? ' selected' : ''}>This week</option>` +
+      opts.map((n) => `<option value="${n}"${!off && l.spreadWeeks === n ? ' selected' : ''}>${n} weeks</option>`).join('') +
       '</select>';
   }
   // A spending line (not a refund, not income) can be paid by the hole.
@@ -1370,9 +1437,12 @@
       const hole = splitLineCanSteal(l)
         ? `<button type="button" class="txf-split-hole${stolen ? ' on' : ''}" data-split-act="steal" data-i="${i}" aria-pressed="${stolen}">From the hole</button>`
         : '';
-      const meta = weeks + hole;
+      const meta = l.transfer ? splitTransferMeta(l, i) : weeks + hole;
+      const first = l.transfer
+        ? splitAccountSelect(l, i)
+        : `<button type="button" class="txf-split-cat" data-split-act="cat" data-i="${i}" aria-haspopup="dialog" aria-label="Category for line ${i + 1}">${chip}</button>`;
       return `<div class="txf-split-line">
-        <button type="button" class="txf-split-cat" data-split-act="cat" data-i="${i}" aria-haspopup="dialog" aria-label="Category for line ${i + 1}">${chip}</button>
+        ${first}
         <span class="txf-split-rp">Rp</span>
         <input class="txf-split-amt" type="text" inputmode="numeric" placeholder="0" data-split-field="amount" data-i="${i}" value="${escapeHtml(l.amount || '')}" aria-label="Amount for line ${i + 1}" />
         <button type="button" class="txf-split-x" data-split-act="remove" data-i="${i}" aria-label="Remove line ${i + 1}">&times;</button>
@@ -1381,12 +1451,13 @@
     }).join('');
     // Rebuilding the inputs would drop focus mid-typing: only when the set
     // of lines (not just an amount) changed.
-    const shape = JSON.stringify(state.splitLines.map((l) => [l.category, l.spreadWeeks, splitLineIsRefund(l), !!(CUI && CUI.lookup(l.category)), splitLineSteal(l)]));
+    const shape = JSON.stringify([(state.accountsCache || []).length, state.sofEl.value, getToggle('txf-type-toggle', 'type')].concat(state.splitLines.map((l) => [l.transfer, l.account, l.inBudget, splitLineMonth(l), l.category, l.spreadWeeks, splitLineIsRefund(l), !!(CUI && CUI.lookup(l.category)), splitLineSteal(l)])));
     if (state.splitLinesEl.dataset.shape !== shape || state.splitLinesEl.childElementCount !== state.splitLines.length) {
       state.splitLinesEl.innerHTML = html;
       state.splitLinesEl.dataset.shape = shape;
     }
     state.splitAddBtn.style.display = state.splitLines.length >= SPLIT_MAX_LINES ? 'none' : '';
+    state.splitAddTransferBtn.style.display = state.splitAddBtn.style.display;
     renderSplitLeft();
   }
 
@@ -1419,6 +1490,17 @@
     if (state.splitLines.length >= SPLIT_MAX_LINES) return;
     const left = rowAmount() - splitTotal();
     state.splitLines.push({ category: '', amount: left > 0 ? formatAmountDisplay(String(left)) : '', spreadWeeks: null, memo: '' });
+    renderSplit();
+  }
+
+  // + Transfer: takes over the line still waiting for a category, if any.
+  function onSplitAddTransfer() {
+    const blank = state.splitLines.find((l) => !l.transfer && !l.category && !splitAmount(l));
+    if (!blank && state.splitLines.length >= SPLIT_MAX_LINES) return;
+    const left = rowAmount() - splitTotal();
+    const line = blank || { category: '', amount: '', spreadWeeks: null, memo: '' };
+    Object.assign(line, { transfer: true, account: '', paymentId: '', month: '', inBudget: true, steal: false, amount: left > 0 ? formatAmountDisplay(String(left)) : '' });
+    if (!blank) state.splitLines.push(line);
     renderSplit();
   }
 
@@ -1461,8 +1543,20 @@
       line.amount = formatAmountDisplay(digitsOnly(el.value));
       if (el.value !== line.amount) el.value = line.amount;
       renderSplitLeft();
+    } else if (el.dataset.splitField === 'account') {
+      if (line.account === el.value) return; // 'input' and 'change' both land here
+      line.account = el.value;
+      line.month = '';
+      line.spreadWeeks = null;
+      line.inBudget = true;
+      renderSplit();
+      const again = state.splitLinesEl.querySelector(`select[data-split-field="account"][data-i="${el.dataset.i}"]`);
+      if (again) again.focus();
+    } else if (el.dataset.splitField === 'month') {
+      line.month = el.value;
     } else if (el.dataset.splitField === 'spreadWeeks') {
-      line.spreadWeeks = el.value ? Number(el.value) : null;
+      line.inBudget = el.value !== 'off';
+      line.spreadWeeks = Number(el.value) || null;
     }
   }
 
@@ -2028,8 +2122,8 @@
     state.stealOn = state.stealOriginal;
     state.splitLines = isEditOpen ? splitLinesFromTxn(txn) : [];
     state.splitOn = state.splitLines.length > 0;
-    state.splitOriginal = splitKey(isEditOpen && txn.split && !txn.split.error ? state.splitLines.map((l) => ({ category: l.category, amount: splitAmount(l), spreadWeeks: l.spreadWeeks, memo: l.memo, steal: l.steal })) : []);
-    if (isEditOpen && txn.split && txn.split.error) state.splitOriginal = 'error'; // always resave a broken split
+    state.splitOriginal = splitKey(isEditOpen && txn.split && !txn.split.error ? state.splitLines.map((l, i) => ({ amount: splitAmount(l), spreadWeeks: l.inBudget === false ? null : l.spreadWeeks, memo: l.memo, steal: l.steal, transferAccount: l.account, month: l.month, category: l.transfer ? (txn.split.lines[i].inBudget ? 'Investing' : 'Transfer') : l.category })) : []);
+    if (isEditOpen && txn.split && (txn.split.error || (txn.split.lines || []).some((l) => l.legMissing))) state.splitOriginal = 'error'; // always resave a broken split
     candidatesToken++;
     clearTimeout(candidatesTimer);
     if (isEditOpen) state.transferToEl.value = '';
@@ -2703,6 +2797,7 @@
       return;
     }
     const splitErr = job.splitLines ? await saveSplitAfterEdit(job.rowNumber, payload, job.splitLines) : '';
+    const syncErr = !splitErr && data.splitSyncError;
     upsertLocalPayeeCache(payload.payee, payload.lat, payload.lon);
     renderPayeeOptions();
     // A leg of a transfer linked to an investment buy / sell: the server
@@ -2711,7 +2806,7 @@
     const inv = data.investment;
     const invMsg = inv && inv.error ? `Saved, but the linked ${inv.type ? inv.type.toLowerCase() : 'investment'} wasn’t updated: ${inv.error}`
       : inv ? `Saved · ${label} · other leg and ${inv.account} ${inv.type.toLowerCase()} updated` : '';
-    showToast(splitErr ? `Saved, but not split: ${splitErr}` : (invMsg || `Saved · ${label}`), splitErr || (inv && inv.error) ? 6000 : undefined);
+    showToast(splitErr ? `Saved, but not split: ${splitErr}` : syncErr ? `Saved, but the split’s transfer didn’t follow: ${syncErr}` : (invMsg || `Saved · ${label}`), splitErr || syncErr || (inv && inv.error) ? 6000 : undefined);
     rememberPayeeCategory(payload, job.remember);
     requestBudgetCheck();
     // The row as it is now, so a list can patch just this row instead of
@@ -2950,6 +3045,7 @@
       splitEl: rootEl.querySelector('#txf-split'),
       splitLinesEl: rootEl.querySelector('#txf-split-lines'),
       splitAddBtn: rootEl.querySelector('#txf-split-add'),
+      splitAddTransferBtn: rootEl.querySelector('#txf-split-add-transfer'),
       splitLeftEl: rootEl.querySelector('#txf-split-left'),
       splitOn: false,
       splitLines: [],
@@ -3080,6 +3176,8 @@
     state.catHintEl.addEventListener('click', onCategoryHintClick);
     state.splitToggleBtn.addEventListener('click', onSplitToggle);
     state.splitAddBtn.addEventListener('click', onSplitAdd);
+    state.splitAddTransferBtn.addEventListener('click', onSplitAddTransfer);
+    [state.sofEl, state.dateInput].forEach((el) => el.addEventListener('change', () => { if (splitActive()) renderSplit(); }));
     state.splitLinesEl.addEventListener('click', onSplitClick);
     state.splitLinesEl.addEventListener('input', onSplitInput);
     state.splitLinesEl.addEventListener('change', onSplitInput);

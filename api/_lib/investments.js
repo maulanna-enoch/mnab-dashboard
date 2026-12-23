@@ -964,6 +964,7 @@ async function loadAccounts(sheets) {
 const RENAME_PLACES = [
   { tab: 'transactions', header: 'SOF', fallback: 2, label: 'transaction' },
   { tab: INVESTMENTS_TAB, header: 'Account', fallback: -1, label: 'activity', plural: 'activities' },
+  { tab: 'Splits', header: 'Transfer Account', fallback: -1, label: 'split line' },
   { tab: 'Steals', header: 'Source', fallback: -1, label: 'steal' },
   { tab: 'Shortcuts', header: 'Account', fallback: -1, label: 'shortcut' },
   { tab: 'Reconciliations', header: 'Account', fallback: -1, label: 'reconciliation' },
