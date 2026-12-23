@@ -280,7 +280,12 @@
       return typeof n === 'number' ? `${n.toFixed(1)}%` : '—';
     }
     const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
-    function leftTitle(v) { return v < 0 ? 'Hole grows by' : 'To the hole'; }
+    // Once the running period has moved the hole, the hero says by how much;
+    // what's left of the money is then its own figure, not a hole change.
+    function leftTitle(v) {
+      if (data && data.hole.actual) return v < 0 ? 'Short' : 'Left for the hole';
+      return v < 0 ? 'Hole grows by' : 'To the hole';
+    }
 
     // ── Header + notices ───────────────────────────────────────────────────
     function renderHeader(d) {
@@ -315,14 +320,14 @@
 
     // ── Hero: the answer, the bar, money in ───────────────────────────────
     function renderHero(d) {
-      const neg = d.whatsLeft < 0;
+      const h = d.hole;
+      const neg = h.actual ? h.change > 0 : d.whatsLeft < 0;
       const hero = document.getElementById('hero');
       hero.className = `card hero ${neg ? 'neg' : 'pos'}`;
-      document.getElementById('hero-label').textContent = leftTitle(d.whatsLeft);
-      document.getElementById('hero-amt').textContent = formatIDR(Math.abs(d.whatsLeft));
-      const h = d.hole;
+      document.getElementById('hero-label').textContent = h.actual ? (neg ? 'Hole grew by' : 'Hole shrank by') : leftTitle(d.whatsLeft);
+      document.getElementById('hero-amt').textContent = formatIDR(Math.abs(h.actual ? h.change : d.whatsLeft));
       document.getElementById('hero-hole').innerHTML = h.before === null ? ''
-        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>`;
+        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>${h.actual ? ' today' : ''}`;
       renderSplit(d);
       renderIncome(d);
     }
@@ -438,7 +443,7 @@
       el.hidden = false;
       const useIt = allocation === 'hole';
       const left = useIt ? d.whatsLeft : d.withoutExtra.whatsLeft;
-      const holeAfter = useIt ? d.hole.after : d.withoutExtra.holeAfter;
+      const holeAfter = useIt ? d.hole.planned : d.withoutExtra.holeAfter;
       el.innerHTML = `
         <div class="label">Extra income ${formatIDR(d.extraIncome.total)}</div>
         <div class="seg-toggle" role="group" aria-label="Use extra income for">
@@ -494,17 +499,12 @@
       const feePct = `${(s.feeRate * 100).toFixed(s.feeRate * 100 % 1 ? 1 : 0)}%`;
       const sub = d.hole.before === null ? 'No Steals log'
         : [`${feePct} of the hole`, s.rollingCount ? `${s.rollingCount} rolling` : ''].filter(Boolean).join(' · ');
-      const items = s.items.map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · owed ${esc(formatIDR(i.owed))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.fee)}</div>${i.rollDate ? `<span class="pill ${i.rollsThisPeriod ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`).join('');
-      let body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>';
-      if (d.period.upcoming && d.hole.before !== null) {
-        // The fee is on the hole this payday starts with; today's sources
-        // don't add up to it, so only the ones to roll are listed.
-        const rolls = s.items.filter((i) => i.rollsThisPeriod).map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)}</div></div>
+      // On the hole the period starts with; today's sources needn't add up
+      // to that, so only the ones to roll are listed.
+      const rolls = s.items.filter((i) => i.rollsThisPeriod).map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.owed)}</div><span class="pill soon">Roll ${esc(dayMonth(i.rollDate))}</span></div></li>`).join('');
-        body = `<div class="g-empty num">${feePct} × ${esc(formatIDR(d.hole.before))}</div>`
-          + (rolls ? `<div class="g-subhead">To roll this period</div><ul class="rows">${rolls}</ul>` : '');
-      }
+      let body = d.hole.before ? `<div class="g-empty num">${feePct} × ${esc(formatIDR(d.hole.before))}</div>` : '<div class="g-empty">Nothing owed to the future.</div>';
+      if (rolls) body += `<div class="g-subhead">To roll this period</div><ul class="rows">${rolls}</ul>`;
       body += link('/steals', 'Open Steals');
       return row('fee', 'Hole fee', sub, s.total, s.pct, body);
     }
