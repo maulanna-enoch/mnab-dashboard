@@ -10,6 +10,8 @@
 //              installmentsbills  Category column   (bill categories)
 //              PayeeRules    Set Category column    (email-import rules)
 //              Shortcuts     Category column        (quick-add chips)
+//              Splits        Category column        (split lines; not transfer
+//                            lines, whose Category cell is only a label)
 //            The `Envelope` column is on the category's own row, so its
 //            envelope comes along by itself. Renaming onto another
 //            existing category is a MERGE: only with merge: true, and the
@@ -17,7 +19,8 @@
 //   delete   moves those same references to another category (moveTo), or
 //            clears them (the rows go back to automatic categorising:
 //            payee default, bank label, else Uncategorised), then deletes
-//            the row.
+//            the row. Refused without moveTo while split lines use it: a
+//            split line must have a category, or its whole split is ignored.
 //   Names match case-insensitively with spaces tidied, like everywhere
 //   else (api/_lib/categories.js). "Uncategorised" is reserved.
 //   With no Categories tab yet, the first write creates it from the
@@ -62,6 +65,7 @@ const {
   normalizeCategoryName,
   splitBankLabels,
 } = require('./categories');
+const { SPLITS_TAB } = require('./splits');
 const {
   ENVELOPES_TAB,
   OVERRIDES_TAB,
@@ -264,32 +268,41 @@ async function checkEnvelope(sheets, tabs, envelope) {
   return hit;
 }
 
+// Splits tab rows that hold a real category: not transfer lines (Transfer
+// Account set), whose Category cell is a fixed label.
+function splitCategoryRow(values) {
+  const acct = headerCol(values, 'Transfer Account');
+  return (r) => acct < 0 || !tidy(r[acct]);
+}
+
 // Where else a category name is stored: [{ title, col, rows: [rowNumber], ruleCol }].
 async function findCategoryRefs(sheets, tabs, name) {
   const k = key(name);
   const out = [];
-  const scan = (title, values, col, extra = {}) => {
+  const scan = (title, values, col, extra = {}, keep = null) => {
     if (!values || col < 0) return;
     const rows = [];
-    for (let i = 1; i < values.length; i += 1) if (key(values[i][col]) === k) rows.push(i + 1);
+    for (let i = 1; i < values.length; i += 1) if (key(values[i][col]) === k && (!keep || keep(values[i]))) rows.push(i + 1);
     out.push({ title, col, rows, ...extra });
   };
-  const [tx, payees, bills, rules, shortcuts] = await Promise.all([
+  const [tx, payees, bills, rules, shortcuts, splits] = await Promise.all([
     readTab(sheets, tabs, 'transactions', 'AZ'),
     readTab(sheets, tabs, 'Payees', 'F'),
     readTab(sheets, tabs, 'installmentsbills', 'Z'),
     readTab(sheets, tabs, 'PayeeRules', 'Z'),
     readTab(sheets, tabs, SHORTCUTS_TAB, 'Z'),
+    readTab(sheets, tabs, SPLITS_TAB, 'Z'),
   ]);
   scan('transactions', tx, headerCol(tx, 'Category'), { ruleCol: headerCol(tx, 'Category Rule') });
   scan('Payees', payees, payees ? 5 : -1);
   scan('installmentsbills', bills, headerCol(bills, 'Category'));
   scan('PayeeRules', rules, headerCol(rules, 'Set Category'));
   scan(SHORTCUTS_TAB, shortcuts, headerCol(shortcuts, 'Category'));
+  if (splits) scan(SPLITS_TAB, splits, headerCol(splits, 'Category'), {}, splitCategoryRow(splits));
   return out;
 }
 
-const REF_LABELS = { transactions: 'transactions', Payees: 'payee defaults', installmentsbills: 'bills', PayeeRules: 'payee rules', Shortcuts: 'shortcuts' };
+const REF_LABELS = { transactions: 'transactions', Payees: 'payee defaults', installmentsbills: 'bills', PayeeRules: 'payee rules', Shortcuts: 'shortcuts', Splits: 'split lines' };
 
 // Points every reference at `to`, or clears it (to = ''). Clearing a
 // transaction's category also clears its Category Rule, so the row is
@@ -399,6 +412,10 @@ async function deleteCategory(sheets, name, moveTo) {
     to = tidy(values[t - 1][0]);
   }
   const refs = await findCategoryRefs(sheets, tabs, oldName);
+  const inSplits = (refs.find((r) => r.title === SPLITS_TAB) || { rows: [] }).rows.length;
+  if (!to && inSplits) {
+    throw new ManageError(`${inSplits} split line${inSplits === 1 ? ' uses' : 's use'} "${oldName}". Pick a category to move to.`, 409);
+  }
   const writes = new Writes();
   const moved = planRefMove(refs, to, writes);
   await writes.send(sheets);
@@ -418,16 +435,18 @@ async function categoryDetails(sheets) {
     const name = tidy(r[0]);
     if (name) out[key(name)] = { envelope: envCol >= 0 ? tidy(r[envCol]) || null : null, customColour: tidy(r[2]) || null, used: 0 };
   });
-  const [tx, payees, bills, rules, shortcuts] = await Promise.all([
+  const [tx, payees, bills, rules, shortcuts, splits] = await Promise.all([
     readTab(sheets, tabs, 'transactions', 'AZ'),
     readTab(sheets, tabs, 'Payees', 'F'),
     readTab(sheets, tabs, 'installmentsbills', 'Z'),
     readTab(sheets, tabs, 'PayeeRules', 'Z'),
     readTab(sheets, tabs, SHORTCUTS_TAB, 'Z'),
+    readTab(sheets, tabs, SPLITS_TAB, 'Z'),
   ]);
-  const count = (vals, col) => {
+  const count = (vals, col, keep) => {
     if (!vals || col < 0) return;
     vals.slice(1).forEach((r) => {
+      if (keep && !keep(r)) return;
       const k = key(r[col]);
       if (out[k]) out[k].used += 1;
     });
@@ -437,6 +456,7 @@ async function categoryDetails(sheets) {
   count(bills, headerCol(bills, 'Category'));
   count(rules, headerCol(rules, 'Set Category'));
   count(shortcuts, headerCol(shortcuts, 'Category'));
+  if (splits) count(splits, headerCol(splits, 'Category'), splitCategoryRow(splits));
   return { fromTab: !!(values && values.length > 1), envelopeColumn: envCol >= 0, byCategory: out };
 }
 
