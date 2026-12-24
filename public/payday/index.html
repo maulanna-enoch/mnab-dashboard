@@ -30,6 +30,7 @@
     --c-cards: var(--teal);
     --c-bank: var(--yellow);
     --c-fee: var(--purple);
+    --c-back: var(--good);
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -83,6 +84,11 @@
   .inc-row .meta { display: block; font-size: 0.72rem; color: var(--muted); margin-top: 1px; }
   .inc-row .v { white-space: nowrap; font-weight: 600; }
   .inc-row .v.plus { color: var(--good); }
+  .inc .rows { margin: 0 0 6px; padding-left: 12px; }
+  .inc .rows li { padding: 6px 0; font-size: 0.8rem; }
+  .hero .rows .amt { font-size: inherit; font-weight: 600; line-height: inherit; margin: 0; letter-spacing: 0; color: var(--good); }
+  .hero .rows .amt.neg { color: inherit; }
+  /* Expandable line in the money-in list and under Where it goes. */
   details.inc-hole > summary { list-style: none; cursor: pointer; }
   details.inc-hole > summary::-webkit-details-marker { display: none; }
   details.inc-hole > summary .chev { width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
@@ -139,7 +145,8 @@
   /* A payee with several transactions: expands inside the list. */
   .rows li.grp { display: block; }
   .rows li.grp details { border-top: 0; }
-  .rows li.grp summary { justify-content: space-between; gap: 10px; padding: 0; min-height: 0; }
+  .rows li.grp summary::-webkit-details-marker { display: none; }
+  .rows li.grp summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0; min-height: 0; }
   .rows li.grp .chev { width: 12px; height: 12px; vertical-align: -1px; margin-left: 2px; }
   .rows .sub { list-style: none; margin: 6px 0 0; padding: 0 0 0 12px; }
   .rows .sub li { padding: 5px 0; border-top: 0; font-size: 0.76rem; color: var(--muted); }
@@ -148,6 +155,10 @@
   .g-empty { font-size: 0.82rem; color: var(--muted); padding: 4px 0; }
 
   .g-foot { border-top: 1px solid var(--line); padding: 10px 18px 8px; }
+  .g-foot details.inc-hole { border-top: 0; }
+  .g-foot details.inc-hole > summary { padding: 4px 0; min-height: 0; align-items: baseline; }
+  .g-foot details.inc-hole .k { color: var(--muted); }
+  .g-foot details.inc-hole .rows, .g-foot .fh-sub { padding-left: 12px; }
   .g-foot .kv.final { font-weight: 700; font-size: 0.95rem; }
   .g-foot .good { color: var(--good); }
   .g-foot .bad { color: var(--bad); }
@@ -226,7 +237,7 @@
     // also the bar's legend.
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', bank: 'var(--c-bank)', fee: 'var(--c-fee)' };
+    const COLORS = { bills: 'var(--c-bills)', cards: 'var(--c-cards)', bank: 'var(--c-bank)', fee: 'var(--c-fee)', back: 'var(--c-back)' };
     const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
     const WIDE = window.matchMedia('(min-width: 1024px)');
@@ -269,7 +280,12 @@
       return typeof n === 'number' ? `${n.toFixed(1)}%` : '—';
     }
     const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
-    function leftTitle(v) { return v < 0 ? 'Hole grows by' : 'To the hole'; }
+    // Once the running period has moved the hole, the hero says by how much;
+    // what's left of the money is then its own figure, not a hole change.
+    function leftTitle(v) {
+      if (data && data.hole.actual) return v < 0 ? 'Short' : 'Left for the hole';
+      return v < 0 ? 'Hole grows by' : 'To the hole';
+    }
 
     // ── Header + notices ───────────────────────────────────────────────────
     function renderHeader(d) {
@@ -304,25 +320,37 @@
 
     // ── Hero: the answer, the bar, money in ───────────────────────────────
     function renderHero(d) {
-      const neg = d.whatsLeft < 0;
+      const h = d.hole;
+      const neg = h.actual ? h.change > 0 : d.whatsLeft < 0;
       const hero = document.getElementById('hero');
       hero.className = `card hero ${neg ? 'neg' : 'pos'}`;
-      document.getElementById('hero-label').textContent = leftTitle(d.whatsLeft);
-      document.getElementById('hero-amt').textContent = formatIDR(Math.abs(d.whatsLeft));
-      const h = d.hole;
+      document.getElementById('hero-label').textContent = h.actual ? (neg ? 'Hole grew by' : 'Hole shrank by') : leftTitle(d.whatsLeft);
+      document.getElementById('hero-amt').textContent = formatIDR(Math.abs(h.actual ? h.change : d.whatsLeft));
       document.getElementById('hero-hole').innerHTML = h.before === null ? ''
-        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>`;
+        : `Hole <b>${formatIDR(h.before)}</b> → <b>${formatIDR(h.after)}</b>${h.actual ? ' today' : ''}`;
       renderSplit(d);
       renderIncome(d);
     }
 
+    // The bar's segments. What's already in the hole doesn't need this
+    // salary, so it comes off the card statements first, then the rest.
     function segments(d) {
-      return [
-        { key: 'bills', label: 'Bills', v: d.bills.total, p: d.bills.pct },
+      const segs = [
         { key: 'cards', label: 'Card statements', v: d.statements.total, p: d.statements.pct },
+        { key: 'bills', label: 'Bills', v: d.bills.total, p: d.bills.pct },
         { key: 'bank', label: 'Day-to-day from bank', v: d.bank.total, p: d.bank.pct },
         { key: 'fee', label: 'Hole fee', v: d.steals.total, p: d.steals.pct },
-      ];
+        { key: 'back', label: 'Put back', v: d.putBack.total, p: d.salary.amount ? (d.putBack.total / d.salary.amount) * 100 : null },
+      ].filter((s) => s.v || (s.key !== 'fee' && s.key !== 'back'));
+      let off = d.alreadyInHole.total;
+      segs.forEach((s) => {
+        if (s.key === 'back') return;
+        const take = Math.min(off, Math.max(0, s.v));
+        s.v -= take;
+        off -= take;
+      });
+      const order = ['bills', 'cards', 'bank', 'fee', 'back'];
+      return segs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     }
 
     // One bar: committed segments in list order against money in. A marker
@@ -331,7 +359,7 @@
     function renderSplit(d) {
       const segs = segments(d);
       const inn = d.totalIn || 0;
-      const out = d.committed || 0;
+      const out = inn - d.whatsLeft;
       const scale = Math.max(inn, out, 1);
       const w = (v) => `${((v / scale) * 100).toFixed(2)}%`;
       const inPct = (inn / scale) * 100;
@@ -339,7 +367,7 @@
       const bar = segs.filter((s) => s.v > 0).map((s) => `<div class="seg" style="width:${w(s.v)};background:${COLORS[s.key]}"></div>`).join('')
         + (!short && inn > out ? `<div class="spare" style="width:${w(inn - out)}"></div>` : '')
         + (short ? `<div class="over" style="left:${inPct.toFixed(2)}%"></div><div class="mark" style="left:${inPct.toFixed(2)}%"></div>` : '');
-      const inLabel = d.extraIncome.count || (d.fromHole && d.fromHole.count) ? 'Money in' : 'Salary';
+      const inLabel = d.extraIncome.count ? 'Money in' : 'Salary';
       const axis = `<span class="end" style="left:100%">${inLabel} ${esc(shortIDR(inn))}${short ? ` · out ${esc(shortIDR(out))}` : ''}</span>`;
       document.getElementById('split').innerHTML = `
         <div class="bar" role="img" aria-label="${esc(segs.map((s) => `${s.label} ${pct(s.p)} of salary`).join(', '))}">${bar}</div>
@@ -353,40 +381,69 @@
           + (d.period.startSource === 'transaction' && d.period.start !== d.period.nominalStart ? ` (payday ${dayMonth(d.period.nominalStart)})` : '')
         : 'Expected · not in transactions yet';
       const ex = d.extraIncome;
-      // Items marked From the hole on these statements: already in the hole,
-      // so they're added back here and the statements keep their real amounts.
-      const fh = d.fromHole || { count: 0, total: 0, items: [] };
-      const fhItems = fh.items.map((i) => `<li><div><div class="name">${esc(Money.payee(i.payee) || i.category || '—')}</div><div class="meta">${esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '))}</div></div>
-          <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
-      // Withdrawn: Sells marked Covers the hole on /investments this period.
-      // Not part of Money in (it moves cash, not the hole); shown here to
-      // compare with From the hole.
-      const wd = d.withdrawn || { count: 0, total: 0, items: [] };
-      const wdItems = wd.items.map((i) => `<li><div><div class="name">${esc(i.account)}</div><div class="meta">${esc([dayMonth(i.date), Money.note ? Money.note(i.notes) : i.notes].filter(Boolean).join(' · '))}</div></div>
-          <div class="right"><div class="fh-amt num">${formatIDR(i.amount)}</div></div></li>`).join('');
-      const fhMeta = [fh.count ? plural(fh.count, 'item') : '', `${formatIDR(wd.total)} withdrawn`].filter(Boolean).join(' · ');
-      const fhRow = fh.count || wd.count ? `<details class="inc-hole"${openRows.has('inc-hole') ? ' open' : ''}>
-          <summary class="inc-row"><span class="k">From the hole${CHEV}<span class="meta">${esc(fhMeta)}</span></span><span class="v plus num">+${formatIDR(fh.total)}</span></summary>
-          ${fhItems ? `<ul class="rows">${fhItems}</ul>` : ''}
-          ${wdItems ? `<div class="fh-sub">Withdrawn</div><ul class="rows">${wdItems}</ul>` : ''}
-        </details>` : '';
-      document.getElementById('inc').innerHTML = `
+      const pays = payeeRows(ex.items, 'extra', (i) => [dayMonth(i.date), i.sof, i.category, i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : '']);
+      const exRow = ex.count ? foldRow('extra', 'Extra income', `${plural(pays.count, 'payee')} · ${plural(ex.count, 'transaction')}`,
+        `<span class="v plus num">+${formatIDR(ex.total)}</span>`, `<ul class="rows">${pays.html}</ul>`) : '';
+      const inc = document.getElementById('inc');
+      inc.innerHTML = `
         <div class="inc-row"><span class="k">Salary<span class="meta">${esc(meta)}</span></span><span class="v num">${s.amount === null ? 'Not set' : formatIDR(s.amount)}</span></div>
-        ${ex.items.map((i) => `<div class="inc-row"><span class="k">${esc(i.category && i.category !== 'Salary' ? i.category : 'Extra income')}<span class="meta">${esc([Money.payee(i.payee), dayMonth(i.date), i.spreadWeeks ? `spread over ${plural(i.spreadWeeks, 'week')}` : ''].filter(Boolean).join(' · '))}</span></span><span class="v plus num">+${formatIDR(i.amount)}</span></div>`).join('')}
-        ${fhRow}
-        ${ex.count || fh.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
-      const hd = document.querySelector('#inc details.inc-hole');
-      if (hd) hd.addEventListener('toggle', () => { if (hd.open) openRows.add('inc-hole'); else openRows.delete('inc-hole'); });
+        ${exRow}
+        ${ex.count ? `<div class="inc-row total"><span>Total in</span><span class="v num">${formatIDR(d.totalIn)}</span></div>` : ''}`;
+      keepOpen(inc);
+    }
+
+    // One expandable line: name and sub text on the left, amount on the right.
+    function foldRow(key, title, sub, amount, body) {
+      return `<details class="inc-hole" data-open="${key}"${openRows.has(key) ? ' open' : ''}>
+          <summary class="inc-row"><span class="k">${esc(title)}${CHEV}<span class="meta">${esc(sub)}</span></span>${amount}</summary>
+          ${body}
+        </details>`;
+    }
+    // Remembers which foldRow / payee lines are open across reloads.
+    function keepOpen(root) {
+      root.querySelectorAll('details[data-open]').forEach((el) => el.addEventListener('toggle', () => {
+        const k = groupKeys[el.dataset.open] || el.dataset.open;
+        if (el.open) openRows.add(k); else openRows.delete(k);
+      }));
+    }
+
+    // Transactions as one line per payee, biggest total first; a payee with
+    // several expands to list them. metaOf(item) -> the bits under a name.
+    const groupKeys = {}; // id in the markup -> open key (keeps real payees out of it)
+    function payeeRows(items, prefix, metaOf) {
+      const groups = new Map();
+      items.forEach((i) => {
+        const name = String(i.payee || '').trim();
+        const key = name.toLowerCase().replace(/\s+/g, ' ') || `category:${i.category || ''}`;
+        if (!groups.has(key)) groups.set(key, { key: `${prefix}:${key}`, name: name ? Money.payee(name) : (i.category || '—'), total: 0, items: [] });
+        const g = groups.get(key);
+        g.total += i.amount;
+        g.items.push(i);
+      });
+      const list = [...groups.values()].sort((a, b) => b.total - a.total);
+      const meta = (i) => esc(metaOf(i).filter(Boolean).join(' · '));
+      const html = list.map((g, n) => {
+        const line = (sub, chev) => `<div><div class="name">${esc(g.name)}${chev}</div><div class="meta">${sub}</div></div>
+          <div class="right"><div class="amt num${g.total < 0 ? ' neg' : ''}">${formatIDR(g.total)}</div></div>`;
+        if (g.items.length === 1) return `<li>${line(meta(g.items[0]), '')}</li>`;
+        const id = `${prefix}-${n}`;
+        groupKeys[id] = g.key;
+        return `<li class="grp"><details data-open="${id}"${openRows.has(g.key) ? ' open' : ''}>
+          <summary>${line(plural(g.items.length, 'transaction'), CHEV)}</summary>
+          <ul class="sub">${g.items.map((i) => `<li><span>${meta(i)}</span><span class="num">${formatIDR(i.amount)}</span></li>`).join('')}</ul>
+        </details></li>`;
+      }).join('');
+      return { count: list.length, html };
     }
 
     // ── Extra income preview (client-side only, nothing is saved) ──────────
     function renderPreview(d) {
       const el = document.getElementById('preview');
-      if (!d.extraIncome.count) { el.hidden = true; el.innerHTML = ''; return; }
+      if (!d.withoutExtra.buffer) { el.hidden = true; el.innerHTML = ''; return; }
       el.hidden = false;
       const useIt = allocation === 'hole';
       const left = useIt ? d.whatsLeft : d.withoutExtra.whatsLeft;
-      const holeAfter = useIt ? d.hole.after : d.withoutExtra.holeAfter;
+      const holeAfter = useIt ? d.hole.planned : d.withoutExtra.holeAfter;
       el.innerHTML = `
         <div class="label">Extra income ${formatIDR(d.extraIncome.total)}</div>
         <div class="seg-toggle" role="group" aria-label="Use extra income for">
@@ -395,7 +452,7 @@
         </div>
         <div class="kv"><span class="k">${leftTitle(left)}</span><span class="v num" style="color:${left < 0 ? 'var(--bad)' : 'var(--good)'}">${formatIDR(Math.abs(left))}</span></div>
         ${d.hole.before !== null ? `<div class="kv"><span class="k">Hole after payday</span><span class="v num">${formatIDR(holeAfter)}</span></div>` : ''}
-        ${!useIt ? `<div class="kv"><span class="k">Buffer kept aside</span><span class="v num">${formatIDR(d.extraIncome.total)}</span></div>` : ''}
+        ${!useIt ? `<div class="kv"><span class="k">Buffer kept aside</span><span class="v num">${formatIDR(d.withoutExtra.buffer)}</span></div>` : ''}
         <div class="hint">Preview only.</div>`;
       el.querySelectorAll('[data-alloc]').forEach((b) => b.addEventListener('click', () => { allocation = b.dataset.alloc; renderPreview(data); }));
     }
@@ -429,65 +486,56 @@
       const body = (lines ? `<ul class="rows">${lines}</ul>` : '<div class="g-empty">No statements due.</div>') + link('/installments/#cycle', 'Open in Bills');
       return row('cards', 'Card statements', sub, c.total, c.pct, body);
     }
-    // Day-to-day from bank, one line per payee (biggest first); a payee with
-    // several transactions expands to list them.
-    function byPayee(items) {
-      const groups = new Map();
-      items.forEach((i) => {
-        const name = String(i.payee || '').trim();
-        const key = name.toLowerCase().replace(/\s+/g, ' ') || `category:${i.category || ''}`;
-        if (!groups.has(key)) groups.set(key, { key, name: name ? Money.payee(name) : (i.category || '—'), total: 0, items: [] });
-        const g = groups.get(key);
-        g.total += i.amount;
-        g.items.push(i);
-      });
-      return [...groups.values()].sort((a, b) => b.total - a.total);
-    }
-    let bankGroups = [];
     function bankRow(d) {
       const b = d.bank;
-      bankGroups = byPayee(b.items);
-      const meta = (i) => esc([dayMonth(i.date), i.sof, i.category].filter(Boolean).join(' · '));
-      const items = bankGroups.map((g, n) => {
-        const line = (sub, chev) => `<div><div class="name">${esc(g.name)}${chev}</div><div class="meta">${sub}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(g.total)}</div></div>`;
-        if (g.items.length === 1) return `<li>${line(meta(g.items[0]), '')}</li>`;
-        return `<li class="grp"><details data-payee="${n}"${openRows.has(`bank:${g.key}`) ? ' open' : ''}>
-          <summary>${line(plural(g.items.length, 'transaction'), CHEV)}</summary>
-          <ul class="sub">${g.items.map((i) => `<li><span>${meta(i)}</span><span class="num">${formatIDR(i.amount)}</span></li>`).join('')}</ul>
-        </details></li>`;
-      }).join('');
-      const body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">None so far.</div>';
-      const sub = b.count ? `${plural(bankGroups.length, 'payee')} · ${plural(b.count, 'transaction')} so far` : 'None so far';
+      const pays = payeeRows(b.items, 'bank', (i) => [dayMonth(i.date), i.sof, i.category]);
+      const body = b.count ? `<ul class="rows">${pays.html}</ul>` : '<div class="g-empty">None so far.</div>';
+      const sub = b.count ? `${plural(pays.count, 'payee')} · ${plural(b.count, 'transaction')} so far` : 'None so far';
       return row('bank', 'Day-to-day from bank', sub, b.total, b.pct, body);
     }
     function feeRow(d) {
       const s = d.steals;
+      if (!s.feeRate) return ''; // Settings: Lender fee per month = 0
       const feePct = `${(s.feeRate * 100).toFixed(s.feeRate * 100 % 1 ? 1 : 0)}%`;
       const sub = d.hole.before === null ? 'No Steals log'
         : [`${feePct} of the hole`, s.rollingCount ? `${s.rollingCount} rolling` : ''].filter(Boolean).join(' · ');
-      const items = s.items.map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)} · owed ${esc(formatIDR(i.owed))}</div></div>
-          <div class="right"><div class="amt num">${formatIDR(i.fee)}</div>${i.rollDate ? `<span class="pill ${i.rollsThisPeriod ? 'soon' : 'later'}">Roll ${esc(dayMonth(i.rollDate))}</span>` : ''}</div></li>`).join('');
-      let body = items ? `<ul class="rows">${items}</ul>` : '<div class="g-empty">Nothing owed to the future.</div>';
-      if (d.period.upcoming && d.hole.before !== null) {
-        // The fee is on the hole this payday starts with; today's sources
-        // don't add up to it, so only the ones to roll are listed.
-        const rolls = s.items.filter((i) => i.rollsThisPeriod).map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)}</div></div>
+      // On the hole the period starts with; today's sources needn't add up
+      // to that, so only the ones to roll are listed.
+      const rolls = s.items.filter((i) => i.rollsThisPeriod).map((i) => `<li><div><div class="name">${esc(i.source)}</div><div class="meta">${esc(i.type)}</div></div>
           <div class="right"><div class="amt num">${formatIDR(i.owed)}</div><span class="pill soon">Roll ${esc(dayMonth(i.rollDate))}</span></div></li>`).join('');
-        body = `<div class="g-empty num">${feePct} × ${esc(formatIDR(d.hole.before))}</div>`
-          + (rolls ? `<div class="g-subhead">To roll this period</div><ul class="rows">${rolls}</ul>` : '');
-      }
+      let body = d.hole.before ? `<div class="g-empty num">${feePct} × ${esc(formatIDR(d.hole.before))}</div>` : '<div class="g-empty">Nothing owed to the future.</div>';
+      if (rolls) body += `<div class="g-subhead">To roll this period</div><ul class="rows">${rolls}</ul>`;
       body += link('/steals', 'Open Steals');
       return row('fee', 'Hole fee', sub, s.total, s.pct, body);
+    }
+
+    // What this period already did to the hole, so it isn't counted twice:
+    // items flagged From the hole (or steals logged) and what was put back.
+    function holeLines(d) {
+      const line = (name, bits, amount) => `<li><div><div class="name">${esc(name)}</div><div class="meta">${esc(bits.filter(Boolean).join(' · '))}</div></div>
+          <div class="right"><div class="fh-amt num">${formatIDR(amount)}</div></div></li>`;
+      const a = d.alreadyInHole;
+      const wd = d.withdrawn;
+      const flagged = a.items.map((i) => line(Money.payee(i.payee) || i.category || '—', [dayMonth(i.date), i.sof, i.category], i.amount)).join('');
+      const logged = a.logged.map((i) => line(i.source, [dayMonth(i.date), Money.note(i.notes)], i.amount)).join('');
+      const wdItems = wd.items.map((i) => line(i.account, [dayMonth(i.date), Money.note(i.notes)], i.amount)).join('');
+      const out = [];
+      if (a.count || wd.count) {
+        out.push(foldRow('already', 'Already in the hole', [a.count ? plural(a.count, 'item') : '', `${formatIDR(wd.total)} withdrawn`].filter(Boolean).join(' · '),
+          `<span class="v num">−${formatIDR(a.total)}</span>`,
+          (flagged || logged ? `<ul class="rows">${flagged}${logged}</ul>` : '') + (wdItems ? `<div class="fh-sub">Withdrawn</div><ul class="rows">${wdItems}</ul>` : '')));
+      }
+      if (d.putBack.count) {
+        out.push(foldRow('putback', 'Already put back', plural(d.putBack.count, 'payback'), `<span class="v num">+${formatIDR(d.putBack.total)}</span>`,
+          `<ul class="rows">${d.putBack.items.map((i) => line(i.source, [dayMonth(i.date), Money.note(i.notes)], i.amount)).join('')}</ul>`));
+      }
+      return out.join('');
     }
 
     function renderGoes(d) {
       const rows = document.getElementById('goes-rows');
       rows.innerHTML = billsRow(d) + cardsRow(d) + bankRow(d) + feeRow(d);
-      rows.querySelectorAll('details[data-payee]').forEach((el) => el.addEventListener('toggle', () => {
-        const k = `bank:${bankGroups[Number(el.dataset.payee)].key}`;
-        if (el.open) openRows.add(k); else openRows.delete(k);
-      }));
+      keepOpen(rows);
       rows.querySelectorAll('details[data-key]').forEach((el) => el.addEventListener('toggle', () => {
         const k = el.dataset.key;
         openRows.delete(k); openRows.delete(`-${k}`);
@@ -497,7 +545,9 @@
       document.getElementById('goes-foot').innerHTML = `
         <div class="kv"><span class="k">Committed</span><span class="v num">${formatIDR(d.committed)}</span></div>
         <div class="kv"><span class="k">of which day-to-day</span><span class="v num k">${formatIDR((d.statements.dayToDay || 0) + d.bank.total)}</span></div>
+        ${holeLines(d)}
         <div class="kv final"><span>${leftTitle(d.whatsLeft)}</span><span class="v num ${neg ? 'bad' : 'good'}">${formatIDR(Math.abs(d.whatsLeft))}</span></div>`;
+      keepOpen(document.getElementById('goes-foot'));
     }
 
     function render(d) {

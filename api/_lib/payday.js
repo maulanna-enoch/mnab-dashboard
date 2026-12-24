@@ -6,21 +6,38 @@
 // For the pay period running from the latest payday up to the next one:
 //
 //   in   salary (+ any extra income: THR, bonus, other Income rows)
-//        + from the hole: items flagged Steal on the statements below
-//          (api/_lib/txn-steals.js). They're already in the hole, so
-//          adding them back keeps the statements at their real amounts
-//          without growing the hole a second time.
 //   out  bills due before next payroll     (one summary row)
 //        card statements due this cycle,   (one summary row, full amount)
 //        day-to-day paid from bank         (Variable rows NOT on a card,
 //          or e-wallet, so far this period  dated in the period; itemised)
 //        the fee on the hole               (Steals sources itemised)
-//   left = in - out: what this period adds to (or takes from) the hole.
+//   left = in - out + already in the hole - already put back:
+//        what this period still adds to (or takes from) the hole.
 //
-// Shown beside "From the hole" but not part of in or out: withdrawn = Sells
+// Two figures, on purpose:
+//   hole   the running period: A -> X, the Steals log the day before the
+//          period started -> today. What really happened, not a sum
+//          (hole.actual = true). The upcoming period, or a running one that
+//          hasn't moved the hole yet (or whose A is before
+//          hole_start_date): X -> X - left, the plan.
+//   left   what in and out say is still to go to (or come from) somewhere.
+// So consecutive paydays chain on the log: A -> X, then X -> Z. A running
+// period's `left` never carries over: a shortfall nobody logged as a steal
+// was paid some other way and isn't in the hole.
+//
+// The log already holds what this period did to it, so `left` nets it out:
+//   already in the hole  items flagged Steal on the statements above
+//                        (api/_lib/txn-steals.js), paid in full in `out`,
+//                        plus Steal rows logged this period
+//   already put back     Payback rows logged this period (a Buy marked
+//                        "puts back a steal" writes one): that money has
+//                        left the salary / extra income
+// Reserve types only, like the hole itself.
+//
+// Shown with "Already in the hole" but not part of in or out: withdrawn = Sells
 // marked "Covers the hole" on /investments this period. Other Sells and
 // Transfers out of savings aren't counted: they can be for anything. It
-// moves cash, not the hole: compare it with From the hole to see whether
+// moves cash, not the hole: compare it with the flagged items to see whether
 // enough was taken out.
 //        The hole (Steals log) goes from `before` to before - left.
 //        Positive = goes to the hole; negative = the hole grows by it.
@@ -48,9 +65,7 @@
 // it's after the current period's, the NEXT period is worked out instead,
 // ahead of time: expected salary (unless a salary row is already dated
 // there), the Bills page's cycle for that payday (seen from today, so a
-// statement that hasn't closed is an estimate). Its hole starts where the
-// current period's ends (X -> Y now, then Y -> Z), and its fee is the rate on
-// that whole Y, not a sum over today's sources. Once the
+// statement that hasn't closed is an estimate) and today's hole. Once the
 // salary lands, even early, that same date is the current period, so a link
 // made before payday keeps opening the right one.
 //
@@ -208,6 +223,17 @@ function payPeriod(today, paydayDay, lines, expectedSalary) {
   }
   // Unreachable: the previous month's payday is always <= today.
   return null;
+}
+
+// Steals log rows (not flagged transactions) of one direction that the hole
+// already holds and that are dated in [start, next). Same rules as actualHole().
+function loggedInPeriod(rows, direction, { start, next, today, startDate }) {
+  const from = isoFromDay(start);
+  const to = isoFromDay(next);
+  return (rows || []).filter((r) => norm(r.direction) === direction && isReserveType(r.type) && Number(r.amount) > 0
+    && r.date && r.date >= from && r.date < to && r.date <= today && !(startDate && r.date < startDate))
+    .map((r) => ({ date: r.date, source: r.source || r.type, amount: round(Number(r.amount)), notes: r.reason || r.notes || '', rowNumber: r.rowNumber }))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.rowNumber - a.rowNumber);
 }
 
 // The pay period after `cur` (see "The upcoming payday" above).
@@ -414,23 +440,38 @@ function computePayday(inputs) {
   paybacks.forEach((i) => {
     i.rollsThisPeriod = !!i.rollDate && i.rollDate < nextIso && (!upcoming || i.rollDate >= startIso);
   });
-  // Upcoming period: start from the hole the current one leaves behind.
-  let holeStart = hole ? hole.amount : null;
-  if (upcoming && hole) holeStart = computePayday({ ...inputs, payday: null }).hole.after;
-  const principal = upcoming ? holeStart || 0 : paybacks.reduce((a, i) => a + i.owed, 0);
-  const fees = upcoming ? round(principal * feeRate) : paybacks.reduce((a, i) => a + i.fee, 0);
+  // The running period: the hole it started with, once it has moved.
+  const holeNow = hole ? hole.amount : null;
+  let holeOpened = null;
+  if (hole && !upcoming) {
+    const eve = isoFromDay(p.start - 1);
+    const from = s.hole_start_date || null;
+    if (!from || from <= eve) holeOpened = actualHole(allSteals, { today: eve, startDate: from }).amount;
+  }
+  const actual = holeOpened !== null && round(holeOpened) !== round(holeNow);
+  // The fee is on the hole the period starts with.
+  const principal = (actual ? holeOpened : holeNow) || 0;
+  const fees = principal * feeRate;
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- what's left ----
-  const totalIn = (salaryAmount || 0) + extraTotal + fromHoleTotal;
+  const span = { start: p.start, next: p.next, today: inputs.today, startDate: s.hole_start_date || null };
+  const loggedSteals = hole ? loggedInPeriod(inputs.stealsRows, 'steal', span) : [];
+  const putBackItems = hole ? loggedInPeriod(inputs.stealsRows, 'payback', span) : [];
+  const alreadyTotal = fromHoleTotal + loggedSteals.reduce((a, i) => a + i.amount, 0);
+  const putBackTotal = putBackItems.reduce((a, i) => a + i.amount, 0);
+  const totalIn = (salaryAmount || 0) + extraTotal;
   const committed = billsTotal + stmtTotal + bankTotal + fees;
-  const left = totalIn - committed;
+  const left = totalIn - committed + alreadyTotal - putBackTotal;
   const reborrow = left < 0 ? -left : 0;
-  const holeBefore = hole ? round(holeStart) : null;
-  const holeAfter = hole ? round(Math.max(0, holeStart - left)) : null;
+  const holeBefore = hole ? round(actual ? holeOpened : holeNow) : null;
+  const holePlanned = hole ? round(Math.max(0, holeNow - left)) : null;
+  const holeAfter = actual ? round(holeNow) : holePlanned;
   // Same, if the extra income were kept aside instead of used (preview).
-  const leftWithoutExtra = left - extraTotal;
-  const holeAfterWithoutExtra = hole ? round(Math.max(0, holeStart - leftWithoutExtra)) : null;
+  // What was already put back can't be kept aside any more.
+  const buffer = Math.max(0, extraTotal - putBackTotal);
+  const leftWithoutExtra = left - buffer;
+  const holeAfterWithoutExtra = hole ? round(Math.max(0, holeNow - leftWithoutExtra)) : null;
 
   const base = salaryAmount || null;
   return {
@@ -449,7 +490,8 @@ function computePayday(inputs) {
     paydays: { current: isoFromDay(cur.anchor), upcoming: isoFromDay(cur.next) },
     salary,
     extraIncome: { total: round(extraTotal), count: extraItems.length, items: extraItems },
-    fromHole: { total: round(fromHoleTotal), count: fromHoleItems.length, items: fromHoleItems },
+    alreadyInHole: { total: round(alreadyTotal), count: fromHoleItems.length + loggedSteals.length, items: fromHoleItems, logged: loggedSteals },
+    putBack: { total: round(putBackTotal), count: putBackItems.length, items: putBackItems },
     withdrawn,
     totalIn: round(totalIn),
     bills: {
@@ -493,8 +535,8 @@ function computePayday(inputs) {
     committed: round(committed),
     whatsLeft: round(left),
     reborrow: round(reborrow),
-    hole: { before: holeBefore, after: holeAfter, change: hole ? holeAfter - holeBefore : null },
-    withoutExtra: { whatsLeft: round(leftWithoutExtra), holeAfter: holeAfterWithoutExtra },
+    hole: { before: holeBefore, after: holeAfter, change: hole ? holeAfter - holeBefore : null, actual, planned: holePlanned },
+    withoutExtra: { buffer: round(buffer), whatsLeft: round(leftWithoutExtra), holeAfter: holeAfterWithoutExtra },
     warnings,
   };
 }
