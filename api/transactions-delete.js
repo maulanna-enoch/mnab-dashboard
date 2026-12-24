@@ -1,6 +1,6 @@
 const { getWriteSheetsClient, getSheetGridId, getHeaderMap } = require('./_lib/sheets');
-const { deleteSplitLines } = require('./_lib/split-store');
-const { INBOX_ID_COLUMN } = require('./_lib/splits');
+const { deleteSplitLines, splitLegRows, splitOwner, legRefusal } = require('./_lib/split-store');
+const { INBOX_ID_COLUMN, isSplitLegId } = require('./_lib/splits');
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') {
@@ -34,33 +34,45 @@ module.exports = async (req, res) => {
     const sheetId = await getSheetGridId(sheets, process.env.SHEET_ID, 'transactions');
 
     // Split transactions: the row's Inbox ID, read before the row goes, so
-    // its lines on the Splits tab can go too. Best-effort.
-    let splitId = null;
-    try {
-      const headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
-      const c = headerMap[INBOX_ID_COLUMN];
-      if (c !== undefined) {
-        const r = await sheets.spreadsheets.values.get({ spreadsheetId: process.env.SHEET_ID, range: `transactions!A${rowNumber}:AZ${rowNumber}`, valueRenderOption: 'UNFORMATTED_VALUE' });
-        const v = ((r.data.values || [])[0] || [])[c];
-        splitId = v ? String(v).trim() : null;
+    // its lines on the Splits tab can go too, and the other-account legs of
+    // its transfer lines go in the same request. A failed read stops the
+    // delete: it would leave a leg with no split.
+    const headerMap = await getHeaderMap(sheets, process.env.SHEET_ID, 'transactions');
+    const live = await sheets.spreadsheets.values.get({ spreadsheetId: process.env.SHEET_ID, range: `transactions!A${rowNumber}:AZ${rowNumber}`, valueRenderOption: 'UNFORMATTED_VALUE' });
+    const cell = (name) => {
+      const v = headerMap[name] === undefined ? '' : ((live.data.values || [])[0] || [])[headerMap[name]];
+      return v ? String(v).trim() : '';
+    };
+    const splitId = cell(INBOX_ID_COLUMN) || null;
+    if (isSplitLegId(cell('Payment ID'))) {
+      const owner = await splitOwner(sheets, cell('Payment ID'));
+      if (owner) {
+        res.status(409).json({ error: legRefusal(owner) });
+        return;
       }
-    } catch (idErr) {
-      console.error('Inbox ID read before delete failed (non-fatal):', idErr);
     }
+    const legs = splitId ? await splitLegRows(sheets, splitId) : [];
+    const lockedLeg = legs.find((l) => l.isReconciled);
+    if (lockedLeg) {
+      res.status(409).json({ error: `The ${lockedLeg.sof} entry from this split is reconciled. Undo that reconciliation first.` });
+      return;
+    }
+    const deletedRowNumbers = [...new Set([Number(rowNumber), ...legs.map((l) => l.rowNumber)])].sort((a, b) => b - a);
 
     await sheets.spreadsheets.batchUpdate({
       spreadsheetId: process.env.SHEET_ID,
       requestBody: {
-        requests: [{
+        // Bottom-up, so one delete doesn't move the next.
+        requests: deletedRowNumbers.map((n) => ({
           deleteDimension: {
             range: {
               sheetId,
               dimension: 'ROWS',
-              startIndex: rowNumber - 1, // 0-based
-              endIndex: rowNumber,
+              startIndex: n - 1, // 0-based
+              endIndex: n,
             },
           },
-        }],
+        })),
       },
     });
 
@@ -73,7 +85,7 @@ module.exports = async (req, res) => {
       }
     }
 
-    res.status(200).json({ ok: true, splitLinesRemoved, updatedAt: new Date().toISOString() });
+    res.status(200).json({ ok: true, splitLinesRemoved, deletedRowNumbers, updatedAt: new Date().toISOString() });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: err.message });

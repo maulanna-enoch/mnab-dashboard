@@ -9,7 +9,7 @@
 // Statement) that the macro self-provisioned, in whatever order they ended
 // up in, so column-letter assumptions would be fragile here specifically.
 
-const { getSheetsClient, getWriteSheetsClient, getSheetGridId, serialToDate, dateToSerial, monthKey } = require('./sheets');
+const { getSheetsClient, getWriteSheetsClient, getSheetGridId, serialToDate, dateToSerial, monthKey, fetchSplitRows } = require('./sheets');
 const { statementFor } = require('./statements');
 const { parseSpreadWeeks } = require('./week');
 const { INBOX_ID_COLUMN } = require('./splits');
@@ -534,7 +534,9 @@ async function getOrCreateTransactionsColumn(sheets, map, headerName) {
 // never delete them.
 function paymentIdKind(paymentId) {
   const prefix = String(paymentId || '').trim().split('_')[0];
-  if (prefix === 'trf') return { cardPayment: false, keepTypes: [] };
+  // 'spl' = a split's transfer line (split-store.js): only the leg on the
+  // other account carries it.
+  if (prefix === 'trf' || prefix === 'spl') return { cardPayment: false, keepTypes: [] };
   if (prefix === 'cnv') return { cardPayment: true, keepTypes: ['Expense'] };
   const m = /^cv([pt])([eib])$/.exec(prefix);
   if (m) {
@@ -816,6 +818,18 @@ async function convertRowToTransfer(sheets, {
       throw new Error(`The ${otherAccount} entry to link is for a different amount.`);
     }
     if (isPaymentLeg(linkRow)) throw new Error(`The ${otherAccount} entry is already part of a transfer or card payment.`);
+  }
+
+  // A split with a transfer line already has a leg on another account;
+  // turning the whole row into a transfer would count that money twice.
+  const splitIds = [liveRow, linkRow]
+    .map((r) => (r && map[INBOX_ID_COLUMN] !== undefined ? String(r[map[INBOX_ID_COLUMN]] || '').trim().toUpperCase() : ''))
+    .filter(Boolean);
+  if (splitIds.length) {
+    const { byId } = await fetchSplitRows(sheets);
+    if (splitIds.some((id) => (byId.get(id) || []).some((l) => l.transferAccount))) {
+      throw new Error('This transaction is split with a transfer. Stop splitting it first.');
+    }
   }
 
   const keep = linkRow ? 'b' : (type === 'Income' ? 'i' : 'e');
@@ -1232,6 +1246,8 @@ module.exports = {
   parseISOMonth,
   billingMonthForDate,
   legMonth,
+  monthCell,
+  generatePaymentId,
   isCashAccountType,
   fetchAccountsForReconcile,
   findAccount,

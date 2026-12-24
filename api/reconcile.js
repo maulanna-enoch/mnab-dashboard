@@ -46,7 +46,8 @@ const {
   monthKey, fetchPayeeRows, fetchCategoryRows, fetchInstallmentRows, billCategoryMap, classifyTransactionCategory,
   fetchSplitRows,
 } = require('./_lib/sheets');
-const { attachSplits, splitForList } = require('./_lib/splits');
+const { attachSplits, splitForList, isSplitLegId } = require('./_lib/splits');
+const { splitOwner, legRefusal } = require('./_lib/split-store');
 const { buildCategoryContext, DEFAULT_CATEGORIES } = require('./_lib/categories');
 const { classifyKind, payeeKindMap, markInvestLegs } = require('./_lib/kinds');
 const investments = require('./_lib/investments');
@@ -802,6 +803,14 @@ async function actionUndoPayment(body, res) {
   }
 
   const sheets = getWriteSheetsClient();
+  // The other leg of a split's transfer line goes with its split only.
+  if (isSplitLegId(paymentId)) {
+    const owner = await splitOwner(sheets, paymentId);
+    if (owner) {
+      res.status(409).json({ error: legRefusal(owner) });
+      return;
+    }
+  }
   const { deletedCount, revertedCount, cardAccount, month } = await deletePaymentRows(sheets, paymentId);
   if (!deletedCount && !revertedCount) {
     res.status(404).json({ error: 'Could not find any transactions for this payment -- they may already have been removed.' });
@@ -967,7 +976,8 @@ async function actionDetail(query, res) {
     const cf = categoryFields(r, categoryCtx);
     return { ...r, amount: r.displayAmount, kind: kf.kind, kf, cf };
   });
-  if (splitRows) attachSplits(classified, splitRows.byId, categoryCtx);
+  categoryCtx.accounts = accounts;
+  if (splitRows) attachSplits(classified, splitRows.byId, categoryCtx, txnRows);
 
   // Running balance = only transactions through today, same cutoff the
   // detail screen's own "Upcoming" toggle uses for what it shows by default

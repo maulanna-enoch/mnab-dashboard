@@ -2319,8 +2319,15 @@
         // sheet row shifts every row below it up by one, so ascending order
         // (or parallel calls) would delete the wrong row for every
         // rowNumber after the first.
-        const sorted = [...rows].sort((a, b) => b.rowNumber - a.rowNumber);
-        for (const txn of sorted) {
+        // Deleting a split also deletes its transfer lines' entries on other
+        // accounts, which can sit above rows still to go: the response lists
+        // every row deleted, and the rest are renumbered from it.
+        const isLeg = (t) => !!(t.transfer && t.paymentId && SwipeActions.describePayment(t).split);
+        const withParent = new Set(rows.flatMap((t) => ((t.split && t.split.lines) || []).map((l) => l.paymentId).filter(Boolean)));
+        if (rows.some((t) => isLeg(t) && !withParent.has(t.paymentId))) throw new Error(SwipeActions.SPLIT_LEG_NOTE);
+        const sorted = rows.filter((t) => !isLeg(t)).map((t) => ({ rowNumber: t.rowNumber })).sort((a, b) => b.rowNumber - a.rowNumber);
+        while (sorted.length) {
+          const txn = sorted.shift();
           const res = await fetch('/api/transactions-delete', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -2328,6 +2335,8 @@
           });
           const data = await res.json();
           if (data.error) throw new Error(data.error);
+          const gone = data.deletedRowNumbers || [txn.rowNumber];
+          sorted.forEach((r) => { r.rowNumber -= gone.filter((n) => n < r.rowNumber).length; });
         }
       } else if (key === 'duplicate') {
         // Literal copy -- every field (including Cleared) carries over

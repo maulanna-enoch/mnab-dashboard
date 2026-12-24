@@ -292,6 +292,7 @@ async function fetchTransactionRows() {
   const inboxIdIdx = headerMap[INBOX_ID_COLUMN];
   // Steal: paid by the hole, not the weekly budget (api/_lib/txn-steals.js).
   const stealIdx = headerMap[STEAL_COLUMN];
+  const reconciledIdx = headerMap['Reconciled'];
 
   // Columns: Payee, Income/Expense, SOF, Date, Month, Cleared, Amount,
   // Expense, Income, Total, Notes. rowNumber (1-based sheet row, accounting
@@ -348,6 +349,7 @@ async function fetchTransactionRows() {
       spreadWeeks: parseSpreadWeeks(spreadWeeksIdx !== undefined ? row[spreadWeeksIdx] : null),
       inboxId: cell(inboxIdIdx) || null,
       steal: stealIdx !== undefined ? isTruthy(row[stealIdx]) : false,
+      isReconciled: reconciledIdx !== undefined ? isTruthy(row[reconciledIdx]) : false,
     });
   });
 
@@ -478,6 +480,7 @@ async function fetchClassifiedTransactionRowsWithSplits() {
     fetchAccountRows(),
   ]);
   const { ctx } = classifyRows(rows, payees, cats, bills, accounts);
+  ctx.accounts = accounts; // transfer lines: which accounts are investment ones
   const { orphans } = attachSplits(rows, splits.byId, ctx);
   const splitWarnings = splits.warnings.slice();
   if (orphans.length) splitWarnings.push(`Split lines on the Splits tab point at an Inbox ID no transaction has: ${orphans.slice(0, 5).join(', ')}${orphans.length > 5 ? '…' : ''}.`);

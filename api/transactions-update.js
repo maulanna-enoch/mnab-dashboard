@@ -16,7 +16,8 @@ const {
   serialToDate,
 } = require('./_lib/sheets');
 const investments = require('./_lib/investments');
-const { saveSplit, SplitError } = require('./_lib/split-store');
+const { isSplitLegId, INBOX_ID_COLUMN } = require('./_lib/splits');
+const { saveSplit, SplitError, splitOwner, legRefusal, syncLegsToParent } = require('./_lib/split-store');
 const { readSaveContext, planCategoryForEdit, planKindForEdit, cellRanges, payeeUpsert, payeeCoords, SPREAD_WEEKS_COLUMN, STEAL_COLUMN } = require('./_lib/txn-save');
 const { setCleared } = require('./_lib/cleared');
 const { parseSpreadWeeks } = require('./_lib/week');
@@ -263,6 +264,12 @@ async function matchRows(body) {
   if (drop.paymentId) {
     return { status: 400, body: { error: `Can't match: "${drop.payee}" is one leg of a card payment. Undo the payment first.` } };
   }
+  // A split row with a transfer line: its lines and other-account leg would
+  // be left behind.
+  const dropId = String(cellOf(drop.raw, INBOX_ID_COLUMN)).trim().toUpperCase();
+  if (dropId && ((await fetchSplitRows(sheets)).byId.get(dropId) || []).some((l) => l.transferAccount)) {
+    return { status: 400, body: { error: `Can't match: "${drop.payee}" is split with a transfer. Stop splitting it first.` } };
+  }
   const billId = resultingBillId(a, b);
 
   // 1. The surviving row: reviewed (Pending FALSE), Cleared if either was.
@@ -444,6 +451,20 @@ module.exports = async (req, res) => {
     const saveCtx = await readSaveContext(sheets, { rowNumber });
     const { headerMap } = saveCtx;
 
+    // The other-account leg of a split's transfer line (api/_lib/splits.js):
+    // its amount, type and account come from the split.
+    const before = saveCtx.current;
+    const same = (a, b) => String(a == null ? '' : a).trim().toLowerCase() === String(b == null ? '' : b).trim().toLowerCase();
+    const beforeCell = (name) => (headerMap[name] === undefined ? '' : String(before[headerMap[name]] || '').trim());
+    if (isSplitLegId(beforeCell('Payment ID'))
+      && (Math.round(Number(before[6]) || 0) !== Math.round(parsedAmount) || !same(before[1], row[1]) || !same(before[2], row[2]))) {
+      const owner = await splitOwner(sheets, beforeCell('Payment ID'));
+      if (owner) {
+        res.status(409).json({ error: legRefusal(owner) });
+        return;
+      }
+    }
+
     // Issue #89: *saving* a transaction through ANY path here (full-sheet
     // edit, inline cell edit, keyboard row edit -- every one of them funnels
     // through this one endpoint) implicitly means the user has reviewed and
@@ -545,8 +566,27 @@ module.exports = async (req, res) => {
       }
     }
 
+    // A split parent moved to another date, account or type: the legs of its
+    // transfer lines follow. Only such edits pay for the reads.
+    let splitSyncError;
+    const splitId = beforeCell(INBOX_ID_COLUMN);
+    if (splitId && (before[3] !== dateSerial || !same(before[1], row[1]) || !same(before[2], row[2]))) {
+      try {
+        await syncLegsToParent(
+          sheets,
+          splitId,
+          { sof, type: row[1], date: new Date(`${date}T00:00:00Z`) },
+          typeof before[3] === 'number' ? serialToDate(before[3]).toISOString().slice(0, 10) : '',
+        );
+      } catch (syncErr) {
+        console.error('Split legs not updated after an edit:', syncErr);
+        splitSyncError = syncErr.message;
+      }
+    }
+
     res.status(200).json({
       ok: true,
+      splitSyncError,
       kind: kindResult && kindResult.kind,
       kindRule: kindResult && kindResult.rule,
       category: categoryResult && categoryResult.category,
