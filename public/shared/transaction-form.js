@@ -67,7 +67,7 @@
           </div>
         </div>
         <div class="txf-payee-sugg" id="txf-payee-sugg" aria-label="Payee suggestions"></div>
-        <div class="txf-loc-hint" id="txf-loc-hint" style="display:none;"></div>
+        <a class="txf-link-btn txf-payee-rule" id="txf-payee-rule" href="/payees/?rule-new=" target="_blank" rel="noopener">Add a payee rename rule</a>
         </div>
 
         <div class="txf-bill-suggest" id="txf-bill-suggest" style="display:none;"></div>
@@ -198,7 +198,7 @@
                   <button type="button" class="txf-toggle-btn" data-kind="Fixed">Fixed</button>
                   <button type="button" class="txf-toggle-btn" data-kind="Transfer" style="display:none;">Transfer</button>
                 </div>
-                <div class="txf-kind-hint" id="txf-kind-hint"></div>
+                <div class="txf-kind-hint" id="txf-kind-reset"></div>
               </div>
 
               <div class="txf-steal-group" id="txf-steal-group" style="display:none;">
@@ -835,20 +835,20 @@
     const mode = getToggle('txf-type-toggle', 'type');
     if (mode === 'Transfer') {
       const side = investSide();
-      if (side && side.type === 'Buy') return { kind: 'Variable', transferLeg: true, why: 'Into an investment account: counts toward the weekly budget.' };
-      return { kind: 'Transfer', why: 'Money moving between your own accounts.' };
+      if (side && side.type === 'Buy') return { kind: 'Variable', transferLeg: true };
+      return { kind: 'Transfer' };
     }
     const txn = state.editingRow !== null ? state.editingTxn : null;
     if (investLegEdit()) return null; // Variable / Transfer toggle
     if (txn && txn.transfer) {
-      return { kind: 'Transfer', why: 'This row is one leg of a transfer (its Transfer flag is on), so it’s never spending.' };
+      return { kind: 'Transfer' };
     }
     if (mode === 'Income') {
       const cat = effectiveCategory();
       if (cat.category && global.CategoryUI && global.CategoryUI.isOffset(cat.category, 'Income')) {
-        return { kind: 'Variable', offset: true, why: `Income with a spending category: it takes this amount off ${cat.category} and this week’s spending.` };
+        return { kind: 'Variable', offset: true };
       }
-      return { kind: 'Income', why: '' };
+      return { kind: 'Income' };
     }
     return null;
   }
@@ -1018,14 +1018,13 @@
       setHtml(state.kindStaticEl, `<span class="txf-kind-pill txf-kind-pill-${fixedKind.kind.toLowerCase()}">${fixedKind.kind}</span>`);
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
-      setHtml(state.kindHintEl, fixedKind.offset || fixedKind.transferLeg
-        ? escapeHtml(fixedKind.why)
-        : (fixedKind.kind === 'Income' && state.spreadOn
-          ? 'Not spending. While spread (below), it adds to the weekly budget.'
-          : `${fixedKind.why ? fixedKind.why + ' ' : ''}Not counted in the weekly allowance.`));
+      setHtml(state.kindResetEl, '');
       return;
     }
     const eff = effectiveKind();
+    setHtml(state.kindResetEl, eff.rule === 'manual'
+      ? '<button type="button" class="txf-link-btn" data-kind-action="auto">Use automatic</button>'
+      : '');
     const investLeg = investLegEdit();
     state.kindToggle.querySelector('[data-kind="Fixed"]').style.display = investLeg ? 'none' : '';
     state.kindToggle.querySelector('[data-kind="Transfer"]').style.display = investLeg ? '' : 'none';
@@ -1033,8 +1032,6 @@
     if (investLeg) {
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
-      const reset = eff.rule === 'manual' ? ' <button type="button" class="txf-link-btn" data-kind-action="auto">Use automatic</button>' : '';
-      setHtml(state.kindHintEl, (eff.kind === 'Transfer' ? 'Not counted in the weekly allowance.' : 'Into an investment account: counts toward the weekly allowance.') + reset);
       return;
     }
 
@@ -1054,21 +1051,6 @@
       setHtml(state.billSuggestEl, '');
       state.billSuggestEl.style.display = 'none';
     }
-
-    const counts = eff.kind === 'Variable'
-      ? (stealActive() ? 'From the hole, not the weekly allowance.' : 'Counts toward the weekly allowance.')
-      : 'Not counted in the weekly allowance.';
-    const why = {
-      manual: 'Set by you.',
-      bill: 'Fixed because it’s linked to a bill.',
-      'auto-insert': 'Fixed because it’s an auto-inserted bill row.',
-      payee: `Set by this payee’s Kind on the Payees page.`,
-      default: '',
-    }[eff.rule];
-    const reset = eff.rule === 'manual'
-      ? ' <button type="button" class="txf-link-btn" data-kind-action="auto">Use automatic</button>'
-      : '';
-    setHtml(state.kindHintEl, `${why ? why + ' ' : ''}${counts}${reset}`);
   }
 
   // Only rewrites when the markup changed. renderKind() runs on the payee
@@ -1091,7 +1073,7 @@
     renderKind();
   }
 
-  function onKindHintClick(e) {
+  function onKindResetClick(e) {
     const btn = e.target.closest('[data-kind-action="auto"]');
     if (!btn) return;
     state.kindManual = false;
@@ -1192,7 +1174,7 @@
       bill: 'From the linked bill.',
       payee: 'This payee’s default (Payees page).',
       'bank-label': 'From the bank’s own label.',
-      default: eff.category ? 'No rule matched yet. Pick one, or set a default for this payee.' : '',
+      default: '',
     }[eff.rule] || (/^rule\b/i.test(eff.rule) ? `From payee rule ${eff.rule.replace(/^rule\s*/i, '')}.` : '');
     const reset = eff.rule === 'manual'
       ? ' <button type="button" class="txf-link-btn" data-cat-action="auto">Use automatic</button>'
@@ -1989,16 +1971,22 @@
     if (!state.locToggle) return;
     state.locToggle.style.display = 'none';
     state.locToggle.classList.remove('active');
-    state.locHint.style.display = 'none';
     if (state.locDist) state.locDist.textContent = '';
   }
 
-  function updateLocHint() {
-    if (!state.locHint) return;
-    state.locHint.textContent = state.locationEnabled
-      ? 'This payee’s saved location will be updated to here.'
-      : 'This payee’s saved location will NOT be updated.';
-    state.locHint.style.display = 'block';
+  // The pin alone says whether saving also updates the payee's location.
+  function syncLocToggle() {
+    state.locToggle.classList.toggle('active', state.locationEnabled);
+    state.locToggle.setAttribute('aria-pressed', state.locationEnabled ? 'true' : 'false');
+  }
+
+  // "Add a payee rename rule" under Payee (wide screens): an edit starts the
+  // rule from that row's bank text, an add from the payee typed so far. It
+  // opens in a new tab, so a half-filled form isn't lost.
+  function syncPayeeRuleLink() {
+    state.payeeRuleLink.href = state.editingRow !== null
+      ? '/payees/?rule-from=' + encodeURIComponent(state.editingRow)
+      : '/payees/?rule-new=' + encodeURIComponent(state.payeeEl.value.trim());
   }
 
   function formatDistanceKm(km) {
@@ -2046,8 +2034,7 @@
         state.capturedPosition = { lat: pos.coords.latitude, lon: pos.coords.longitude };
         state.locationEnabled = true; // defaults on -- logging while at/near the payee is still the common case
         state.locToggle.style.display = 'flex';
-        state.locToggle.classList.add('active');
-        updateLocHint();
+        syncLocToggle();
         renderPayeeOptions();
         updateDistanceLabel();
       },
@@ -2244,6 +2231,7 @@
     applyDock();
     syncViewport();
     renderPayeeSuggest();
+    syncPayeeRuleLink();
     syncFooter();
     renderChips();
 
@@ -2991,7 +2979,7 @@
       toastActions: rootEl.querySelector('#txf-toast-actions'),
       toastHasActions: false,
       locToggle: rootEl.querySelector('#txf-loc-toggle'),
-      locHint: rootEl.querySelector('#txf-loc-hint'),
+      payeeRuleLink: rootEl.querySelector('#txf-payee-rule'),
       locDist: rootEl.querySelector('#txf-loc-dist'),
       sofEl: rootEl.querySelector('#txf-f-sof'),
       dateInput: rootEl.querySelector('#txf-f-date'),
@@ -3032,7 +3020,7 @@
       kindGroup: rootEl.querySelector('#txf-kind-group'),
       kindToggle: rootEl.querySelector('#txf-kind-toggle'),
       kindStaticEl: rootEl.querySelector('#txf-kind-static'),
-      kindHintEl: rootEl.querySelector('#txf-kind-hint'),
+      kindResetEl: rootEl.querySelector('#txf-kind-reset'),
       billSuggestEl: rootEl.querySelector('#txf-bill-suggest'),
       catGroup: rootEl.querySelector('#txf-cat-group'),
       catBtn: rootEl.querySelector('#txf-cat-btn'),
@@ -3103,9 +3091,12 @@
 
     state.locToggle.addEventListener('click', () => {
       state.locationEnabled = !state.locationEnabled;
-      state.locToggle.classList.toggle('active', state.locationEnabled);
-      updateLocHint();
+      syncLocToggle();
     });
+    state.payeeEl.addEventListener('input', syncPayeeRuleLink);
+    // Keep focus in Payee on press: losing it hides the suggestions above
+    // the link, which would move it out from under the pointer.
+    state.payeeRuleLink.addEventListener('mousedown', (e) => e.preventDefault());
     // Recompute the distance label as the Payee field changes -- typing,
     // picking a datalist suggestion, or clearing it all fire 'input'.
     state.payeeEl.addEventListener('input', updateDistanceLabel);
@@ -3170,7 +3161,7 @@
     });
 
     state.kindToggle.addEventListener('click', onKindClick);
-    state.kindHintEl.addEventListener('click', onKindHintClick);
+    state.kindResetEl.addEventListener('click', onKindResetClick);
     state.billSuggestEl.addEventListener('click', onBillSuggestClick);
     state.catBtn.addEventListener('click', onCategoryClick);
     state.catHintEl.addEventListener('click', onCategoryHintClick);

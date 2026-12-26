@@ -231,13 +231,12 @@
 .txf-has-grid .txf-cat-btn { display: none; }
 
 /* Phones: the page behind the full-screen form doesn't scroll; the
-   location note and the labels the tray's own title repeats are dropped. */
+   labels the tray's own title repeats are dropped. */
 @media (max-width: 1023px) {
   html.txf-locked, html.txf-locked body { overflow: hidden; }
   .txf-sheet { -webkit-tap-highlight-color: transparent; }
   /* While the form covers the screen, toasts sit under its header. */
   html.txf-locked .txf-toast { top: calc(env(safe-area-inset-top) + 60px); bottom: auto; }
-  .txf-loc-hint { display: none !important; }
   .txf-tray:not(.txf-transfer) #txf-sof-label, #txf-cat-label { visibility: hidden; }
   .txf-tray:not(.txf-transfer) #txf-sof-label { display: none; }
   /* Transfer: From / To tabs, one account list at a time; a taller tray. */
@@ -374,7 +373,8 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
   min-height: 10px;
   white-space: nowrap;
 }
-.txf-loc-hint { font-size: 10.5px; color: var(--muted); margin: -6px 0 10px; }
+/* Wide screens only (shown in the docked block below). */
+.txf-payee-rule { display: none; }
 
 /* The whole card is the tap target, not just the shrink-wrapped <input> --
    wrapping it in a <label for="txf-f-amount"> natively forwards any click
@@ -674,7 +674,9 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
   .txf-sheet-close { order: 3; width: 32px; height: 32px; font-size: 22px; }
   .txf-esc-hint { display: inline-block; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; }
   .txf-head-save { display: none; }
-  .txf-body { flex: none; overflow: visible; padding: 4px 20px 0; }
+  .txf-body { flex: none; overflow: visible; overscroll-behavior: auto; padding: 4px 20px 0; }
+  .txf-payee-rule { display: table; margin: 0 0 12px; }
+  #txf-rule-link { display: none !important; } /* the link under Payee does this */
   .txf-chips, .txf-tray-head, .txf-panel-keypad, .txf-payee-sugg-phone { display: none !important; }
   /* Suggestions only while typing in Payee (a tap keeps focus there), at
      most five. */
@@ -686,7 +688,11 @@ label.txf-date-row { padding-right: 14px; cursor: pointer; }
     flex: none; height: auto; min-height: 0;
     background: none; border-top: 0; padding: 0 20px 8px;
   }
-  .txf-tray-body { overflow: visible; }
+  /* The keypad selector too: it's the default panel, and its overflow:
+     hidden would outrank this. That left a scroll container that can't
+     scroll, and with overscroll-behavior: contain it swallowed the wheel
+     over everything from Account down. */
+  .txf-tray-body, .txf-tray[data-panel="keypad"] .txf-tray-body { overflow: visible; overscroll-behavior: auto; }
   .txf-tray .txf-panel { display: block !important; }
   .txf-tray .txf-panel-keypad { display: none !important; }
   .txf-amount-block { text-align: left; margin-bottom: 12px; padding: 0; border-radius: 0; }
