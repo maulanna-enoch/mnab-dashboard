@@ -133,7 +133,7 @@
     }).join('');
   }
 
-  async function show(from) {
+  async function show(from, blank) {
     $('rl-error').hidden = true;
     if (!S.loaded) $('rl-loading').hidden = false;
     try {
@@ -142,6 +142,8 @@
       if (from) {
         if (data.seed && !data.seed.skipped) openEditor(null, seedRule(data.seed));
         else if (data.seed) { $('rl-error').textContent = 'Rules never change this transaction.'; $('rl-error').hidden = false; }
+      } else if (blank) {
+        openEditor(null, { ...blankRule(), ...blank });
       }
     } catch (err) {
       $('rl-loading').hidden = true;
@@ -266,12 +268,16 @@
   }
 
   // ── Editor ────────────────────────────────────────────────────────────
-  function openEditor(index, seed) {
-    const existing = index == null ? null : S.rules[index];
-    const r = existing ? { ...existing } : seed || {
+  function blankRule() {
+    return {
       active: true, source: 'any', sof: '', matchOn: 'payee', matchType: 'contains',
       pattern: '', setPayee: '', setNotes: '', transfer: null, comment: '', setCategory: '',
     };
+  }
+
+  function openEditor(index, seed) {
+    const existing = index == null ? null : S.rules[index];
+    const r = existing ? { ...existing } : seed || blankRule();
     S.editing = { row: existing ? existing.row : null, index: existing ? index : 0, original: existing, rule: r };
 
     $('re-title').textContent = existing ? 'Edit rule' : 'New rule';
@@ -598,6 +604,10 @@
     const from = q.get('rule-from');
     if (from) {
       S.loading = show(from).finally(() => { S.loading = null; });
+      setTab('rules');
+    } else if (q.has('rule-new')) {
+      // A new rule, renaming to the payee typed in the Add form.
+      S.loading = show(null, { setPayee: q.get('rule-new').trim() }).finally(() => { S.loading = null; });
       setTab('rules');
     } else if (q.get('tab') === 'rules') {
       setTab('rules');
