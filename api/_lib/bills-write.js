@@ -50,6 +50,7 @@
 // kind when it gets a real Ends (the fallback reads Ends' year).
 
 const { ManageError, getTabs, readTab, columnLetter } = require('./manage');
+const { extendLoanBill } = require('./steals');
 const { fetchCategoryRows, fetchTransactionRows, installmentRowFromCells } = require('./sheets');
 const {
   KIND_CASH_BILL, KIND_CARD_BILL, KIND_INSTALLMENT, BILL_KINDS,
@@ -453,7 +454,15 @@ async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) 
     ...rowData(rowNumber, oldCells, { skipBlank: false, keep }),
     ...rowData(made.rowNumber, newCells, { skipBlank: true, formulas: made.formulas }),
   ]);
-  return { id, rowNumber, bill, split: { id: newId, rowNumber: made.rowNumber, from } };
+  // A loan repaid by this bill keeps its payments (api/_lib/loans.js). The
+  // bill is already saved, so a failure here is only reported.
+  let loanLinkFailed = false;
+  try {
+    await extendLoanBill(sheets, id, newId);
+  } catch (err) {
+    loanLinkFailed = !err.setupNeeded; // no Steals tab: nothing to link
+  }
+  return { id, rowNumber, bill, split: { id: newId, rowNumber: made.rowNumber, from }, loanLinkFailed };
 }
 
 // ── end ─────────────────────────────────────────────────────────────────────

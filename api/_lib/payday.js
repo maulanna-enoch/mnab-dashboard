@@ -32,7 +32,13 @@
 //   already put back     Payback rows logged this period (a Buy marked
 //                        "puts back a steal" writes one): that money has
 //                        left the salary / extra income
-// Reserve types only, like the hole itself.
+// Savings and loans, like the hole itself.
+//
+// Loans (api/_lib/loans.js): an installment is already in `out` (bills or a
+// card statement), and its principal takes itself off the hole. So those
+// paybacks are never in "already put back", and `left` never includes them:
+//   X -> X - left - principal still due by the next payday
+// The fee is on savings only: a loan's interest is in its installment.
 //
 // Shown with "Already in the hole" but not part of in or out: withdrawn = Sells
 // marked "Covers the hole" on /investments this period. Other Sells and
@@ -130,7 +136,8 @@ const {
   dayFromSheetDate,
   parseSpreadWeeks,
 } = require('./week');
-const { isReserveType, actualHole } = require('./debt');
+const { isReserveType, isHoleType, actualHole } = require('./debt');
+const { applyLoans, upcomingPrincipal } = require('./loans');
 const { buildBillsPage, payCycle, PAYROLL_DAY } = require('./bills-page');
 const { isCreditCardType } = require('./statements');
 const { withTransactionSteals, stealsOnStatement } = require('./txn-steals');
@@ -230,8 +237,9 @@ function payPeriod(today, paydayDay, lines, expectedSalary) {
 function loggedInPeriod(rows, direction, { start, next, today, startDate }) {
   const from = isoFromDay(start);
   const to = isoFromDay(next);
-  return (rows || []).filter((r) => norm(r.direction) === direction && isReserveType(r.type) && Number(r.amount) > 0
-    && r.date && r.date >= from && r.date < to && r.date <= today && !(startDate && r.date < startDate))
+  return (rows || []).filter((r) => norm(r.direction) === direction && isHoleType(r.type) && Number(r.amount) > 0
+    && !r.fromBill && !r.fromTransaction && !r.replaced
+    && r.date && r.date >= from && r.date < to && r.date <= today && !(startDate && r.date < startDate && isReserveType(r.type)))
     .map((r) => ({ date: r.date, source: r.source || r.type, amount: round(Number(r.amount)), notes: r.reason || r.notes || '', rowNumber: r.rowNumber }))
     .sort((a, b) => b.date.localeCompare(a.date) || b.rowNumber - a.rowNumber);
 }
@@ -422,10 +430,12 @@ function computePayday(inputs) {
   // ---- Steals paybacks ----
   let hole = null;
   let paybacks = [];
-  const allSteals = withTransactionSteals(inputs.stealsRows, txSteals);
+  const loanState = applyLoans(withTransactionSteals(inputs.stealsRows, txSteals), inputs.registry, { today: inputs.today });
+  const allSteals = loanState.rows;
   if (allSteals === null || allSteals === undefined) {
     warnings.push('No "Steals" tab found -- no paybacks counted.');
   } else {
+    loanState.warnings.forEach((w) => warnings.push(w));
     const startDate = s.hole_start_date || null;
     hole = actualHole(allSteals, { today: inputs.today, startDate });
     paybacks = stealsPaybacks(allSteals, {
@@ -446,32 +456,40 @@ function computePayday(inputs) {
   if (hole && !upcoming) {
     const eve = isoFromDay(p.start - 1);
     const from = s.hole_start_date || null;
-    if (!from || from <= eve) holeOpened = actualHole(allSteals, { today: eve, startDate: from }).amount;
+    if (!from || from <= eve) holeOpened = actualHole(allSteals, { today: eve, startDate: from });
   }
-  const actual = holeOpened !== null && round(holeOpened) !== round(holeNow);
-  // The fee is on the hole the period starts with.
-  const principal = (actual ? holeOpened : holeNow) || 0;
+  const actual = holeOpened !== null && round(holeOpened.amount) !== round(holeNow);
+  // The fee is on the savings part of the hole the period starts with.
+  const feeOn = actual ? holeOpened : hole;
+  const principal = feeOn ? feeOn.savings : 0;
   const fees = principal * feeRate;
   const rolling = paybacks.filter((i) => i.rollsThisPeriod);
 
   // ---- what's left ----
   const span = { start: p.start, next: p.next, today: inputs.today, startDate: s.hole_start_date || null };
-  const loggedSteals = hole ? loggedInPeriod(inputs.stealsRows, 'steal', span) : [];
-  const putBackItems = hole ? loggedInPeriod(inputs.stealsRows, 'payback', span) : [];
+  const loggedSteals = hole ? loggedInPeriod(allSteals, 'steal', span) : [];
+  const putBackItems = hole ? loggedInPeriod(allSteals, 'payback', span) : [];
   const alreadyTotal = fromHoleTotal + loggedSteals.reduce((a, i) => a + i.amount, 0);
   const putBackTotal = putBackItems.reduce((a, i) => a + i.amount, 0);
   const totalIn = (salaryAmount || 0) + extraTotal;
   const committed = billsTotal + stmtTotal + bankTotal + fees;
   const left = totalIn - committed + alreadyTotal - putBackTotal;
   const reborrow = left < 0 ? -left : 0;
-  const holeBefore = hole ? round(actual ? holeOpened : holeNow) : null;
-  const holePlanned = hole ? round(Math.max(0, holeNow - left)) : null;
+  // What installments took off the hole this period, and still will by the
+  // next payday. `left` pays the rest of the hole, never a scheduled loan.
+  const ahead = upcomingPrincipal(loanState.loans, inputs.today);
+  const scheduled = ahead.reduce((a, x) => a + x.amount, 0);
+  const loansDue = ahead.filter((x) => x.date < nextIso).reduce((a, x) => a + x.amount, 0);
+  const loansPaid = upcoming ? 0 : (allSteals || []).filter((r) => r.fromBill && r.date >= startIso).reduce((a, r) => a + r.amount, 0);
+  const planned = (net) => round(Math.max(0, holeNow - scheduled - net) + scheduled - loansDue);
+  const holeBefore = hole ? round(actual ? holeOpened.amount : holeNow) : null;
+  const holePlanned = hole ? planned(left) : null;
   const holeAfter = actual ? round(holeNow) : holePlanned;
   // Same, if the extra income were kept aside instead of used (preview).
   // What was already put back can't be kept aside any more.
   const buffer = Math.max(0, extraTotal - putBackTotal);
   const leftWithoutExtra = left - buffer;
-  const holeAfterWithoutExtra = hole ? round(Math.max(0, holeNow - leftWithoutExtra)) : null;
+  const holeAfterWithoutExtra = hole ? planned(leftWithoutExtra) : null;
 
   const base = salaryAmount || null;
   return {
@@ -535,7 +553,7 @@ function computePayday(inputs) {
     committed: round(committed),
     whatsLeft: round(left),
     reborrow: round(reborrow),
-    hole: { before: holeBefore, after: holeAfter, change: hole ? holeAfter - holeBefore : null, actual, planned: holePlanned },
+    hole: { before: holeBefore, after: holeAfter, change: hole ? holeAfter - holeBefore : null, actual, planned: holePlanned, savings: hole ? round(hole.savings) : null, loans: hole ? round(hole.loans) : null, loansPaid: round(loansPaid), loansDue: round(loansDue) },
     withoutExtra: { buffer: round(buffer), whatsLeft: round(leftWithoutExtra), holeAfter: holeAfterWithoutExtra },
     warnings,
   };

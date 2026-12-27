@@ -20,10 +20,13 @@
 //             lower / not-lower  finished months ("✓ Lower" / "✗ Not lower")
 //   paybacks  Payback rows that month, every type
 //   net       steals - paybacks
-//   owed      reserve types only (debt.js RESERVE_TYPES, old type names
-//             mapped onto new ones): steals - paybacks up to the end of that
-//             month. Unlike the sheet tab, rows before hole_start_date are
-//             left out, so the last month matches the hole on Home.
+//   owed      savings (debt.js RESERVE_TYPES, old type names mapped onto
+//             new ones) plus loans (loans.js): steals - paybacks up to the
+//             end of that month. Unlike the sheet tab, savings rows before
+//             hole_start_date are left out, so the last month matches the
+//             hole on Home. holeDelta = its change over the month.
+// A loan's installments count as paybacks (fromBill rows); an installment
+// logged by hand before its loan was linked (replaced) doesn't.
 //   fees      Fee column that month
 //   byType    steals by Type
 // streak = finished months, counting back from last month, whose trend is
@@ -47,9 +50,10 @@
 // STEAL_TYPES must stay in step with STEALS_CONFIG.types in Steals.gs
 // (the sheet's dropdown): change both together.
 
-const { RESERVE_TYPES, reserveTypeOf } = require('./debt');
+const { RESERVE_TYPES, reserveTypeOf, isHoleType } = require('./debt');
+const { isLoanType, parseBillIds } = require('./loans');
 const { PAYROLL_DAY } = require('./envelopes');
-const { ManageError, getTabs, readTab, ensureRows, columnLetter } = require('./manage');
+const { ManageError, getTabs, readTab, ensureRows, ensureColumns, columnLetter } = require('./manage');
 
 const STEALS_TAB = 'Steals';
 const STEAL_DIRECTIONS = ['Steal', 'Payback'];
@@ -57,7 +61,7 @@ const STEAL_TYPES = ['Penarikan RD/Tbgn', 'Penarikan Dana CC', 'Pinjaman', 'Lain
 // Log fields the page can write -> header names.
 const FIELDS = {
   date: 'Date', direction: 'Direction', type: 'Type', source: 'Source', amount: 'Amount',
-  fee: 'Fee', reason: 'Reason', notes: 'Notes', dueDate: 'Due Date',
+  fee: 'Fee', reason: 'Reason', notes: 'Notes', dueDate: 'Due Date', billId: 'Bill ID',
 };
 const REQUIRED = ['date', 'direction', 'type', 'amount'];
 
@@ -98,10 +102,10 @@ function summarizeSteals(rows, options = {}) {
   const today = options.today;
   const thisMonth = cycleOf(today);
   const startDate = options.startDate || null;
-  const dated = (rows || []).filter((r) => r.date && Number(r.amount) > 0);
+  const dated = (rows || []).filter((r) => r.date && Number(r.amount) > 0 && !r.replaced);
   const by = new Map();
   const month = (m) => {
-    if (!by.has(m)) by.set(m, { steals: 0, paybacks: 0, fees: 0, byType: {}, reserveNet: 0 });
+    if (!by.has(m)) by.set(m, { steals: 0, paybacks: 0, fees: 0, byType: {}, savingsNet: 0, loanNet: 0 });
     return by.get(m);
   };
   dated.forEach((r) => {
@@ -118,9 +122,11 @@ function summarizeSteals(rows, options = {}) {
     m.fees += Number(r.fee) || 0;
     // Owed to the future: same rows as the hole (debt.js actualHole), except
     // that future-dated rows count in their own month.
-    if (reserveTypeOf(r.type) && (!startDate || r.date >= startDate)) {
-      if (dir === 'steal') m.reserveNet += amount;
-      else if (dir === 'payback') m.reserveNet -= amount;
+    const loan = isLoanType(r.type);
+    if (isHoleType(r.type) && (loan || !startDate || r.date >= startDate)) {
+      const part = loan ? 'loanNet' : 'savingsNet';
+      if (dir === 'steal') m[part] += amount;
+      else if (dir === 'payback') m[part] -= amount;
     }
   });
 
@@ -128,11 +134,14 @@ function summarizeSteals(rows, options = {}) {
   const months = [];
   if (keys.length) {
     const last = keys[keys.length - 1] > thisMonth ? keys[keys.length - 1] : thisMonth;
-    let owed = 0;
+    let savings = 0;
+    let loans = 0;
     let prev = null;
     for (let m = keys[0]; m <= last; m = addMonths(m, 1)) {
-      const d = by.get(m) || { steals: 0, paybacks: 0, fees: 0, byType: {}, reserveNet: 0 };
-      owed += d.reserveNet;
+      const d = by.get(m) || { steals: 0, paybacks: 0, fees: 0, byType: {}, savingsNet: 0, loanNet: 0 };
+      savings += d.savingsNet;
+      loans += d.loanNet;
+      const owed = Math.max(0, savings) + Math.max(0, loans);
       const delta = prev === null ? null : d.steals - prev.steals;
       let trend;
       if (d.steals === 0) trend = 'zero';
@@ -147,7 +156,9 @@ function summarizeSteals(rows, options = {}) {
         trend,
         paybacks: d.paybacks,
         net: d.steals - d.paybacks,
-        owed: Math.max(0, owed),
+        owed,
+        loansOwed: Math.max(0, loans),
+        holeDelta: owed - (prev ? prev.owed : 0),
         fees: d.fees,
         byType: Object.keys(d.byType).map((type) => ({ type, amount: d.byType[type] })).sort((a, b) => b.amount - a.amount),
         current: m === thisMonth,
@@ -188,32 +199,34 @@ function summarizeSteals(rows, options = {}) {
 // counted in the hole, the hole right after it -- a running total of the
 // inHole rows, oldest first (same date: Steals-tab rows in row order, then
 // flagged transactions), so the newest row's holeAfter is the hole on Home
-// (debt.js actualHole, before its clamp at 0). null for rows not in it.
+// (debt.js actualHole). null for rows not in it.
 function registryRows(rows, options = {}) {
   const startDate = options.startDate || null;
   const today = options.today || null;
   const out = (rows || []).map((r) => {
     const reserve = reserveTypeOf(r.type);
+    const loan = isLoanType(r.type);
     const dir = norm(r.direction);
     return {
       ...r,
       cycle: cycleOf(r.date),
       reserve: !!reserve,
+      loan,
       // Counted in the hole on Home (debt.js actualHole).
-      inHole: !!reserve && !!r.date && Number(r.amount) > 0 && (dir === 'steal' || dir === 'payback')
-        && (!startDate || r.date >= startDate) && (!today || r.date <= today),
+      inHole: (!!reserve || loan) && !r.replaced && !!r.date && Number(r.amount) > 0 && (dir === 'steal' || dir === 'payback')
+        && (loan || !startDate || r.date >= startDate) && (!today || r.date <= today),
       holeAfter: null,
     };
   });
   const seq = (r) => (r.rowNumber == null ? Number.MAX_SAFE_INTEGER : r.rowNumber);
-  let hole = 0;
+  const net = { savings: 0, loans: 0 };
   out.filter((r) => r.inHole)
-    .sort((a, b) => a.date.localeCompare(b.date) || seq(a) - seq(b) || (a.txRow || 0) - (b.txRow || 0) || (a.splitLine || 0) - (b.splitLine || 0))
+    .sort((a, b) => a.date.localeCompare(b.date) || seq(a) - seq(b) || (a.loanRow || 0) - (b.loanRow || 0) || (a.txRow || 0) - (b.txRow || 0) || (a.splitLine || 0) - (b.splitLine || 0))
     .forEach((r) => {
-      hole += norm(r.direction) === 'steal' ? Number(r.amount) : -Number(r.amount);
-      r.holeAfter = hole;
+      net[r.loan ? 'loans' : 'savings'] += norm(r.direction) === 'steal' ? Number(r.amount) : -Number(r.amount);
+      r.holeAfter = Math.max(0, net.savings) + Math.max(0, net.loans);
     });
-  return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || seq(b) - seq(a));
+  return out.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || seq(b) - seq(a) || (b.loanRow || 0) - (a.loanRow || 0));
 }
 
 // ---- writes ------------------------------------------------------------------
@@ -260,6 +273,8 @@ function cleanSteal(input, current) {
     reason: tidy(i.reason).slice(0, 300),
     notes: tidy(i.notes).slice(0, 300),
     dueDate: parseIsoDate(i.dueDate, 'Due date', false),
+    // Only a loan has an installment (api/_lib/loans.js).
+    billId: isLoanType(type) ? parseBillIds(i.billId).join(', ') : '',
   };
 }
 
@@ -336,6 +351,19 @@ async function saveSteal(sheets, body) {
     }
   }
   const steal = cleanSteal(b.steal, current);
+  // The first linked loan adds the Bill ID column, after the last header.
+  if (steal.billId && col.billId < 0) {
+    const header = values[0] || [];
+    let last = header.length;
+    while (last > 0 && tidy(header[last - 1]) === '') last -= 1;
+    await ensureColumns(sheets, props, last);
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: process.env.SHEET_ID,
+      requestBody: { valueInputOption: 'RAW', data: [{ range: `'${STEALS_TAB}'!${columnLetter(last)}1`, values: [[FIELDS.billId]] }] },
+    });
+    col.billId = last;
+    if (current) current.billId = '';
+  }
 
   if (!isEdit) {
     let last = 1;
@@ -387,6 +415,24 @@ async function deleteSteal(sheets, body) {
   return { deleted: rowNumber, steal: current };
 }
 
+// An amount change on the Bills page ends a bill and starts a new one
+// (bills-write.js updateBill). Loans linked to the old bill get the new ID
+// added, so their payments carry on. Returns how many rows changed.
+async function extendLoanBill(sheets, oldId, newId) {
+  const { values, col } = await loadLog(sheets);
+  if (col.billId < 0) return 0;
+  const data = [];
+  for (let i = 1; i < values.length; i += 1) {
+    const ids = parseBillIds((values[i] || [])[col.billId]);
+    if (!ids.includes(oldId) || ids.includes(newId)) continue;
+    data.push({ range: `'${STEALS_TAB}'!${columnLetter(col.billId)}${i + 1}`, values: [[ids.concat(newId).join(', ')]] });
+  }
+  if (data.length) {
+    await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: process.env.SHEET_ID, requestBody: { valueInputOption: 'RAW', data } });
+  }
+  return data.length;
+}
+
 // Payback rows matching an investment Buy (investments.js), which keeps no
 // row reference: same source account, date and amount. Rows logged from
 // /investments first. Each is { rowNumber, steal } for saveSteal / deleteSteal.
@@ -416,4 +462,5 @@ module.exports = {
   saveSteal,
   deleteSteal,
   findPaybacks,
+  extendLoanBill,
 };

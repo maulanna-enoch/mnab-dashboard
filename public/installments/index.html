@@ -1622,7 +1622,8 @@
           const body = { id: item.id, expected, bill };
           if (el.querySelector('#ib-history').checked) body.history = 'all';
           const r = await PageKit.postJson('/api/installments-summary?action=bill-update', body);
-          msg = r.split ? `New amount from ${PageKit.monthLabel(r.split.from)} (${r.split.id})` : `Saved ${r.bill.name}`;
+          msg = r.loanLinkFailed ? `Saved as ${r.split.id}. Add it to the loan in Steals.`
+            : r.split ? `New amount from ${PageKit.monthLabel(r.split.from)} (${r.split.id})` : `Saved ${r.bill.name}`;
         } else {
           const r = await PageKit.postJson('/api/installments-summary?action=bill-add', { bill });
           msg = `Added ${r.bill.name} (${r.id})`;

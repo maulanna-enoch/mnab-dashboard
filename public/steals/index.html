@@ -33,7 +33,9 @@
               Date or Source (per device), with add / edit / delete
               (POST ?action=steal-save / steal-delete). Spent = transactions
               flagged "From the hole" (api/_lib/txn-steals.js): those open
-              the transaction form, since the amount lives on the row. From
+              the transaction form, since the amount lives on the row. A
+              loan's installments (fromBill, api/_lib/loans.js) are Put back
+              rows that open the loan. From
               1024px each card is a ledger with Hole after (holeAfter from
               api/_lib/steals.js registryRows).
 -->
@@ -60,6 +62,14 @@
   .sl-plan th:first-child, .sl-plan td:first-child { text-align: left; }
   .sl-plan tr.up td:nth-child(2) { color: var(--accent); }
   .sl-plan tr:last-child td { border-bottom: none; }
+  .sl-loan { display: block; width: 100%; padding: 11px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .sl-loan:last-child { border-bottom: none; }
+  .sl-loan .top { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sl-loan .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sl-loan .bot { display: flex; justify-content: space-between; gap: 12px; margin-top: 5px; font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sl-loan .bar { height: 4px; margin-top: 7px; border-radius: 2px; background: var(--line); overflow: hidden; }
+  .sl-loan .bar i { display: block; height: 100%; background: var(--dim); }
+  .sl-loan .bar i.win { background: var(--accent); }
   .sl-more > summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 4px 0; }
   /* Registry: a strip of the last 8 pay cycles (out / put back bars, the
      hole as a line; tap one to jump to it), then one card per pay cycle --
@@ -125,6 +135,7 @@
   .sl-row .w { flex: 1; min-width: 0; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sl-row .sub { color: var(--muted); font-size: 0.78rem; }
   .sl-row .sub.out { color: var(--dim); }
+  .sl-row .pk-amt.sl-off { color: var(--dim); text-decoration: line-through; font-weight: 400; }
   .sl-row .kind { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .sl-row .pk-amt { font-size: 0.88rem; }
   .sl-row .src, .sl-row .tk, .sl-row .pb, .sl-row .ha, .sl-row .pk-chev { display: none; }
@@ -292,7 +303,13 @@
         ? (debt.hole.amount > 0 && debt.plan.estimatedDate ? `~${dmy(debt.plan.estimatedDate)}` : monthLabel(debt.plan.debtFreeMonth, true))
         : `Not by ${monthLabel(debt.inputs && debt.inputs.horizonEnd, true)}`;
       rows.push(['Debt-free (on plan)', esc(free)]);
-      if (debt.pace && debt.pace.weeks) rows.push([`At your ${debt.pace.weeks}-week pace`, esc(debt.pace.debtFreeMonth ? monthLabel(debt.pace.debtFreeMonth, true) : 'not in sight')]);
+      if (debt.hole.loans && debt.hole.savings && debt.plan.restDate && debt.plan.restDate !== debt.plan.estimatedDate) rows.push(['Savings put back', `~${esc(dmy(debt.plan.restDate))}`]);
+      // With loans, the pace moves the savings date, not the last installment.
+      const paceMonth = debt.pace && (debt.hole.loans && debt.pace.restDate ? debt.pace.restDate.slice(0, 7) : debt.pace.debtFreeMonth);
+      if (debt.pace && debt.pace.weeks) rows.push([`At your ${debt.pace.weeks}-week pace`, esc(paceMonth ? monthLabel(paceMonth, true) : 'not in sight')]);
+    }
+    if (debt.hole.loans) {
+      rows.splice(0, 0, ['Taken from savings', esc(rp(debt.hole.savings))], ['Loans', esc(rp(debt.hole.loans))]);
     }
     if (debt.split) {
       const left = debt.split.towardHole;
@@ -319,6 +336,30 @@
     return tag(...TREND[trend]);
   };
 
+  // How much the hole itself moved in a cycle: down is the win.
+  const holeMove = (d) => (typeof d !== 'number' || !d ? ''
+    : `<span class="${d < 0 ? 'pk-good' : 'pk-bad'}">${esc(Money.short(d, { signed: true }))}</span>`);
+
+  // Each loan with what's left of it; loans with no installment ask for one.
+  function loansHtml() {
+    const loans = (st.loans || []).slice().sort((a, b) => (a.left > 0 ? 0 : 1) - (b.left > 0 ? 0 : 1));
+    const loose = st.unlinkedLoans || [];
+    if (!loans.length && !loose.length) return '';
+    const row = (n, name, right, bar, a, b) => `<button class="sl-loan pk-focus" data-row="${n}">
+        <span class="top"><span class="nm">${esc(name)}</span><span>${right}</span></span>${bar}
+        <span class="bot"><span>${a}</span><span>${b}</span></span></button>`;
+    const linked = loans.map((l) => {
+      const togo = l.schedule.filter((x) => x.date > st.today).length;
+      const share = l.amount ? Math.min(100, (l.paid / l.amount) * 100) : 100;
+      return row(l.rowNumber, l.name, l.left > 0 ? esc(rp(l.left)) : '<span class="pk-good">Paid off</span>',
+        `<div class="bar"><i class="${togo <= 2 ? 'win' : ''}" style="width:${share.toFixed(1)}%"></i></div>`,
+        `${l.paidCount} of ${l.payments} · ${esc(rp(l.perPayment))}/month`, `of ${esc(rp(l.amount))}`);
+    }).join('');
+    const none = loose.map((l) => row(l.rowNumber, l.source || 'Loan', esc(rp(l.amount)), '',
+      '<span style="color:var(--warn)">No installment linked</span>', esc(dmy(l.date)))).join('');
+    return `<div class="pk-h2"><span>Loans</span></div><section class="pk-panel list" aria-label="Loans">${none}${linked}</section>`;
+  }
+
   function planHtml() {
     const months = debt && debt.plan && debt.plan.months;
     if (!months || !months.length) return '';
@@ -340,24 +381,29 @@
 
   function summaryHtml() {
     const s = st.summary;
+    const cur = (s.months || []).find((m) => m.month === s.thisMonth.month);
+    const prev = (s.months || []).find((m) => m.month === s.lastMonth.month);
     const months = (s.months || []).map((m) => {
-      const sub = [m.paybacks ? `paid back ${rp(m.paybacks)}` : '', `owed ${rp(m.owed)}`, m.fees ? `fees ${rp(m.fees)}` : ''].filter(Boolean).join(' · ');
+      const sub = [m.paybacks ? `paid back ${rp(m.paybacks)}` : '', m.fees ? `fees ${rp(m.fees)}` : ''].filter(Boolean).join(' · ');
+      const hole = `hole ${esc(rp(m.owed))}${m.holeDelta && m.delta !== null ? ` ${holeMove(m.holeDelta)}` : ''}`;
       const types = (m.byType || []).map((t) => `<li><span>${esc(t.type)}</span><span>${esc(rp(t.amount))}</span></li>`).join('') || '<li>No steals this cycle.</li>';
       const delta = m.delta ? `<small class="${m.delta < 0 ? 'pk-good' : 'pk-bad'}">${m.delta > 0 ? '+' : ''}${esc(rp(m.delta))}</small>` : '';
       return `<details class="sl-month">
           <summary class="pk-focus">
             <div class="pk-main"><div class="pk-name">${esc(monthLabel(m.month, true))}${m.current ? ` ${tag('this cycle')}` : ''}</div>
-              <div class="pk-meta"><span>${esc(range(m))}</span>${trendTag(m.trend, m.delta)}<span>${esc(sub)}</span></div></div>
+              <div class="pk-meta"><span>${esc(range(m))}</span>${trendTag(m.trend, m.delta)}${sub ? `<span>${esc(sub)}</span>` : ''}<span>${hole}</span></div></div>
             <div class="pk-amt">${esc(rp(m.steals))}${delta}</div>
           </summary>
           <ul class="sl-types">${types}</ul>
         </details>`;
     }).join('');
-    return `${heroHtml()}
+    return `${heroHtml()}${(st.loanWarnings || []).length ? `<div class="pk-warn">${st.loanWarnings.map(esc).join('<br>')}</div>` : ''}${loansHtml()}
       <div class="pk-panel">
         <div class="sl-grid">
           <div>This cycle (${esc(range(s.thisMonth) || monthLabel(s.thisMonth.month))})<strong>${esc(rp(s.thisMonth.steals))}</strong>${trendTag(s.thisMonth.trend, s.thisMonth.delta)}</div>
           <div>Last cycle<strong>${esc(rp(s.lastMonth.steals))}</strong></div>
+          <div>Hole this cycle<strong>${holeMove(cur ? cur.holeDelta : 0) || 'No change'}</strong></div>
+          <div>Hole last cycle<strong>${holeMove(prev && prev.delta !== null ? prev.holeDelta : 0) || (prev && prev.delta === null ? '—' : 'No change')}</strong></div>
           <div>Streak<strong>${s.streak} cycle${s.streak === 1 ? '' : 's'} lower</strong></div>
           <div>Fees paid<strong>${esc(rp(s.totals.fees))}</strong></div>
         </div>
@@ -366,7 +412,7 @@
       <div class="pk-h2"><span>By pay cycle</span></div>
       <section class="pk-panel list" aria-label="Steals by pay cycle">${months || '<div class="pk-empty">Nothing logged yet.</div>'}</section>
       ${planHtml()}
-      <p class="pk-note">"Owed" counts ${esc((st.reserveTypes || []).join(', '))} only: reserves taken and not put back${st.holeStartDate ? `, from ${esc(dmy(st.holeStartDate))}` : ''}. Card cash advances and paylater are left out, since next month's bill pays them.</p>`;
+      <p class="pk-note">The hole is savings taken${st.holeStartDate ? ` from ${esc(dmy(st.holeStartDate))}` : ''} plus loans. Card cash advances are left out: next month's bill pays them.</p>`;
   }
 
   // ---- Registry tab ------------------------------------------------------
@@ -446,19 +492,22 @@
       if (r.splitLine) subs.push(`line ${r.splitLine} of ${r.splitCount}`);
       src = r.sof || '';
     } else {
-      name = typeLabel(r) || '(no type)';
+      name = (r.fromBill && Money.payee(r.reason)) || typeLabel(r) || '(no type)';
       if (k === 'other') subs.push(r.direction || '?');
-      if (r.reason) subs.push(Money.note(r.reason));
+      if (r.fromBill) subs.push(`${r.paymentNo} of ${r.payments}`);
+      else if (r.reason) subs.push(Money.note(r.reason));
+      if (r.extraPayment) subs.push('extra payment');
+      if (r.replaced) subs.push('counted from Bills');
       if (r.fee) subs.push(`fee ${short(r.fee)}`);
       src = r.source || '';
     }
     const dir = keyOf(r.direction);
-    const notInHole = !r.inHole && (dir === 'steal' || dir === 'payback');
+    const notInHole = !r.inHole && !r.replaced && (dir === 'steal' || dir === 'payback');
     const sub = subs.map((t) => `<span class="sub"> · ${esc(t)}</span>`).join('')
       + (src ? `<span class="sub sm"> · ${esc(src)}</span>` : '')
       + (notInHole ? '<span class="sub out"> · not in the hole</span>' : '');
-    const tone = k === 'back' ? 'pk-good' : (k === 'other' ? '' : 'pk-bad');
-    const attr = r.fromTransaction ? `data-txrow="${r.txRow}"` : `data-row="${r.rowNumber}"`;
+    const tone = r.replaced ? 'sl-off' : k === 'back' ? 'pk-good' : (k === 'other' ? '' : 'pk-bad');
+    const attr = r.fromTransaction ? `data-txrow="${r.txRow}"` : r.fromBill ? `data-row="${r.loanRow}"` : `data-row="${r.rowNumber}"`;
     const hole = r.holeAfter == null ? '—' : rp(Math.max(0, r.holeAfter));
     return `<button class="pk-row sl-row" ${attr}>
         <span class="d">${esc(dm(r.date) || '—')}</span>
@@ -467,7 +516,7 @@
         <span class="src">${esc(src || '—')}</span>
         <span class="pk-amt am ${tone}">${k === 'back' ? '+' : ''}${esc(rp(amount))}</span>
         <span class="pk-amt tk ${tone}">${k === 'back' ? '' : esc(rp(amount))}</span>
-        <span class="pk-amt pb pk-good">${k === 'back' ? `+${esc(rp(amount))}` : ''}</span>
+        <span class="pk-amt pb ${r.replaced ? 'sl-off' : 'pk-good'}">${k === 'back' ? `+${esc(rp(amount))}` : ''}</span>
         <span class="pk-amt ha" title="${r.holeAfter == null ? 'Not in the hole' : 'The hole right after this entry'}">${esc(hole)}</span>${icon.chev}
       </button>`;
   }
@@ -477,7 +526,7 @@
   // table is Source · Entries · one amount column.
   function sourcesHtml(list) {
     const by = new Map();
-    list.forEach((r) => {
+    list.filter((r) => !r.replaced).forEach((r) => {
       const k = kindOf(r);
       const name = r.fromTransaction ? (r.sof || '(no account)') : (r.source || (filter === 'back' ? typeLabel(r) : r.type) || '(no source)');
       const key = `${r.fromTransaction ? 'tx' : 'log'}|${name}`;
@@ -504,7 +553,7 @@
     return `<div class="sl-shead" aria-hidden="true"><span>Source</span><span>Entries</span>${cols}</div>${rows}`;
   }
 
-  const sumOf = (list) => list.reduce((t, r) => t + (Number(r.amount) || 0), 0);
+  const sumOf = (list) => list.reduce((t, r) => t + (r.replaced ? 0 : Number(r.amount) || 0), 0);
   const pctOf = (v, of) => (of > 0 ? `${Math.round((v / of) * 100)}%` : '—');
 
   function registryHtml() {
@@ -521,7 +570,7 @@
     const defaultOpen = keys.includes(cur) ? cur : keys[0];
     const totals = (k) => {
       const m = months.get(k);
-      if (m) return { steals: m.steals || 0, paybacks: m.paybacks || 0, owed: m.owed, trend: m.trend, delta: m.delta, current: m.current };
+      if (m) return { steals: m.steals || 0, paybacks: m.paybacks || 0, owed: m.owed, holeDelta: m.holeDelta, trend: m.trend, delta: m.delta, current: m.current };
       const t = { steals: 0, paybacks: 0, owed: null };
       byCycle.get(k).forEach((r) => { const d = keyOf(r.direction); if (d === 'steal') t.steals += r.amount || 0; else if (d === 'payback') t.paybacks += r.amount || 0; });
       return t;
@@ -546,7 +595,7 @@
         : (group === 'source' ? sourcesHtml(list)
           : `<div class="sl-head" aria-hidden="true"><span>Date</span><span>What</span><span>Source</span>${head}<span></span></div>${list.map(entryHtml).join('')}`);
       const right = filter === 'all'
-        ? `<span class="hole hole-c">${t.owed == null ? '' : `Hole ${esc(short(t.owed))}`}</span>`
+        ? `<span class="hole hole-c">${t.owed == null ? '' : `Hole ${esc(short(t.owed))}${t.delta === null ? '' : ` ${holeMove(t.holeDelta)}`}`}</span>`
         : `<span class="hole ${filter === 'back' ? 'back-c' : 'out-c'}">${KINDS[filter]} ${filter === 'back' ? '+' : ''}${esc(short(fsum))}</span>`;
       const stats = filter === 'all'
         ? `<span class="o out-c"><span class="lab">Out </span><span class="sg">−</span>${esc(short(t.steals))}</span>
@@ -576,7 +625,7 @@
       <section class="sl-cycles${filter === 'all' ? '' : ' filtered'}" aria-label="Steals log by pay cycle">${cards
         || (rows.length ? '<div class="pk-panel"><div class="pk-empty">Nothing here.</div></div>'
           : '<div class="pk-panel"><div class="pk-empty">Nothing logged yet. Add a steal when you take from a reserve, a cash advance or a loan, and a payback when you put it back.</div></div>')}</section>
-      <p class="pk-note">Taken and Put back are the Steals tab's rows; Spent is transactions marked From the hole. Taken and Spent grow the hole, Put back shrinks it. Under All, Hole after is the hole right after that entry.</p>`;
+      <p class="pk-note">Taken and Put back are the Steals tab's rows, plus each loan's installments from Bills; Spent is transactions marked From the hole. Under All, Hole after is the hole right after that entry.</p>`;
   }
 
   function stealForm(r) {
@@ -600,6 +649,7 @@
       </div>
       <label class="pk-field"><span>Amount</span><input class="pk-input" id="sl-f-amount" inputmode="numeric" data-amount value="${esc(fmtAmount(r.amount))}" placeholder="0" /><small>Rupiah, without the fee.</small></label>
       ${cols.fee ? `<label class="pk-field"><span>Fee</span><input class="pk-input" id="sl-f-fee" inputmode="numeric" data-amount value="${esc(fmtAmount(r.fee))}" placeholder="0" /><small>Optional: cash advance fee, interest, redemption fee.</small></label>` : ''}
+      <label class="pk-field" id="sl-bill-wrap" hidden><span id="sl-bill-lab"></span><select class="pk-input" id="sl-f-bill"></select><small id="sl-bill-help"></small></label>
       ${cols.source ? `${text('sl-f-source', 'Source', r.source, 'e.g. Bibit RDPU').replace('<input', '<input list="sl-sources"')}<datalist id="sl-sources">${(st.sources || []).map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></label>` : ''}
       ${cols.reason ? `${text('sl-f-reason', 'Reason', r.reason, 'Why it was needed')}</label>` : ''}
       ${cols.dueDate ? `<label class="pk-field"><span>Due date</span><input class="pk-input" id="sl-f-due" type="date" value="${esc(r.dueDate || '')}" /><small>Optional: when it has to be paid back; a push reminds you.</small></label>` : ''}
@@ -623,15 +673,52 @@
       });
       el.querySelectorAll('[data-dir]').forEach((x) => x.setAttribute('aria-checked', String(x.dataset.dir === direction)));
     };
+    // A loan is linked to its installment in Bills, which then logs its
+    // paybacks. On a Payback the link marks an extra payment.
+    const isLoan = () => (st.loanTypes || []).some((t) => keyOf(t) === keyOf(sheet.val('#sl-f-type')));
+    const firstId = (String(r.billId || '').toUpperCase().match(/IB-\d+/) || [''])[0];
+    const billHelp = () => {
+      const sel = el.querySelector('#sl-f-bill');
+      const b = (st.installments || []).find((x) => x.id === sel.value);
+      const amount = Number(digits(sheet.val('#sl-f-amount'))) || 0;
+      const date = sheet.val('#sl-f-date');
+      const n = b && direction === 'Steal' ? b.dates.filter((d) => d >= date).length : 0;
+      let t = '';
+      if (direction === 'Payback') t = 'Extra payments only: installments log themselves.';
+      else if (b && !n) t = 'That installment ends before this date.';
+      else if (b && amount) t = `${n} × ${rp(Math.round(amount / n))} off the hole`;
+      el.querySelector('#sl-bill-help').textContent = t;
+    };
+    const billField = () => {
+      const wrap = el.querySelector('#sl-bill-wrap');
+      const sel = el.querySelector('#sl-f-bill');
+      wrap.hidden = !isLoan();
+      const back = direction === 'Payback';
+      const keep = sel.value || firstId;
+      el.querySelector('#sl-bill-lab').textContent = back ? 'Loan' : 'Installment';
+      const list = (st.installments || []).filter((b) => b.id === firstId || (back ? b.loanRow : (!b.loanRow || b.loanRow === r.rowNumber)));
+      if (firstId && !list.some((b) => b.id === firstId)) list.unshift({ id: firstId, name: 'Not in Bills', amount: 0 });
+      sel.innerHTML = `<option value="">${back ? 'Not linked' : 'Pick from Bills'}</option>`
+        + list.map((b) => `<option value="${esc(b.id)}" ${b.id === keep ? 'selected' : ''}>${esc(b.name)}${b.amount ? ` · ${esc(rp(b.amount))}` : ''}</option>`).join('');
+      billHelp();
+    };
+    // An unchanged pick keeps every ID the row has ("IB-3, IB-9").
+    const billValue = () => {
+      const v = sheet.val('#sl-f-bill');
+      return isLoan() ? (v && v === firstId ? r.billId : v) : '';
+    };
     help();
-    el.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => { direction = b.dataset.dir; help(); }));
+    billField();
+    el.querySelector('#sl-f-type').addEventListener('change', billField);
+    ['#sl-f-bill', '#sl-f-amount', '#sl-f-date'].forEach((s) => el.querySelector(s).addEventListener('input', billHelp));
+    el.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => { direction = b.dataset.dir; help(); billField(); }));
     const original = isNew ? null : { date: r.date || '', direction: r.direction, amount: r.amount };
     const save = el.querySelector('#sl-save');
     save.addEventListener('click', () => sheet.busy(save, async () => {
       const v = sheet.val;
       const steal = {
         date: v('#sl-f-date'), direction, type: v('#sl-f-type'), amount: digits(v('#sl-f-amount')), fee: digits(v('#sl-f-fee')),
-        source: v('#sl-f-source'), reason: v('#sl-f-reason'), notes: v('#sl-f-notes'), dueDate: v('#sl-f-due'),
+        source: v('#sl-f-source'), reason: v('#sl-f-reason'), notes: v('#sl-f-notes'), dueDate: v('#sl-f-due'), billId: billValue(),
       };
       if (!steal.amount) throw new Error('Type an amount.');
       const res = await postJson('/api/cashflow-summary?action=steal-save', { rowNumber: isNew ? null : r.rowNumber, original, steal });

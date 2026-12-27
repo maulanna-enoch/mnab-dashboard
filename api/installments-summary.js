@@ -1,6 +1,7 @@
 const { fetchInstallmentRows, fetchTransactionRows, fetchSettings, fetchBudgetContext, fetchStealsRows, getSheetsClient, getWriteSheetsClient } = require('./_lib/sheets');
 const { endImpacts } = require('./_lib/outlook-impact');
 const { withTransactionSteals } = require('./_lib/txn-steals');
+const { applyLoans } = require('./_lib/loans');
 const { ManageError } = require('./_lib/manage');
 const { addBill, updateBill, endBill } = require('./_lib/bills-write');
 const { fetchAccountsForReconcile, todayWIBDate } = require('./_lib/reconcile');
@@ -119,9 +120,11 @@ async function actionImpact(req, res) {
   const t = todayWIBDate();
   const today = `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
   const [ctx, logRows] = await Promise.all([fetchBudgetContext({ asOf: today }), fetchStealsRows()]);
+  const state = applyLoans(withTransactionSteals(logRows, ctx.stealRows), ctx.billRows, { today });
   const result = endImpacts({
     settings: ctx.settings,
-    stealsRows: withTransactionSteals(logRows, ctx.stealRows),
+    stealsRows: state.rows,
+    loans: state.loans,
     billRows: ctx.billRows,
     isCardRow: ctx.isCardRow,
     billsFor: ctx.billsFor,

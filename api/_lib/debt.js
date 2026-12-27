@@ -7,11 +7,16 @@
 // ---- 1. Actual hole ------------------------------------------------------
 //
 // Read from the `Steals` log (apps-script/Steals.gs): Steal rows minus
-// Payback rows, counting the reserve types only -- the same figure as
-// "Owed to future (reserves)" on the Steals Summary tab. A credit card cash
-// advance or paylater is left out (paying that bill next month isn't a
-// payback, so it would never come off the total). RESERVE_TYPES must stay in
-// step with STEALS_CONFIG.reserveTypes in Steals.gs. LEGACY_RESERVE_TYPES maps
+// Payback rows, counting two kinds of debt -- the same figure as "Owed to
+// future" on the Steals Summary tab:
+//   savings  RESERVE_TYPES: taken from savings, put back from what's left
+//   loans    LOAN_TYPES: repaid by a fixed installment that's in Bills
+//            (api/_lib/loans.js works those paybacks out). They ignore
+//            hole_start_date.
+// A credit card cash advance or paylater is left out (paying that bill next
+// month isn't a payback, so it would never come off the total).
+// RESERVE_TYPES and LOAN_TYPES must stay in step with STEALS_CONFIG in
+// Steals.gs. LEGACY_RESERVE_TYPES maps
 // type names Steals.gs no longer offers onto the current one, so rows logged
 // before a rename still count (Penarikan Reksadana and Tabungan / Dana
 // Darurat were merged into Penarikan RD/Tbgn on 29 Nov 2026).
@@ -33,6 +38,13 @@
 //   holeLeft   = max(0, holeStart + fee - capacity)        (sheet col F)
 //   spare      = max(0, capacity - (holeStart + fee))      (sheet col G)
 //   paidDown   = holeStart + fee - holeLeft                (sheet col E)
+//
+//   Loans (not in the sheet): the scheduled principal of a loan's
+//   installments comes off the hole by itself, because `bills` already
+//   holds the payment. capacity only pays the rest of the hole, and only
+//   savings carry the fee: a loan's interest is in its installment.
+//     holeLeft = max(0, rest + fee - capacity) + loans still scheduled
+//   A loan with no linked (or a switched-off) bill is part of the rest.
 //
 //   Debt-free month = the month after the LAST month that still has a hole
 //   (sheet B1, "debt-free for good"); null if it's still open at the end.
@@ -77,6 +89,7 @@
 // endpoint is GET /api/cashflow-summary?action=debt.
 
 const { addMonths, isOpenEndDate, monthOf } = require('./bills');
+const { LOAN_TYPES, isLoanType, upcomingPrincipal } = require('./loans');
 
 const RESERVE_TYPES = ['Penarikan RD/Tbgn'];
 const LEGACY_RESERVE_TYPES = {
@@ -107,13 +120,19 @@ function isReserveType(type) {
   return reserveTypeOf(type) !== null;
 }
 
-// rows: from fetchStealsRows() -- { rowNumber, date ('YYYY-MM-DD' | null),
+// Counted in the hole at all?
+function isHoleType(type) {
+  return isReserveType(type) || isLoanType(type);
+}
+
+// rows: from fetchStealsRows(), through applyLoans() (api/_lib/loans.js) -- { rowNumber, date ('YYYY-MM-DD' | null),
 // direction, type, source, amount }.
 // options: { today ('YYYY-MM-DD'), startDate ('YYYY-MM-DD' | null) }
 function actualHole(rows, options = {}) {
   const today = options.today || null;
   const startDate = options.startDate || null;
   const byType = {};
+  const net = { savings: 0, loans: 0 };
   let steals = 0;
   let paybacks = 0;
   let counted = 0;
@@ -121,14 +140,16 @@ function actualHole(rows, options = {}) {
 
   (rows || []).forEach((r) => {
     const amount = Number(r.amount) || 0;
-    if (amount <= 0) return;
+    if (amount <= 0 || r.replaced) return;
     if (!r.date) { skipped.undated += 1; return; }
-    if (startDate && r.date < startDate) { skipped.beforeStart += 1; return; }
+    const loan = isLoanType(r.type);
+    if (startDate && r.date < startDate && !loan) { skipped.beforeStart += 1; return; }
     if (today && r.date > today) { skipped.future += 1; return; }
-    if (!isReserveType(r.type)) { skipped.notReserve += 1; return; }
+    if (!isHoleType(r.type)) { skipped.notReserve += 1; return; }
     const dir = norm(r.direction);
     if (dir !== 'steal' && dir !== 'payback') { skipped.unknownDirection += 1; return; }
-    const key = reserveTypeOf(r.type);
+    const key = loan ? LOAN_TYPES[0] : reserveTypeOf(r.type);
+    net[loan ? 'loans' : 'savings'] += dir === 'steal' ? amount : -amount;
     if (!byType[key]) byType[key] = { type: key, steals: 0, paybacks: 0, owed: 0 };
     if (dir === 'steal') { steals += amount; byType[key].steals += amount; }
     else { paybacks += amount; byType[key].paybacks += amount; }
@@ -136,13 +157,19 @@ function actualHole(rows, options = {}) {
     counted += 1;
   });
 
+  // Each part stops at 0: putting back more savings than was taken doesn't
+  // pay off a loan.
+  const savings = Math.max(0, net.savings);
+  const loans = Math.max(0, net.loans);
   return {
-    amount: Math.max(0, steals - paybacks),
+    amount: savings + loans,
+    savings,
+    loans,
     steals,
     paybacks,
     rowsCounted: counted,
     skipped,
-    byType: RESERVE_TYPES.filter((t) => byType[t]).map((t) => byType[t]),
+    byType: [...RESERVE_TYPES, ...LOAN_TYPES].filter((t) => byType[t]).map((t) => byType[t]),
     startDate,
   };
 }
@@ -264,58 +291,71 @@ function extraIncomeFn(settings, salary) {
 //      billsFor(month), extraFor(month), dayToDayFor(month) }
 // dayToDayFor, when given, replaces dayToDay month by month; dayToDayDelta
 // (optional) is added on top either way ("at your pace").
+// p.hole is the whole hole at startMonth, scheduled loan principal included.
+// loanPays: Map month -> { amount, day } of that principal (day = the last
+// payment's day). loose: loans outside the schedule, which carry no fee.
 function simulate(p) {
   const months = Number.isInteger(p.months) && p.months > 0 ? p.months : DEFAULT_HORIZON_MONTHS;
   const eps = PAID_OFF_EPSILON * (p.salary || 1);
   const rows = [];
-  let hole = Math.max(0, Number(p.hole) || 0);
+  const loanPays = p.loanPays || new Map();
+  let loanLeft = [...loanPays.values()].reduce((a, x) => a + x.amount, 0);
+  let rest = Math.max(0, (Number(p.hole) || 0) - loanLeft);
+  const loose = p.loose || 0;
   for (let i = 0; i < months; i += 1) {
     const month = addMonths(p.startMonth, i);
     const bills = p.billsFor ? p.billsFor(month) : 0;
     const extra = p.extraFor ? p.extraFor(month) : 0;
-    const holeStart = hole;
-    const fee = holeStart * p.feeRate;
+    const holeStart = rest + loanLeft;
+    const fee = Math.max(0, rest - loose) * p.feeRate;
     const dayToDay = (p.dayToDayFor ? p.dayToDayFor(month) : p.dayToDay) + (p.dayToDayDelta || 0);
     const capacity = p.salary + extra - bills - dayToDay;
-    const holeLeft = Math.max(0, holeStart + fee - capacity);
-    const spare = Math.max(0, capacity - (holeStart + fee));
-    rows.push({ month, bills, extra, dayToDay, holeStart, fee, capacity, paidDown: holeStart + fee - holeLeft, holeLeft, spare });
-    hole = holeLeft;
+    const restStart = rest;
+    const pay = loanPays.get(month) || { amount: 0, day: null };
+    rest = Math.max(0, restStart + fee - capacity);
+    loanLeft = Math.max(0, loanLeft - pay.amount);
+    const holeLeft = rest + loanLeft;
+    const spare = Math.max(0, capacity - (restStart + fee));
+    rows.push({ month, bills, extra, dayToDay, holeStart, fee, capacity, paidDown: holeStart + fee - holeLeft, holeLeft, spare, restStart, restLeft: rest, loanPaid: pay.amount, loanDay: pay.day, loanLeft });
   }
 
   // Sheet B1: "Not by <end>" if the last month still has a hole; else the
   // month after the last month with one; else (never had one) the first.
   const last = rows[rows.length - 1];
-  let debtFreeMonth = null;
-  let clearingIndex = null;
-  if (!(last.holeLeft > eps)) {
+  const clearing = (leftOf) => {
+    if (leftOf(last) > eps) return null;
     let lastWithHole = -1;
-    rows.forEach((r, i) => { if (r.holeLeft > eps) lastWithHole = i; });
-    clearingIndex = lastWithHole + 1;
-    debtFreeMonth = lastWithHole === -1 ? rows[0].month : addMonths(rows[lastWithHole].month, 1);
-  }
+    rows.forEach((r, i) => { if (leftOf(r) > eps) lastWithHole = i; });
+    return lastWithHole + 1;
+  };
+  const clearingIndex = clearing((r) => r.holeLeft);
+  const debtFreeMonth = clearingIndex === null ? null
+    : (clearingIndex === 0 ? rows[0].month : addMonths(rows[clearingIndex - 1].month, 1));
 
   // Estimated day inside the clearing month: the share of that month's
-  // room the remaining hole (plus fee) uses up.
-  let estimatedDate = null;
-  if (clearingIndex !== null) {
-    const r = rows[clearingIndex];
-    if (r) {
-      const owed = r.holeStart + r.fee;
-      let frac = 0;
-      if (owed > eps && r.capacity > 0) frac = Math.min(1, owed / r.capacity);
-      const dim = daysInMonth(r.month);
-      const day = Math.max(1, Math.min(dim, Math.ceil(frac * dim)));
-      estimatedDate = `${r.month}-${pad2(day)}`;
-    } else {
-      estimatedDate = `${debtFreeMonth}-01`;
-    }
-  }
+  // room the remaining hole (plus fee) uses up, or the day of the last
+  // installment when that's later.
+  const dateIn = (index, withLoans) => {
+    if (index === null) return null;
+    const r = rows[index];
+    if (!r) return `${addMonths(last.month, 1)}-01`;
+    const owed = r.restStart + r.fee;
+    let frac = 0;
+    if (owed > eps && r.capacity > 0) frac = Math.min(1, owed / r.capacity);
+    const dim = daysInMonth(r.month);
+    let day = Math.max(1, Math.min(dim, Math.ceil(frac * dim)));
+    if (withLoans && r.loanPaid > 0 && r.loanDay) day = Math.max(day, r.loanDay);
+    return `${r.month}-${pad2(day)}`;
+  };
+  const estimatedDate = dateIn(clearingIndex, true);
+  // When the part paid from what's left is gone. Without loans it's the
+  // same date; with them, it's the one your spending can move.
+  const restDate = dateIn(clearing((r) => r.restLeft), false);
 
   let peak = null;
   rows.forEach((r) => { if (!peak || r.holeLeft > peak.amount) peak = { month: r.month, amount: r.holeLeft }; });
 
-  return { rows, debtFreeMonth, estimatedDate, peak, horizonEnd: last.month };
+  return { rows, debtFreeMonth, estimatedDate, restDate, peak, horizonEnd: last.month };
 }
 
 function daysBetween(a, b) {
@@ -368,7 +408,9 @@ function publicRows(rows, salary) {
 
 // inputs: {
 //   settings      parseSettings().values
-//   stealsRows    fetchStealsRows() result, or null when there's no tab
+//   stealsRows    applyLoans() rows, or null when there's no tab
+//   loans         applyLoans() loans (optional): their scheduled principal
+//   loanWarnings  applyLoans() warnings (optional)
 //   billRows      fetchInstallmentRows()
 //   isCardRow     (row) => boolean
 //   week          computeWeek() result (for pace and last week), optional
@@ -393,6 +435,7 @@ function projectDebt(inputs, options = {}) {
     if (!s.hole_start_date) warnings.push('hole_start_date is not set -- the hole counts every Steals row.');
     if (hole.skipped.undated) warnings.push(`${hole.skipped.undated} Steals row(s) have no date and aren't counted.`);
     if (hole.skipped.unknownDirection) warnings.push(`${hole.skipped.unknownDirection} Steals row(s) have a Direction other than Steal/Payback and aren't counted.`);
+    (inputs.loanWarnings || []).forEach((w) => warnings.push(w));
   }
 
   const out = {
@@ -400,6 +443,8 @@ function projectDebt(inputs, options = {}) {
     currentMonth,
     hole: hole && {
       amount: round(hole.amount),
+      savings: round(hole.savings),
+      loans: round(hole.loans),
       pctOfSalary: pct(hole.amount, salary),
       steals: round(hole.steals),
       paybacks: round(hole.paybacks),
@@ -408,6 +453,7 @@ function projectDebt(inputs, options = {}) {
       byType: hole.byType.map((t) => ({ type: t.type, steals: round(t.steals), paybacks: round(t.paybacks), owed: round(t.owed) })),
       startDate: hole.startDate,
       reserveTypes: RESERVE_TYPES,
+      loanTypes: LOAN_TYPES,
     },
     inputs: null,
     plan: null,
@@ -434,7 +480,23 @@ function projectDebt(inputs, options = {}) {
   const months = Number.isInteger(options.months) && options.months > 0 ? Math.min(options.months, 240) : DEFAULT_HORIZON_MONTHS;
   const base = { startMonth, months, salary, feeRate, billsFor, extraFor: extra.fn, dayToDay: flatDayToDay, dayToDayFor };
 
-  const plan = simulate({ ...base, hole: hole.amount });
+  // Loan principal the installments still pay: what's left of this month
+  // comes off before the projection starts, the rest month by month.
+  const loanPays = new Map();
+  let loanThisMonth = 0;
+  let scheduled = 0;
+  upcomingPrincipal(inputs.loans, today).forEach((x) => {
+    scheduled += x.amount;
+    const m = monthOfIso(x.date);
+    if (m === currentMonth) { loanThisMonth += x.amount; return; }
+    const cur = loanPays.get(m) || { amount: 0, day: null };
+    loanPays.set(m, { amount: cur.amount + x.amount, day: Math.max(cur.day || 0, Number(x.date.slice(8, 10))) });
+  });
+  base.loanPays = loanPays;
+  base.loose = Math.max(0, hole.loans - scheduled);
+  const holeAhead = Math.max(0, hole.amount - loanThisMonth);
+
+  const plan = simulate({ ...base, hole: holeAhead });
 
   out.inputs = {
     salary: round(salary),
@@ -471,6 +533,7 @@ function projectDebt(inputs, options = {}) {
   out.plan = {
     debtFreeMonth: plan.debtFreeMonth,
     estimatedDate: plan.estimatedDate,
+    restDate: plan.restDate,
     peak: plan.peak && { month: plan.peak.month, amount: round(plan.peak.amount), pct: pct(plan.peak.amount, salary) },
     peakAfterThr: null,
   };
@@ -490,20 +553,23 @@ function projectDebt(inputs, options = {}) {
   const recent = devs.slice(-paceWeeks);
   if (recent.length) {
     const avg = recent.reduce((a, w) => a + w.deviation, 0) / recent.length;
-    const paced = simulate({ ...base, hole: hole.amount, dayToDayDelta: avg * WEEKS_PER_MONTH });
+    const paced = simulate({ ...base, hole: holeAhead, dayToDayDelta: avg * WEEKS_PER_MONTH });
     out.pace = {
       weeks: recent.length,
       avgWeeklyDeviation: round(avg),
       debtFreeMonth: paced.debtFreeMonth,
       estimatedDate: paced.estimatedDate,
-      daysVsPlan: daysBetween(plan.estimatedDate, paced.estimatedDate),
+      restDate: paced.restDate,
+      daysVsPlan: daysBetween(plan.restDate, paced.restDate),
     };
   }
 
   // Last week: its over/under-spend added to (or taken off) today's hole.
   const lw = devs[devs.length - 1];
+  const loansAhead = [...loanPays.values()].reduce((a, x) => a + x.amount, 0);
+  const moveRest = (h, by) => loansAhead + Math.max(0, h - loansAhead + by);
   if (lw) {
-    const moved = simulate({ ...base, hole: Math.max(0, hole.amount + lw.deviation) });
+    const moved = simulate({ ...base, hole: moveRest(holeAhead, lw.deviation) });
     out.lastWeek = {
       start: lw.start,
       end: lw.end,
@@ -512,9 +578,9 @@ function projectDebt(inputs, options = {}) {
       boost: round(lw.boost),
       deviation: round(lw.deviation),
       // Positive = pushed the debt-free date later.
-      movedDays: daysBetween(plan.estimatedDate, moved.estimatedDate),
-      withoutItDate: plan.estimatedDate,
-      withItDate: moved.estimatedDate,
+      movedDays: daysBetween(plan.restDate, moved.restDate),
+      withoutItDate: plan.restDate,
+      withItDate: moved.restDate,
     };
   }
 
@@ -526,6 +592,7 @@ module.exports = {
   DEFAULT_HORIZON_MONTHS,
   DEFAULT_PACE_WEEKS,
   isReserveType,
+  isHoleType,
   reserveTypeOf,
   actualHole,
   firstFreeMonth,
