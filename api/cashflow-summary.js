@@ -38,7 +38,7 @@
 //     &offset=N               -> 0 = current (default), -1 = the one before…
 //     &category=NAME          -> also that category's last 12 periods,
 //                                payees and transactions, and for a
-//                                finished month what to fund it with
+//                                month what to fund it with
 //                                (detail.suggest)
 //     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
 //

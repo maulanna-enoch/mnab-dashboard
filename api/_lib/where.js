@@ -51,12 +51,14 @@
 // on their date, each line `hole: true`; `hole` totals them and each
 // category says how much of it was (`holeAmount`).
 //
-// Suggested funding (`detail.suggest`): a finished month's category says what
-// to fund it with, for the page's shortcut to /manage. The category's active
-// envelope now (options.envelopes) and what it would have paid for that month:
-// everything in the envelope's categories, or only this category when it has
-// no envelope (`envelope: null`). Spending from the hole is left out, as
-// envelopes never pay for it.
+// Suggested funding (`detail.suggest`): a month's category says what to fund
+// it with, for the page's shortcut to /manage: { envelope, amount, estimate }.
+// `envelope` is the category's active envelope now (options.envelopes), null
+// when it has none. `amount` is what the month spent on everything in that
+// envelope's categories, or on this category alone without one, spending
+// from the hole included. The month in progress is scaled up to the whole
+// cycle (`estimate: true`) by the Average view's run rate (averages.js), and
+// is never below what's already spent.
 //
 // Spread expenses (api/_lib/week.js spreadExpenseLines): a spread purchase's
 // part 1 is spending in the week it was bought; its later parts come off
@@ -361,11 +363,15 @@ function computeWhere(rows, settings, options = {}) {
         .map(({ day, ...l }) => l),
     };
     const isUncat = want === UNCATEGORISED.toLowerCase();
-    if (isMonth && !inProgress && !future && !isUncat && Array.isArray(options.envelopes)) {
+    if (isMonth && !isUncat && Array.isArray(options.envelopes)) {
       const env = options.envelopes.find((e) => e.active && (e.categories || []).some((c) => c.toLowerCase() === want));
       const names = new Set(env ? env.categories.map((c) => c.toLowerCase()) : [want]);
-      const amount = sum(lines.filter((l) => !l.hole && names.has(lineCategory(l).toLowerCase())));
-      if (amount > 0) out.detail.suggest = { envelope: env ? env.name : null, amount };
+      const theirs = lines.filter((l) => names.has(lineCategory(l).toLowerCase()));
+      const spent = sum(theirs);
+      const amount = inProgress
+        ? Math.max(spent, Math.round((sum(theirs.filter((l) => l.day <= today)) * daysTotal) / daysElapsed))
+        : spent;
+      if (amount > 0) out.detail.suggest = { envelope: env ? env.name : null, amount, estimate: inProgress };
     }
   }
   return out;

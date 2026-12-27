@@ -924,7 +924,7 @@
     // category, or a one-off amount when it already has one.
     const sg = x.suggest;
     const envRow = sg
-      ? `<a class="alw-row act" href="/manage?${esc(new URLSearchParams({ fund: x.name, rp: String(Math.round(sg.amount)) }))}"><span class="k">${sg.envelope ? `One-off for ${esc(sg.envelope)}` : 'Create envelope'}</span><span class="v num">${esc(rp(sg.amount))}</span>${ICON.chev}</a>`
+      ? `<a class="alw-row act" href="/manage?${esc(new URLSearchParams({ fund: x.name, rp: String(Math.round(sg.amount)) }))}"><span class="k">${sg.envelope ? `One-off for ${esc(sg.envelope)}` : 'Create envelope'}</span><span class="v num">${sg.estimate ? '~' : ''}${esc(rp(sg.amount))}</span>${ICON.chev}</a>`
       : '';
 
     const sub = `${titleFor(d)} · ${rangeFor(d)}`;
