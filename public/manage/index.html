@@ -339,7 +339,7 @@
     const rows = list.map((e, i) => {
       const what = e.kind === 'Sinking'
         ? `${rp(e.amountNeeded)} by ${esc(ymLabel(e.neededBy) || '?')}`
-        : `${rp(e.monthlyRp)} / month`;
+        : rp(e.monthlyRp);
       const tags = [
         e.kind === 'Sinking' ? '<span class="mg-tag">Sinking fund</span>' : '',
         !e.active ? `<span class="mg-tag off">Off${e.inactiveReason && e.inactiveReason !== 'switched off' ? ' · ' + esc(e.inactiveReason) : ''}</span>` : '',
