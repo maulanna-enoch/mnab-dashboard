@@ -175,6 +175,7 @@
   a.alw-row { display: flex; align-items: center; gap: 8px; margin: 16px -20px -20px; padding: 14px 20px; border-top: 1px solid var(--line); border-radius: 0 0 16px 16px; color: inherit; text-decoration: none; font-size: 0.85rem; }
   a.alw-row:hover, a.alw-row:focus-visible { background: rgba(var(--ov), 0.04); }
   .alw-row .k { flex: 1; color: var(--muted); }
+  .alw-row.act .k { color: var(--accent); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .alw-row .v { font-weight: 600; white-space: nowrap; }
   .alw-row .l { font-size: 0.75rem; color: var(--good-text); white-space: nowrap; }
   .alw-row .l.over { color: var(--bad-text); }
@@ -919,6 +920,13 @@
       ? `<div class="more">Showing ${SHOW} of ${list.length} · <a href="${esc(txLink)}">Open all in Transactions</a></div>`
       : (list.length ? `<div class="more"><a href="${esc(txLink)}">Open in Transactions</a></div>` : '');
 
+    // Shortcut to /manage with the form filled in: a new envelope for this
+    // category, or a one-off amount when it already has one.
+    const sg = x.suggest;
+    const envRow = sg
+      ? `<a class="alw-row act" href="/manage?${esc(new URLSearchParams({ fund: x.name, rp: String(Math.round(sg.amount)) }))}"><span class="k">${sg.envelope ? `One-off for ${esc(sg.envelope)}` : 'Create envelope'}</span><span class="v num">${sg.estimate ? '~' : ''}${esc(rp(sg.amount))}</span>${ICON.chev}</a>`
+      : '';
+
     const sub = `${titleFor(d)} · ${rangeFor(d)}`;
     app.innerHTML = `
       ${detailHeadHtml(x.name, sub)}
@@ -936,6 +944,7 @@
             ${bars}
           </div>
           <div class="hist-axis"><span>${esc(firstLabel)}</span><span>${d.offset === 0 ? 'This ' + word : esc(fmt(d.start, d.period === 'month' ? { month: 'short' } : { day: 'numeric', month: 'short' }))}</span></div>
+          ${envRow}
         </section>
         <div style="display:flex;flex-direction:column;gap:12px">
           ${pays.length ? `<h2 class="h2">${isUncat ? 'Payees without a category' : 'Payees in this category'}</h2><section class="panel list">${payRows}</section>` : ''}
@@ -1068,6 +1077,8 @@
 
   BottomNav.mount(document.getElementById('bnv-root'), { active: 'home' });
   KeyboardNav.mount();
+  // Back from /manage can restore this page as it was: reload its figures.
+  window.addEventListener('pageshow', (e) => { if (e.persisted) load(); });
   load();
 })();
 </script>
