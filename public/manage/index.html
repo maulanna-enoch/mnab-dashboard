@@ -24,7 +24,9 @@
   ?action=categories&details=1 (payees-list). Writes: the envelope-*,
   override-* and category-* actions (api/_lib/manage.js), which explain
   what a rename or delete moves. State lives in the URL (?tab=), like
-  /where. Every id/class here is prefixed mg-.
+  /where. ?fund=<category>&rp=<amount> (Where it went's shortcut) opens a new
+  envelope for that category, or a one-off amount if it has one, filled in.
+  Every id/class here is prefixed mg-.
 -->
 <style>
   :root {
@@ -148,6 +150,20 @@
   };
 
   let tab = new URLSearchParams(location.search).get('tab') === 'categories' ? 'categories' : 'envelopes';
+  // Where it went's shortcut: used once, then dropped from the URL so a
+  // refresh doesn't open the form again. The back arrow returns there.
+  let fund = null;
+  let backTo = '/';
+  (function () {
+    const p = new URLSearchParams(location.search);
+    if (!p.get('fund')) return;
+    fund = { category: p.get('fund'), rp: digits(p.get('rp')) };
+    try {
+      const r = new URL(document.referrer);
+      if (r.origin === location.origin && /^\/where\/?$/.test(r.pathname)) backTo = r.pathname + r.search;
+    } catch (e) { /* no referrer */ }
+    history.replaceState(null, '', location.pathname);
+  })();
   let env = null; // ?action=envelopes
   let cats = null; // ?action=categories&details=1
 
@@ -156,7 +172,7 @@
   const rp = (n) => (n == null || n === '' ? '–' : Money.full(n));
   // Amount inputs show id-ID thousands dots; "." is a separator, never a
   // decimal point (rupiah are whole), so read digits only.
-  const digits = (s) => String(s || '').replace(/\D/g, '');
+  function digits(s) { return String(s || '').replace(/\D/g, ''); }
   const fmtAmount = (s) => { const d = digits(s); return d ? Number(d).toLocaleString('id-ID') : ''; };
   const ymLabel = (ym) => { if (!ym) return ''; const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
   const keyOf = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -197,6 +213,7 @@
         getJson('/api/payees-list?action=categories&details=1'),
       ]);
       render();
+      if (fund) { const f = fund; fund = null; openFund(f); }
     } catch (err) {
       app.innerHTML = `${headHtml()}<div class="mg-error">Couldn't load: ${esc(err.message)}</div>`;
     }
@@ -204,7 +221,7 @@
 
   function headHtml() {
     return `
-      <div class="mg-top"><a class="mg-icon" href="/" aria-label="Back to Home">${ICON.back}</a><h1>Envelopes &amp; categories</h1></div>
+      <div class="mg-top"><a class="mg-icon" href="${esc(backTo)}" aria-label="${backTo === '/' ? 'Back to Home' : 'Back to Where it went'}">${ICON.back}</a><h1>Envelopes &amp; categories</h1></div>
       <div class="mg-seg" role="tablist" aria-label="Section">
         <button role="tab" data-tab="envelopes" aria-selected="${tab === 'envelopes'}">Envelopes</button>
         <button role="tab" data-tab="categories" aria-selected="${tab === 'categories'}">Categories</button>
@@ -405,10 +422,29 @@
   const val = (sel) => { const el = sheet.querySelector(sel); return el ? el.value : ''; };
   const checked = (sel) => { const el = sheet.querySelector(sel); return !!(el && el.checked); };
 
+  // ?fund=: the category's envelope decides which form opens.
+  function openFund(f) {
+    const cat = (cats.categories || []).find((c) => keyOf(c.name) === keyOf(f.category));
+    if (env.setupNeeded) return;
+    if (!cat) { toast(`There's no category called ${f.category}`); return; }
+    const rpIn = Number(f.rp) || null;
+    const e = cat.envelope && (env.envelopes || []).find((x) => keyOf(x.name) === keyOf(cat.envelope));
+    if (!e) { envelopeForm(null, { name: cat.name.slice(0, 40), monthlyRp: rpIn, category: cat.name }); return; }
+    // Switched off: a one-off amount would do nothing, so switch it on.
+    if (!e.active) { envelopeForm(Object.assign({}, e, { active: true }, e.kind === 'Sinking' ? {} : { monthlyRp: rpIn })); return; }
+    // This pay cycle, or the envelope's first one if it hasn't started.
+    const now = env.cycle.month;
+    const month = e.startMonth && e.startMonth > now ? e.startMonth : now;
+    const saved = (env.overrides || []).find((o) => keyOf(o.envelope) === keyOf(e.name) && o.month === month);
+    if (saved) overrideForm(saved, { rp: rpIn });
+    else overrideForm(null, { envelope: e.name, month, rp: rpIn });
+  }
+
   // Envelope form ----------------------------------------------------------
-  function envelopeForm(e) {
+  // preset (new only): { name, monthlyRp, category } to start with.
+  function envelopeForm(e, preset) {
     const isNew = !e;
-    e = e || { kind: 'Monthly', active: true, startMonth: env.cycle && env.cycle.month };
+    e = e || Object.assign({ kind: 'Monthly', active: true, startMonth: env.cycle && env.cycle.month }, preset);
     const sinking = e.kind === 'Sinking';
     openSheet(`
       <h2 id="mg-sheet-title">${isNew ? 'New envelope' : 'Edit envelope'}</h2>
@@ -448,6 +484,7 @@
     // Pays for: existing categories (picked = pointing at this envelope;
     // picking one from another envelope moves it) plus new ones typed here.
     const picked = new Set((cats.categories || []).filter((c) => c.envelope && !isNew && keyOf(c.envelope) === keyOf(e.name)).map((c) => keyOf(c.name)));
+    if (preset && preset.category) picked.add(keyOf(preset.category));
     const newCats = [];
     const drawCats = () => {
       const shown = (cats.categories || []).filter((c) => c.active !== false || picked.has(keyOf(c.name)));
@@ -532,10 +569,11 @@
   }
 
   // Override form ----------------------------------------------------------
-  function overrideForm(o) {
+  // preset: values to start with, over the saved ones when editing.
+  function overrideForm(o, preset) {
     const isNew = !o;
     const names = (env.envelopes || []).map((e) => e.name);
-    o = o || { envelope: names[0], month: env.cycle && env.cycle.month };
+    o = Object.assign({ envelope: names[0], month: env.cycle && env.cycle.month }, o, preset);
     openSheet(`
       <h2 id="mg-sheet-title">${isNew ? 'One-off amount' : 'Edit one-off amount'}</h2>
       <label class="mg-field"><span>Envelope</span><select class="mg-input" id="mg-o-env">${names.map((n) => `<option ${keyOf(n) === keyOf(o.envelope) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>

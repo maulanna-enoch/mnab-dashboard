@@ -37,7 +37,9 @@
 //     &period=week|month      -> default week
 //     &offset=N               -> 0 = current (default), -1 = the one before…
 //     &category=NAME          -> also that category's last 12 periods,
-//                                payees and transactions
+//                                payees and transactions, and for a
+//                                finished month what to fund it with
+//                                (detail.suggest)
 //     &date=YYYY-MM-DD        -> as of that day instead of today (Jakarta)
 //
 // GET ?action=averages&months=3|6|12 -> average Variable spending per
@@ -288,6 +290,7 @@ async function actionWhere(req, res) {
       ...ctx.weekOptions,
       // Spent from the hole: a month counts it too (tagged).
       holeRows: ctx.holeRows,
+      envelopes: ctx.envelopes && !ctx.envelopes.setupNeeded ? ctx.envelopes.envelopes : undefined,
     });
     // A week also brings its allowance view (the Allowance sheet), so the
     // page needs no second request.

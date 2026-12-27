@@ -51,6 +51,13 @@
 // on their date, each line `hole: true`; `hole` totals them and each
 // category says how much of it was (`holeAmount`).
 //
+// Suggested funding (`detail.suggest`): a finished month's category says what
+// to fund it with, for the page's shortcut to /manage. The category's active
+// envelope now (options.envelopes) and what it would have paid for that month:
+// everything in the envelope's categories, or only this category when it has
+// no envelope (`envelope: null`). Spending from the hole is left out, as
+// envelopes never pay for it.
+//
 // Spread expenses (api/_lib/week.js spreadExpenseLines): a spread purchase's
 // part 1 is spending in the week it was bought; its later parts come off
 // each later week's allowance and are not spending (isSpreadDeduction),
@@ -148,7 +155,9 @@ function summariseByCategory(lines) {
 // settings: parseSettings() values.
 // options: { period: 'week'|'month', offset (<= 0), asOf 'YYYY-MM-DD',
 //            nowMs, category, topPayees,
-//            envelopeOf(line), allowanceFor(weekStartDay) }  (fetchBudgetContext().weekOptions)
+//            envelopeOf(line), allowanceFor(weekStartDay),  (fetchBudgetContext().weekOptions)
+//            envelopes: [{ name, active, categories: [names] }]  (fetchBudgetContext().envelopes.envelopes;
+//            leave out when the sheet has no envelopes set up) }
 function computeWhere(rows, settings, options = {}) {
   const s = settings || {};
   const warnings = [];
@@ -351,6 +360,13 @@ function computeWhere(rows, settings, options = {}) {
         .sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber)
         .map(({ day, ...l }) => l),
     };
+    const isUncat = want === UNCATEGORISED.toLowerCase();
+    if (isMonth && !inProgress && !future && !isUncat && Array.isArray(options.envelopes)) {
+      const env = options.envelopes.find((e) => e.active && (e.categories || []).some((c) => c.toLowerCase() === want));
+      const names = new Set(env ? env.categories.map((c) => c.toLowerCase()) : [want]);
+      const amount = sum(lines.filter((l) => !l.hole && names.has(lineCategory(l).toLowerCase())));
+      if (amount > 0) out.detail.suggest = { envelope: env ? env.name : null, amount };
+    }
   }
   return out;
 }
