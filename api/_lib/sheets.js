@@ -30,6 +30,7 @@ const { parseSpreadWeeks } = require('./week');
 const {
   ENVELOPES_TAB,
   OVERRIDES_TAB,
+  MOVES_TAB,
   applyEnvelopes,
 } = require('./envelopes');
 const {
@@ -961,15 +962,27 @@ async function fetchTabWithHeader(sheets, range) {
   }
 }
 
-// The three places envelopes are configured. Each is null when missing.
+// The moves tab only exists after the first move, and a missing tab turns a
+// batched read into one read per range (read-batcher.js). So until this
+// instance has seen it, it's read on its own, just after the batch.
+let movesTabSeen = false;
+async function fetchMoveValues(sheets) {
+  if (!movesTabSeen) await new Promise((resolve) => { setImmediate(resolve); });
+  const values = await fetchTabWithHeader(sheets, `'${MOVES_TAB}'!A1:Z`);
+  movesTabSeen = values !== null;
+  return values;
+}
+
+// The places envelopes are configured. Each is null when missing.
 async function fetchEnvelopeTabs(sheetsClient) {
   const sheets = sheetsClient || getSheetsClient();
-  const [envelopeValues, overrideValues, categoryValues] = await Promise.all([
+  const [envelopeValues, overrideValues, categoryValues, moveValues] = await Promise.all([
     fetchTabWithHeader(sheets, `${ENVELOPES_TAB}!A1:Z`),
     fetchTabWithHeader(sheets, `'${OVERRIDES_TAB}'!A1:Z`),
     fetchTabWithHeader(sheets, 'Categories!A1:Z'),
+    fetchMoveValues(sheets),
   ]);
-  return { envelopeValues, overrideValues, categoryValues };
+  return { envelopeValues, overrideValues, categoryValues, moveValues };
 }
 
 // Settings + classified transactions + envelopes + the bill registry, read

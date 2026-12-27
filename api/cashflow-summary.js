@@ -88,6 +88,12 @@
 //   ?action=envelope-delete  { name }
 //   ?action=override-save    { envelope, month, rp, notes, originalMonth }
 //   ?action=override-delete  { envelope, month }
+//   ?action=move-save        { from, to, rp, notes } -- moves money between
+//                             two envelopes, or an envelope and the weekly
+//                             budget ("Weekly budget"), dated today.
+//   ?action=move-delete      { rowNumber, original: { date, from, to, rp } }
+//   What can be moved, and what each holds, is `pockets` in ?action=week and
+//   ?action=envelopes; the moves made are `moves` in the envelope summary.
 //
 // Steals from the Future (the /steals page; logic in api/_lib/steals.js):
 // GET ?action=steals          -> the Steals log as a registry (newest
@@ -112,6 +118,7 @@ const {
 } = require('./_lib/sheets');
 const { SETTINGS_SCHEMA } = require('./_lib/settings');
 const { computeWeek, jakartaToday, isoFromDay } = require('./_lib/week');
+const { movePockets } = require('./_lib/envelopes');
 const { projectDebt } = require('./_lib/debt');
 const { computeWhere } = require('./_lib/where');
 const { computeAverages } = require('./_lib/averages');
@@ -224,6 +231,7 @@ async function actionWeek(req, res) {
     ...result,
     where,
     envelopes: ctx.envelopes,
+    pockets: movePockets(ctx.envelopes, result.week),
     settingsWarnings,
     splitWarnings: ctx.splitWarnings,
     updatedAt: new Date().toISOString(),
@@ -372,9 +380,16 @@ async function actionEnvelopes(req, res) {
     res.status(400).json({ error: 'Invalid "date" -- expected YYYY-MM-DD' });
     return;
   }
-  const ctx = await fetchBudgetContext({ asOf: q.date ? String(q.date) : undefined });
+  const asOf = q.date ? String(q.date) : undefined;
+  const ctx = await fetchBudgetContext({ asOf });
   res.setHeader('Cache-Control', 'no-store');
-  res.status(200).json({ ...ctx.envelopes, settingsWarnings: ctx.settingsWarnings, updatedAt: new Date().toISOString() });
+  res.status(200).json({ ...ctx.envelopes, pockets: pocketsNow(ctx, asOf), settingsWarnings: ctx.settingsWarnings, updatedAt: new Date().toISOString() });
+}
+
+// What each envelope and the weekly budget hold (envelopes.js movePockets).
+function pocketsNow(ctx, asOf) {
+  const { week } = computeWeek(ctx.rows, ctx.settings, { asOf, includeTransactions: false, ...ctx.weekOptions });
+  return movePockets(ctx.envelopes, week);
 }
 
 const MANAGE_ACTIONS = {
@@ -385,6 +400,8 @@ const MANAGE_ACTIONS = {
   'envelope-delete': (s, b) => manage.deleteEnvelope(s, b.name),
   'override-save': (s, b) => manage.saveOverride(s, b),
   'override-delete': (s, b) => manage.deleteOverride(s, b),
+  'move-save': async (s, b) => manage.saveMove(s, b, pocketsNow(await fetchBudgetContext())),
+  'move-delete': (s, b) => manage.deleteMove(s, b),
 };
 
 async function actionManage(req, res, action) {

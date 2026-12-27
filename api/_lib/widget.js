@@ -96,6 +96,7 @@ function widgetSummary(weekResult, envSummary) {
       carryIn: numOrNull(w.carryIn),
       boost: numOrNull(w.boost) || 0,
       spreadOut: numOrNull(w.spreadOut) || 0,
+      moved: numOrNull(w.moved) || 0,
       available: numOrNull(w.available),
       spent: numOrNull(w.spent) || 0,
       left,

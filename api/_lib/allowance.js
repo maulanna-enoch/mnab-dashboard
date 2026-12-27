@@ -1,7 +1,7 @@
 // The allowance view (Where it went → Allowance): how each week's weekly
 // allowance is built, for a strip of weeks around one week.
 //
-//   allowance = max(0, base + rolled over + spread income) - spread expenses
+//   allowance = max(0, base + rolled over + spread income) + moved - spread expenses
 //
 // exactly as the weekly budget works it out (api/_lib/week.js): `available`
 // there. Per week:
@@ -15,6 +15,7 @@
 //   expenses        spread expense parts coming off it: parts 2..N of
 //                   purchases from earlier weeks (isSpreadDeduction); part 1
 //                   is spending in the purchase week
+//   moves / moved   money moved by hand from (+) or to (-) envelopes that week
 //   spent / left    weekly-budget spending and what's left; null ahead
 //
 // Weeks: `back` weeks before the chosen one, the chosen one (offset weeks
@@ -37,7 +38,7 @@ const MAX_BACK = MAX_HISTORY_WEEKS - 8;
 const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 
 // options: { offset, back, ahead, nowMs, asOf,
-//            envelopeOf, allowanceFor, allowanceInfo }  (fetchBudgetContext().weekOptions)
+//            envelopeOf, allowanceFor, allowanceInfo, moves }  (fetchBudgetContext().weekOptions)
 function computeAllowance(rows, settings, options = {}) {
   const s = settings || {};
   const weekStartIndex = Number.isInteger(s.week_start_index) && s.week_start_index >= 0 ? s.week_start_index : 3;
@@ -71,6 +72,7 @@ function computeAllowance(rows, settings, options = {}) {
     includeTransactions: false,
     envelopeOf: options.envelopeOf,
     allowanceFor: options.allowanceFor,
+    moves: options.moves,
   });
   const known = new Map(wk.history.concat([wk.week]).map((w) => [w.start, w]));
 
@@ -122,6 +124,8 @@ function computeAllowance(rows, settings, options = {}) {
       incomes: wb.from,
       spreadExpenses,
       expenses: mine.map(spreadPartInfo),
+      moved: (k && k.moved) || 0,
+      moves: (k && k.moves) || [],
       allowance,
       spent: k && !future ? k.spent : null,
       left: k && !future && typeof k.left === 'number' ? k.left : null,

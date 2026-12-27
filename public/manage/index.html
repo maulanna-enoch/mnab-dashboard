@@ -18,6 +18,7 @@
 <script src="/shared/pwa.js"></script>
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
+<link rel="stylesheet" href="/shared/envelope-move.css" />
 <!--
   Manage envelopes, one-off envelope amounts and categories without opening
   the sheet. Reads: ?action=envelopes (cashflow-summary) and
@@ -136,6 +137,7 @@
 <script src="/shared/modal-a11y.js"></script>
 <script src="/shared/bottom-nav.js"></script>
 <script src="/shared/keyboard-nav.js"></script>
+<script src="/shared/envelope-move.js"></script>
 <script>
 (function () {
   'use strict';
@@ -236,6 +238,8 @@
       render();
     }));
     app.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => ACTIONS[b.dataset.act](b.dataset)));
+    const moves = document.getElementById('mg-moves');
+    if (moves) EnvelopeMove.bindList(moves, () => env.moves, load);
     const envList = document.getElementById('mg-env-list');
     if (envList) {
       envList.addEventListener('pointerdown', onHandleDown);
@@ -372,6 +376,8 @@
       <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-h2"><span>One-off amounts</span><button class="mg-add" data-act="newOverride" ${list.length ? '' : 'disabled'}>+ Add</button></div>
       <section class="mg-panel list" aria-label="One-off amounts">${ovRows || '<div class="mg-empty">None. Use one to fund an envelope differently for a single pay cycle, e.g. more groceries in the Lebaran month.</div>'}</section>
+      <div class="mg-h2"><span>Moves</span><button class="mg-add" data-act="moveMoney" ${EnvelopeMove.canMove(env.pockets) ? '' : 'disabled'}>Move money</button></div>
+      <section class="mg-panel list" aria-label="Moves">${(env.moves || []).length ? `<ul class="evm-list" id="mg-moves">${EnvelopeMove.listHTML(env.moves)}</ul>` : '<div class="mg-empty">None yet.</div>'}</section>
       <p class="mg-note">An envelope is funded every payday (25th) out of your day-to-day total; the weekly allowance is what's left.</p>`;
   }
 
@@ -712,6 +718,7 @@
     editEnvelope: (d) => envelopeForm((env.envelopes || []).find((e) => e.name === d.name)),
     newOverride: () => overrideForm(null),
     editOverride: (d) => overrideForm((env.overrides || []).find((o) => o.envelope === d.env && o.month === d.month)),
+    moveMoney: () => EnvelopeMove.open({ pockets: env.pockets, onSaved: load }),
     newCategory: () => categoryForm(null),
     editCategory: (d) => categoryForm((cats.categories || []).find((x) => x.name === d.name)),
   };

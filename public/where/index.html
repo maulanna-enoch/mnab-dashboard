@@ -205,6 +205,9 @@
   /* Stripes over the top of the stack: what spread expenses take off. The
      gaps let the parts underneath show through. */
   .alw-bar .exp { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(var(--ov), 0) 0 3px, var(--warn) 3px 6px); box-shadow: inset 0 0 0 1px var(--warn); }
+  /* Money moved by hand: in from an envelope, or out to one. */
+  .alw-bar .mv, .alw-line i.mv { background: var(--pink); }
+  .alw-bar .mvo { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(var(--ov), 0) 0 3px, var(--pink) 3px 6px); box-shadow: inset 0 0 0 1px var(--pink); }
   .alw-bar > span:first-child { border-radius: 3px 3px 0 0; }
   .alw-bar > span.base { border-radius: 0 0 3px 3px; }
   .alw-bar > span.base:first-child { border-radius: 3px; }
@@ -739,6 +742,17 @@
     if (w.offset === 1) return 'Next week';
     return '';
   }
+  // Money moved by hand from envelopes into the week, and out to them.
+  function movedOf(w) {
+    const moves = w.moves || [];
+    const add = (sign) => moves.reduce((a, m) => a + Math.max(0, sign * m.amount), 0);
+    return { moveIn: add(1), moveOut: add(-1) };
+  }
+  function moveHtml(m) {
+    return `<span class="alw-item" style="cursor:default">
+      <span><span style="display:block">${esc(m.envelope)}</span><span class="s">${esc([shortDay(m.date), m.notes && Money.note(m.notes)].filter(Boolean).join(' · '))}</span></span>
+      <span class="num ${m.amount < 0 ? 'alw-minus' : 'alw-plus'}">${m.amount < 0 ? '−' : '+'}${esc(rp(Math.abs(m.amount)))}</span></span>`;
+  }
   function barHtml(w, max, picked) {
     const px = (n) => `${Math.max(0, Math.round((n / max) * 120))}px`;
     const label = shortDay(w.start);
@@ -749,13 +763,17 @@
     const baseSeg = Math.max(0, w.base + Math.min(0, carry));
     const carrySeg = Math.max(0, carry);
     const inc = w.spreadIncome || 0;
-    const gross = baseSeg + carrySeg + inc;
+    const { moveIn, moveOut } = movedOf(w);
+    const gross = baseSeg + carrySeg + inc + moveIn;
     const exp = Math.min(w.spreadExpenses || 0, gross);
+    const out = Math.min(moveOut, gross - exp);
     const segs = [
+      moveIn ? `<span class="mv" style="height:${px(moveIn)}"></span>` : '',
       inc ? `<span class="inc" style="height:${px(inc)}"></span>` : '',
       carrySeg ? `<span class="carry" style="height:${px(carrySeg)}"></span>` : '',
       baseSeg ? `<span class="base" style="height:${px(baseSeg)}"></span>` : '',
       exp ? `<span class="exp" style="bottom:${px(gross - exp)};height:${px(exp)}"></span>` : '',
+      out ? `<span class="mvo" style="bottom:${px(gross - exp - out)};height:${px(out)}"></span>` : '',
     ].join('');
     const cls = ['alw-wk', w.current ? 'cur' : '', w.future ? 'ahead' : ''].filter(Boolean).join(' ');
     return `<button class="${cls}" data-wk="${w.i}" aria-pressed="${picked}" aria-label="${esc(`${label}: allowance ${rp(w.allowance)}`)}">
@@ -773,7 +791,7 @@
     if (!v || !v.weeks || !v.weeks.length) { alwBody.innerHTML = '<div class="empty">No allowance for this week.</div>'; return; }
     const weeks = v.weeks.map((w, i) => Object.assign({ i }, w));
     if (alwSel < 0 || alwSel >= weeks.length) alwSel = Math.max(0, weeks.findIndex((w) => w.chosen));
-    const max = Math.max(1, ...weeks.map((w) => (w.base === null ? 0 : Math.max(0, w.base + Math.min(0, w.carryIn || 0)) + Math.max(0, w.carryIn || 0) + (w.spreadIncome || 0))));
+    const max = Math.max(1, ...weeks.map((w) => (w.base === null ? 0 : Math.max(0, w.base + Math.min(0, w.carryIn || 0)) + Math.max(0, w.carryIn || 0) + (w.spreadIncome || 0) + movedOf(w).moveIn)));
     const w = weeks[alwSel];
     const tag = weekTag(w);
     const bp = w.baseParts;
@@ -796,13 +814,17 @@
       lines.push(`<div class="alw-line"><i class="hatch"></i><span class="m"><span class="h"><span>Spread expenses</span><span class="num alw-minus">−${esc(rp(w.spreadExpenses))}</span></span>
         ${w.expenses.map((x) => itemHtml(x, '−', 'alw-minus')).join('')}</span></div>`);
     }
+    if (w.moves && w.moves.length) {
+      lines.push(`<div class="alw-line"><i class="mv"></i><span class="m"><span class="h"><span>Moved</span><span class="num ${w.moved < 0 ? 'alw-minus' : 'alw-plus'}">${esc(signed(w.moved))}</span></span>
+        ${w.moves.map(moveHtml).join('')}</span></div>`);
+    }
     const spentLine = w.spent !== null && w.left !== null
       ? `<div class="alw-spent num"><span>${esc(rp(w.spent))} spent</span><span class="${w.left < 0 ? 'alw-minus' : 'alw-plus'}">${esc(rp(Math.abs(w.left)))} ${w.left < 0 ? 'over' : 'left'}</span></div>`
       : '';
     alwBody.innerHTML = `
       <section aria-label="Allowance by week">
         <div class="alw-strip">${weeks.map((x) => barHtml(x, max, x.i === alwSel)).join('')}</div>
-        <div class="alw-legend"><span><i style="background:var(--accent)"></i>Base</span>${v.rolloverEnabled ? '<span><i style="background:var(--teal)"></i>Rolled over</span>' : ''}<span><i style="background:var(--blue)"></i>Spread income</span><span><i class="hatch"></i>Spread expenses</span></div>
+        <div class="alw-legend"><span><i style="background:var(--accent)"></i>Base</span>${v.rolloverEnabled ? '<span><i style="background:var(--teal)"></i>Rolled over</span>' : ''}<span><i style="background:var(--blue)"></i>Spread income</span><span><i class="hatch"></i>Spread expenses</span>${weeks.some((x) => x.moves && x.moves.length) ? '<span><i style="background:var(--pink)"></i>Moved</span>' : ''}</div>
       </section>
       <section class="alw-week" aria-label="Selected week">
         <div class="alw-week-head"><span>${esc(fmt(w.start, { weekday: 'short', day: 'numeric', month: 'short' }))} – ${esc(fmt(w.end, { weekday: 'short', day: 'numeric', month: 'short' }))}</span>${tag ? `<span class="pill">${esc(tag)}</span>` : ''}</div>

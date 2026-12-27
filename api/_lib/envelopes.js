@@ -67,6 +67,17 @@
 //     shrinks the budget below daytoday_monthly_rp. The rest of what's
 //     freed stays in "left for the hole". Needs daytoday_monthly_rp;
 //     ignored (with a warning) without it.
+//   - Moves (Dec 2026): money moved by hand between two pockets, an envelope
+//     or the weekly budget, one dated row each on the `Envelope moves` tab:
+//     Date, From, To, Rp, Notes ("Weekly budget" = this week's allowance).
+//     A move counts in the pay cycle, or the budget week, of its Date; a
+//     date still ahead waits. Unlike an override it never touches funding,
+//     so no other week's allowance changes. It only moves money around: a
+//     week it paid for still counts as kept. A Sinking fund asks for what's
+//     missing over the paydays that are left, so taking from it raises
+//     those. An envelope that's switched off or hadn't started on that date
+//     counts as the weekly budget, which is where its money and spending
+//     are, so the total stays the same.
 //   - The debt projection's day-to-day spending is day-to-day(month) above,
 //     month by month, or weekly_allowance_rp * 52 / 12 + this cycle's
 //     envelope funding.
@@ -83,6 +94,10 @@ const OVERRIDES_TAB = 'Envelope overrides';
 const ENVELOPE_COLUMN = 'Envelope';
 const ENVELOPE_HEADERS = ['Envelope', 'Kind', 'Monthly Rp', 'Amount needed', 'Needed by', 'Start month', 'Active', 'Notes'];
 const OVERRIDE_HEADERS = ['Envelope', 'Payday month', 'Rp', 'Notes'];
+const MOVES_TAB = 'Envelope moves';
+const MOVE_HEADERS = ['Date', 'From', 'To', 'Rp', 'Notes'];
+// The weekly budget's name in a move's From / To. No envelope can take it.
+const WEEKLY_POCKET = 'Weekly budget';
 const KIND_MONTHLY = 'Monthly';
 const KIND_SINKING = 'Sinking';
 const PAYROLL_DAY = 25;
@@ -312,8 +327,73 @@ function parseCategoryEnvelopes(values, envelopes) {
   return { map, warnings, columnFound: true };
 }
 
+// A Date cell -> day number, or null: a Sheets serial, 'YYYY-MM-DD' or
+// 'dd/mm/yyyy'.
+function parseDay(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? Math.floor(v) - 25569 : null;
+  const s = String(v == null ? '' : v).trim();
+  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s);
+  return dayFromIso(m ? `${m[3]}-${pad2(m[2])}-${pad2(m[1])}` : s);
+}
+
+// `Envelope moves` values (header first) -> { moves, warnings }, in sheet
+// order. Each: { rowNumber, day, date, from, to, rp, notes }, with from / to
+// the envelope's own spelling, or WEEKLY_POCKET. A row that can't be read is
+// left out whole (both sides), so a typo never makes or loses money.
+function parseMoveRows(values, envelopeNames) {
+  const moves = [];
+  const warnings = [];
+  if (!values || values.length < 2) return { moves, warnings };
+  const idx = headerIndex(values);
+  const col = {};
+  MOVE_HEADERS.forEach((h) => { col[h] = idx[norm(h)]; });
+  if (['Date', 'From', 'To', 'Rp'].some((h) => col[h] === undefined)) {
+    warnings.push(`The "${MOVES_TAB}" tab needs Date, From, To and Rp columns -- moves ignored.`);
+    return { moves, warnings };
+  }
+  const names = new Map([WEEKLY_POCKET].concat(envelopeNames || []).map((n) => [norm(n), n]));
+  values.slice(1).forEach((row, i) => {
+    const rowNumber = i + 2;
+    if (['From', 'To', 'Rp'].every((h) => isBlank(row[col[h]]))) return;
+    const skip = (why) => warnings.push(`${MOVES_TAB} row ${rowNumber}: ${why} -- ignored.`);
+    const from = names.get(norm(row[col.From]));
+    const to = names.get(norm(row[col.To]));
+    if (!from || !to) { skip(`no envelope called "${String((from ? row[col.To] : row[col.From]) || '')}"`); return; }
+    if (from === to) { skip('From and To are the same'); return; }
+    const day = parseDay(row[col.Date]);
+    if (day === null) { skip(`couldn't read Date "${row[col.Date]}"`); return; }
+    const rp = isBlank(row[col.Rp]) ? undefined : parseRupiah(row[col.Rp]);
+    if (!(rp > 0)) { skip(`couldn't read Rp "${row[col.Rp]}"`); return; }
+    const notes = col.Notes === undefined || row[col.Notes] == null ? '' : String(row[col.Notes]).trim();
+    moves.push({ rowNumber, day, date: isoFromDay(day), from, to, rp: Math.round(rp), notes });
+  });
+  return { moves, warnings };
+}
+
+// What money can be moved between: the weekly budget (when it has an
+// allowance) and every running envelope, with what each holds now. The page
+// and the move-save check both use it.
+// summary: applyEnvelopes().summary; week: computeWeek().week.
+function movePockets(summary, week) {
+  if (!summary || summary.setupNeeded) return [];
+  const out = [];
+  if (week && typeof week.left === 'number') out.push({ name: WEEKLY_POCKET, weekly: true, balance: week.left });
+  (summary.envelopes || []).filter((e) => e.active && e.started).forEach((e) => {
+    out.push({
+      name: e.name,
+      weekly: false,
+      balance: e.balance,
+      // A Sinking fund's next paydays make up for a move: what the page
+      // needs to say by how much.
+      ...(e.kind === KIND_SINKING ? { sinking: { amountNeeded: e.amountNeeded, neededBy: e.neededBy, paydaysAfter: Math.max(0, monthDiff(summary.cycle.month, e.neededBy) - 1) } } : {}),
+    });
+  });
+  return out;
+}
+
 // Runs every active envelope from its start cycle to `currentCycle`.
-function runEnvelope(env, lines, overrides, currentCycle) {
+// movedBy: Map(cycle -> net Rp moved in) for this envelope.
+function runEnvelope(env, lines, overrides, currentCycle, movedBy) {
   const cycles = [];
   if (!env.active || !env.startMonth) return { cycles, balance: 0 };
   const startDay = paydayOf(env.startMonth);
@@ -336,12 +416,14 @@ function runEnvelope(env, lines, overrides, currentCycle) {
       funded = monthsLeft > 0 ? Math.max(0, Math.ceil((env.amountNeeded - balance) / monthsLeft)) : 0;
     }
     const spent = spentBy.get(c) || 0;
-    balance = carryIn + funded - spent;
-    cycles.push({ cycle: c, carryIn, funded, overridden: ov !== undefined, spent, balance, monthsLeft });
+    const moved = (movedBy && movedBy.get(c)) || 0;
+    balance = carryIn + funded + moved - spent;
+    cycles.push({ cycle: c, carryIn, funded, overridden: ov !== undefined, moved, spent, balance, monthsLeft });
   }
   return { cycles, balance };
 }
 
+const MAX_MOVES_LISTED = 100;
 function stripDay(line) {
   const { day, ...rest } = line;
   return rest;
@@ -412,6 +494,7 @@ function freedBillsFn(s, dayToDay, billsFor, warnings) {
 //   settings        parseSettings().values
 //   envelopeValues  `Envelopes` tab (header first), null = tab missing
 //   overrideValues  `Envelope overrides` tab, null = missing
+//   moveValues      `Envelope moves` tab, null = missing (no moves yet)
 //   categoryValues  `Categories` tab A1:Z (header first), null = missing
 //   rows            fetchClassifiedTransactionRows()
 //   billsFor        (month 'YYYY-MM') -> bills that month (debt.js
@@ -424,7 +507,7 @@ function freedBillsFn(s, dayToDay, billsFor, warnings) {
 //   settings      a copy of settings with weekly_allowance_rp derived (when
 //                 daytoday_monthly_rp is set), day_to_day_monthly_rp and
 //                 envelope_funding_monthly_rp, for computeWeek/projectDebt
-//   weekOptions   { envelopeOf(line), allowanceFor(weekStartDay) } for
+//   weekOptions   { envelopeOf(line), allowanceFor(weekStartDay), moves } for
 //                 computeWeek
 //   fundingFor    (cycle 'YYYY-MM') -> envelope funding that cycle
 //   dayToDayFor   (bill month) -> day-to-day total, freed bills included,
@@ -475,7 +558,24 @@ function applyEnvelopes(inputs, options = {}) {
     if (env) envLines.push({ ...l, envelope: env });
   });
 
-  const runs = new Map(active.map((e) => [e.name, runEnvelope(e, envLines, ov.overrides, currentCycle)]));
+  // Moves up to today: each side is an envelope that's running on that
+  // date, or else the weekly budget.
+  const parsedMoves = parseMoveRows(inputs.moveValues, parsed.envelopes.map((e) => e.name));
+  parsedMoves.warnings.forEach((w) => warnings.push(w));
+  const movedBy = new Map(active.map((e) => [e.name, new Map()]));
+  const weeklyMoves = []; // { rowNumber, day, date, amount (+ in, - out), envelope, notes }
+  parsedMoves.moves.filter((m) => m.day <= today).forEach((m) => {
+    const running = (name) => startDayOf.has(name) && m.day >= startDayOf.get(name);
+    const from = running(m.from);
+    const to = running(m.to);
+    const cycle = cycleOfDay(m.day);
+    const add = (name, rp) => { const by = movedBy.get(name); by.set(cycle, (by.get(cycle) || 0) + rp); };
+    if (from) add(m.from, -m.rp);
+    if (to) add(m.to, m.rp);
+    if (from !== to) weeklyMoves.push({ rowNumber: m.rowNumber, day: m.day, date: m.date, amount: from ? m.rp : -m.rp, envelope: from ? m.from : m.to, notes: m.notes });
+  });
+
+  const runs = new Map(active.map((e) => [e.name, runEnvelope(e, envLines, ov.overrides, currentCycle, movedBy.get(e.name))]));
   const fundingByCycle = new Map();
   runs.forEach((r) => r.cycles.forEach((c) => fundingByCycle.set(c.cycle, (fundingByCycle.get(c.cycle) || 0) + c.funded)));
   const fundingNow = fundingByCycle.get(currentCycle) || 0;
@@ -537,8 +637,9 @@ function applyEnvelopes(inputs, options = {}) {
         carryIn: now.carryIn,
         funded: now.funded,
         overridden: now.overridden,
+        moved: now.moved,
         spent: now.spent,
-        available: now.carryIn + now.funded,
+        available: now.carryIn + now.funded + now.moved,
         monthsLeft: now.monthsLeft,
       });
     }
@@ -546,7 +647,7 @@ function applyEnvelopes(inputs, options = {}) {
       .filter((l) => l.envelope === e.name && cycleOfDay(l.day) === currentCycle)
       .sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber)
       .map(stripDay);
-    out.history = r.cycles.slice(-6).map((c) => ({ cycle: c.cycle, funded: c.funded, spent: c.spent, balance: c.balance }));
+    out.history = r.cycles.slice(-6).map((c) => ({ cycle: c.cycle, funded: c.funded, moved: c.moved, spent: c.spent, balance: c.balance }));
     return out;
   });
   // Show the real names of mapped categories, not the normalised keys.
@@ -559,7 +660,7 @@ function applyEnvelopes(inputs, options = {}) {
 
   return {
     settings: s,
-    weekOptions: { envelopeOf, allowanceFor, allowanceInfo },
+    weekOptions: { envelopeOf, allowanceFor, allowanceInfo, moves: weeklyMoves },
     dayToDayFor,
     // Envelope funding of one pay cycle ('YYYY-MM'), for cycles up to the
     // current one (later cycles aren't worked out: 0).
@@ -578,6 +679,12 @@ function applyEnvelopes(inputs, options = {}) {
       envelopes,
       // Every readable override row, for the manage page.
       overrides: overrideList(inputs.overrideValues),
+      // Moves, newest first. inCycle = dated in this pay cycle.
+      moves: parsedMoves.moves
+        .slice()
+        .sort((a, b) => b.day - a.day || b.rowNumber - a.rowNumber)
+        .slice(0, MAX_MOVES_LISTED)
+        .map(({ day, ...m }) => ({ ...m, inCycle: cycleOfDay(day) === currentCycle })),
       warnings,
     },
   };
@@ -610,6 +717,9 @@ module.exports = {
   ENVELOPE_COLUMN,
   ENVELOPE_HEADERS,
   OVERRIDE_HEADERS,
+  MOVES_TAB,
+  MOVE_HEADERS,
+  WEEKLY_POCKET,
   KIND_MONTHLY,
   KIND_SINKING,
   PAYROLL_DAY,
@@ -617,6 +727,8 @@ module.exports = {
   freedBillsFn,
   parseEnvelopeRows,
   parseOverrideRows,
+  parseMoveRows,
+  movePockets,
   parseCategoryEnvelopes,
   parseMonth,
   monthLabel,
