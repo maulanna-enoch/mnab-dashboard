@@ -363,6 +363,8 @@
         <div class="mg-amt">${rp(o.rp)}</div>${ICON.chev}</button>`).join('');
     const warn = (env.warnings || []).map((w) => `<div class="mg-warn">${esc(w)}</div>`).join('');
     return `
+      <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
+      <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-panel">
         <div class="mg-sum">
           <div>Day-to-day / month<strong>${rp(env.dayToDayMonthly)}</strong></div>
@@ -372,8 +374,6 @@
         ${env.dayToDaySet ? '' : '<div class="mg-warn">daytoday_monthly_rp isn\'t set, so envelope money comes on top of the weekly allowance.</div>'}
         ${warn}
       </div>
-      <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
-      <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-h2"><span>One-off amounts</span><button class="mg-add" data-act="newOverride" ${list.length ? '' : 'disabled'}>+ Add</button></div>
       <section class="mg-panel list" aria-label="One-off amounts">${ovRows || '<div class="mg-empty">None. Use one to fund an envelope differently for a single pay cycle, e.g. more groceries in the Lebaran month.</div>'}</section>
       <p class="mg-note">An envelope is funded every payday (25th) out of your day-to-day total; the weekly allowance is what's left.</p>`;
