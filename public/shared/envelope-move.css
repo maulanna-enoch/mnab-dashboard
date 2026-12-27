@@ -1,0 +1,51 @@
+/* The Move money sheet, its toast and the list of moves
+ * (shared/envelope-move.js). Prefix evm-. */
+.evm-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; }
+.evm-overlay.open { display: flex; }
+.evm-sheet { box-sizing: border-box; background: var(--card); color: var(--text); width: 100%; max-width: 480px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 18px 16px calc(20px + env(safe-area-inset-bottom)); text-align: left; }
+@media (min-width: 700px) { .evm-overlay { align-items: center; } .evm-sheet { border-radius: 18px; padding: 20px; } }
+.evm-sheet *, .evm-toast * { box-sizing: border-box; }
+.evm-sheet button, .evm-sheet input, .evm-sheet select { font: inherit; }
+.evm-sheet h2 { margin: 0 0 14px; font-size: 1.1rem; }
+.evm-pair { position: relative; display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.evm-side { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 8px 60px 10px 12px; }
+.evm-side:focus-within { border-color: var(--accent); }
+.evm-pick { display: block; }
+.evm-pick > span, .evm-field > span { display: block; font-size: 0.78rem; color: var(--muted); }
+.evm-pick select { width: 100%; min-height: 36px; border: 0; background: transparent; color: var(--text); font-size: 16px; font-weight: 600; padding: 0; outline: none; text-overflow: ellipsis; }
+.evm-pick select option { background: var(--card); color: var(--text); }
+.evm-bal { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.evm-bal strong { color: var(--text); font-weight: 600; }
+.evm-bal .neg { color: var(--negative); }
+.evm-swap { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--text); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.evm-swap svg { width: 18px; height: 18px; }
+.evm-field { display: block; margin-bottom: 10px; }
+.evm-field input { width: 100%; min-height: 44px; margin-top: 6px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); color: var(--text); padding: 8px 12px; font-size: 16px; }
+.evm-field input.evm-amt { font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.evm-field input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.evm-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.evm-chips:empty { display: none; }
+.evm-chips button { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--text); font-size: 0.85rem; cursor: pointer; }
+.evm-chips button span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.evm-hint { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-bottom: 10px; }
+.evm-hint:empty { display: none; }
+.evm-error { font-size: 0.85rem; color: var(--bad-text); min-height: 1.2em; }
+.evm-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+.evm-btn { min-height: 44px; border-radius: 12px; padding: 0 18px; font-weight: 600; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--border); }
+.evm-btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); min-width: 104px; }
+.evm-btn[disabled] { opacity: 0.55; cursor: default; }
+.evm-sheet button:focus-visible, .evm-undo:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.evm-toast { position: fixed; left: 50%; transform: translate(-50%, 12px); bottom: calc(var(--bnv-height, 64px) + 88px + env(safe-area-inset-bottom)); width: min(92vw, 420px); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 6px 6px 16px; min-height: 52px; border-radius: 12px; background: var(--toast-bg); border: 1px solid var(--border); color: var(--text); font-size: 0.88rem; z-index: 60; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; text-align: left; }
+.evm-toast.show { opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
+.evm-toast button { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+
+.evm-list { list-style: none; margin: 0; padding: 0; text-align: left; }
+.evm-list li { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 0.88rem; }
+.evm-list li + li { border-top: 1px solid var(--line); }
+.evm-main { flex: 1; min-width: 0; }
+.evm-route { display: block; overflow-wrap: anywhere; }
+.evm-when { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evm-n { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.evm-undo { flex: none; min-width: 64px; min-height: 36px; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--muted); font: inherit; font-size: 0.78rem; cursor: pointer; }
+.evm-undo.sure { color: var(--negative); border-color: var(--bad-border); }

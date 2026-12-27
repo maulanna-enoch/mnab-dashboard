@@ -329,7 +329,9 @@ function daysBetween(a, b) {
 // last. Deviation = spent - (allowance + boost) (overspend positive), before
 // rollover -- rollover moves money between weeks, it doesn't change the
 // total spent. A week's boost (spread income, api/_lib/week.js) is money
-// that already came in, so spending it isn't overspending.
+// that already came in, so spending it isn't overspending. Money moved from
+// an envelope (or to one) is the same day-to-day money in another pocket, so
+// it counts as that week's budget too.
 function weeklyDeviations(week) {
   if (!week || !Array.isArray(week.history)) return [];
   return week.history
@@ -339,7 +341,8 @@ function weeklyDeviations(week) {
       // Spread-expense parts come off the allowance rather than counting as
       // spent (api/_lib/week.js); for the pace they're still spending.
       const spent = w.spent + (typeof w.spreadOut === 'number' ? w.spreadOut : 0);
-      return { start: w.start, end: w.end, spent, allowance: w.allowance, boost, deviation: spent - w.allowance - boost };
+      const moved = typeof w.moved === 'number' ? w.moved : 0;
+      return { start: w.start, end: w.end, spent, allowance: w.allowance, boost, moved, deviation: spent - w.allowance - boost - moved };
     });
 }
 

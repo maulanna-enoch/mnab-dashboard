@@ -378,6 +378,14 @@ weeks, oldest first, each with `kept`), `streak` (weeks kept in a row),
 `warnings`, and `where` (this week's categories and top three
 payees, as below). All amounts are whole rupiah.
 
+**Moves.** Money can be moved between two envelopes, or an envelope and the
+weekly budget (*Move money* on Home's Envelopes card or `/manage`;
+`shared/envelope-move.js`). Each one is a dated row on the `Envelope moves`
+tab (Date, From, To, Rp, Notes; created on the first move), so undoing it
+deletes the row. It changes that week's `available` by exactly that amount
+(`week.moved`) and counts for the streak; funding, and so every other week's
+allowance, stays as it was. The rules are in `api/_lib/envelopes.js`.
+
 **iPhone widget.** `?action=widget` returns just today's and this week's
 left for the Scriptable widget, which gets past Vercel Authentication with a
 protection bypass secret (optionally also a `WIDGET_TOKEN` bearer token).

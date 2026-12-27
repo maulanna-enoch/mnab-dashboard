@@ -32,6 +32,12 @@
 //     line is paid from, or null. Those lines leave the weekly budget (and
 //     its history) and are counted against their envelope instead; this
 //     week's are listed in `envelopeTransactions`.
+//   - Moves: options.moves lists money moved by hand between envelopes and
+//     the weekly budget ({ day, amount: + in, - out }, envelopes.js). It
+//     changes `available` in the week of its day by exactly that much (after
+//     the floor below), so `left`, rollover, `kept` and the streak follow:
+//     moving money in keeps a week, it isn't overspending. Like a boost,
+//     unspent money moved in isn't cut by the cap.
 //   - Spread income ("boosts"): a plain Income row (Kind Income -- not a
 //     transfer, not an offset) with `Spread Weeks` = N adds its amount to
 //     the allowance of N budget weeks, starting with the week of its Date:
@@ -299,7 +305,8 @@ function spreadPartInfo(l) {
 
 // settings: the `values` object from parseSettings().
 // options: { nowMs, asOf ('YYYY-MM-DD'), historyWeeks, includeTransactions,
-//            envelopeOf(line) -> name | null, allowanceFor(weekStartDay) -> Rp }
+//            envelopeOf(line) -> name | null, allowanceFor(weekStartDay) -> Rp,
+//            moves: [{ day, amount, ... }] }
 function computeWeek(rows, settings, options = {}) {
   const warnings = [];
   const s = settings || {};
@@ -360,6 +367,12 @@ function computeWeek(rows, settings, options = {}) {
   const spreadByWeek = new Map();
   const partsByWeek = new Map();
   let spreadAhead = 0;
+  const movesByWeek = new Map();
+  (options.moves || []).forEach((m) => {
+    const ws = weekStartFor(m.day, weekStartIndex);
+    if (!movesByWeek.has(ws)) movesByWeek.set(ws, []);
+    movesByWeek.get(ws).push(m);
+  });
   lines.forEach((l) => {
     const ws = weekStartFor(l.day, weekStartIndex);
     if (ws < firstWeek || ws > currentStart) return;
@@ -391,6 +404,7 @@ function computeWeek(rows, settings, options = {}) {
       beforeBudgetStart: beforeStart,
       boost: wb.total,
       spreadOut,
+      moved: 0,
     };
     if (ws === currentStart) week.boosts = wb.from;
     if (allowance !== null && !beforeStart) {
@@ -398,13 +412,18 @@ function computeWeek(rows, settings, options = {}) {
       const weekAllowance = allowanceFor ? allowanceFor(ws) : allowance;
       // Spread parts come off after the floor, so left = what it was when
       // they counted as spending.
-      const available = Math.max(0, weekAllowance + wb.total + carryIn) - spreadOut;
+      const moves = movesByWeek.get(ws) || [];
+      const moved = moves.reduce((a, m) => a + m.amount, 0);
+      week.moved = moved;
+      if (moves.length) week.moves = moves.map(stripDay);
+      const available = Math.max(0, weekAllowance + wb.total + carryIn) + moved - spreadOut;
       const left = available - spent;
       let carryOut = 0;
       if (rolloverEnabled) {
         carryOut = left;
-        // The cap limits carried allowance only; unspent boost carries in full.
-        if (carryOut > 0 && rolloverCap !== null) carryOut = Math.min(carryOut, rolloverCap + wb.total);
+        // The cap limits carried allowance only; unspent boost, and money
+        // moved in, carry in full.
+        if (carryOut > 0 && rolloverCap !== null) carryOut = Math.min(carryOut, rolloverCap + wb.total + Math.max(0, moved));
       }
       Object.assign(week, { allowance: weekAllowance, carryIn, available, left, carryOut, kept: spent <= available });
       carry = carryOut;

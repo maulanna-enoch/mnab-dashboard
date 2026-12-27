@@ -47,6 +47,13 @@
 //   override-save    creates or edits one override, keyed by envelope +
 //                    payday month (one per pair, as envelopes.js reads).
 //   override-delete  deletes one.
+//   saveMove         moves money between two pockets (envelopes or the
+//                    weekly budget): one row on `Envelope moves`, dated
+//                    today, the tab created on the first one. Refused when
+//                    the source holds less.
+//   deleteMove       undoes one (deletes its row).
+//   Renaming an envelope renames it in the moves; deleting one hands its
+//   side of them to the weekly budget, where its money and spending go.
 //   These need the Envelopes and Envelope overrides tabs; without them
 //   they refuse with a message saying so.
 //
@@ -72,11 +79,17 @@ const {
   ENVELOPE_COLUMN,
   ENVELOPE_HEADERS,
   OVERRIDE_HEADERS,
+  MOVES_TAB,
+  MOVE_HEADERS,
+  WEEKLY_POCKET,
   KIND_MONTHLY,
   KIND_SINKING,
   parseMonth,
+  parseMoveRows,
   monthLabel,
 } = require('./envelopes');
+const { jakartaToday, isoFromDay } = require('./week');
+const { formatRupiah } = require('./push');
 const { parseRupiah } = require('./settings');
 
 const CATEGORIES_TAB = 'Categories';
@@ -467,18 +480,20 @@ async function loadEnvelopeTabs(sheets) {
   if (!tabs.has(ENVELOPES_TAB) || !tabs.has(OVERRIDES_TAB)) {
     throw new ManageError('This sheet has no Envelopes and Envelope overrides tabs.', 409, { setupNeeded: true });
   }
-  const [env, ov, cats] = await Promise.all([
+  const [env, ov, cats, mv] = await Promise.all([
     readTab(sheets, tabs, ENVELOPES_TAB, 'Z'),
     readTab(sheets, tabs, OVERRIDES_TAB, 'Z'),
     readTab(sheets, tabs, CATEGORIES_TAB, 'Z'),
+    readTab(sheets, tabs, MOVES_TAB, 'Z'),
   ]);
-  return { tabs, env: env.length ? env : [ENVELOPE_HEADERS], ov: ov.length ? ov : [OVERRIDE_HEADERS], cats };
+  return { mv, tabs, env: env.length ? env : [ENVELOPE_HEADERS], ov: ov.length ? ov : [OVERRIDE_HEADERS], cats };
 }
 
 function cleanEnvelope(input) {
   const name = tidy(input.name);
   if (!name) throw new ManageError('An envelope needs a name.');
   if (name.length > 40) throw new ManageError('Keep the name under 40 characters.');
+  if (key(name) === key(WEEKLY_POCKET)) throw new ManageError(`"${WEEKLY_POCKET}" is taken: moves use it for the weekly allowance.`);
   const kindIn = key(input.kind || KIND_MONTHLY);
   const kind = kindIn.startsWith('sink') ? KIND_SINKING : (kindIn === 'monthly' ? KIND_MONTHLY : null);
   if (!kind) throw new ManageError('Kind must be Monthly or Sinking.');
@@ -519,7 +534,7 @@ function findByName(values, col, name) {
 // original: the envelope's current name when editing, null when creating.
 async function saveEnvelope(sheets, original, input) {
   const e = cleanEnvelope(input || {});
-  const { tabs, env, ov, cats } = await loadEnvelopeTabs(sheets);
+  const { tabs, env, ov, cats, mv } = await loadEnvelopeTabs(sheets);
   const col = {};
   ENVELOPE_HEADERS.forEach((h) => { col[h] = headerCol(env, h); });
   if (col.Envelope < 0) throw new ManageError(`The ${ENVELOPES_TAB} tab has no "Envelope" column.`);
@@ -536,6 +551,7 @@ async function saveEnvelope(sheets, original, input) {
       renamedFrom = oldName;
       const oEnv = headerCol(ov, 'Envelope');
       if (oEnv >= 0) ov.slice(1).forEach((r, i) => { if (key(r[oEnv]) === key(oldName)) writes.set(OVERRIDES_TAB, oEnv, i + 2, e.name); });
+      renameInMoves(mv, oldName, e.name, writes);
     }
   } else {
     if (findByName(env, col.Envelope, e.name) > 0) throw new ManageError(`There's already an envelope called "${e.name}".`);
@@ -652,7 +668,7 @@ async function reorderEnvelopes(sheets, names) {
 }
 
 async function deleteEnvelope(sheets, name) {
-  const { tabs, env, ov, cats } = await loadEnvelopeTabs(sheets);
+  const { tabs, env, ov, cats, mv } = await loadEnvelopeTabs(sheets);
   const c = headerCol(env, 'Envelope');
   const rowNumber = c >= 0 ? findByName(env, c, name) : -1;
   if (rowNumber < 0) throw new ManageError(`There's no envelope called "${tidy(name)}".`, 404);
@@ -668,10 +684,118 @@ async function deleteEnvelope(sheets, name) {
   const oEnv = headerCol(ov, 'Envelope');
   const overrideRows = [];
   if (oEnv >= 0) ov.slice(1).forEach((r, i) => { if (key(r[oEnv]) === key(oldName)) overrideRows.push(i + 2); });
+  // Its moves: the other side keeps the money, now from the weekly budget.
+  // A move with the weekly budget itself has nothing left to say.
+  const moveRows = renameInMoves(mv, oldName, WEEKLY_POCKET, writes);
   await writes.send(sheets);
+  if (moveRows.length) await deleteRows(sheets, tabs.get(MOVES_TAB).sheetId, moveRows);
   await deleteRows(sheets, tabs.get(OVERRIDES_TAB).sheetId, overrideRows);
   await deleteRows(sheets, tabs.get(ENVELOPES_TAB).sheetId, [rowNumber]);
   return { ok: true, deleted: oldName, categoriesCleared, overridesDeleted: overrideRows.length };
+}
+
+// Points every move of `oldName` at `newName` (planned into `writes`).
+// Returns the rows that would then go from a pocket to itself: they're left
+// alone here, for the caller to delete.
+function renameInMoves(mv, oldName, newName, writes) {
+  const same = [];
+  if (!mv || !mv.length) return same;
+  const cFrom = headerCol(mv, 'From');
+  const cTo = headerCol(mv, 'To');
+  if (cFrom < 0 || cTo < 0) return same;
+  mv.slice(1).forEach((r, i) => {
+    const hit = [cFrom, cTo].filter((c) => key(r[c]) === key(oldName));
+    if (!hit.length) return;
+    if (hit.length === 1 && key(r[hit[0] === cFrom ? cTo : cFrom]) === key(newName)) { same.push(i + 2); return; }
+    hit.forEach((c) => writes.set(MOVES_TAB, c, i + 2, newName));
+  });
+  return same;
+}
+
+// The moves tab with its columns, created on the first move.
+async function openMovesTab(sheets) {
+  let tabs = await getTabs(sheets);
+  if (!tabs.has(MOVES_TAB)) {
+    try {
+      const res = await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: process.env.SHEET_ID,
+        requestBody: { requests: [{ addSheet: { properties: { title: MOVES_TAB, gridProperties: { rowCount: 200, columnCount: MOVE_HEADERS.length, frozenRowCount: 1 } } } }] },
+      });
+      const { sheetId } = res.data.replies[0].addSheet.properties;
+      const format = (col, numberFormat) => ({ repeatCell: { range: { sheetId, startRowIndex: 1, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { numberFormat } }, fields: 'userEnteredFormat.numberFormat' } });
+      await sheets.spreadsheets.batchUpdate({
+        spreadsheetId: process.env.SHEET_ID,
+        requestBody: { requests: [format(0, { type: 'DATE', pattern: 'dd/mm/yyyy' }), format(3, { type: 'NUMBER', pattern: '#,##0' })] },
+      });
+    } catch (err) {
+      // Two first moves at once: the second addSheet fails.
+      if (!/already exists/i.test(String(err && err.message))) throw err;
+    }
+    tabs = await getTabs(sheets);
+  }
+  let values = (await readTab(sheets, tabs, MOVES_TAB, 'Z')) || [];
+  if (!values.length || !values[0].some((h) => tidy(h))) {
+    const writes = new Writes();
+    writes.row(MOVES_TAB, 1, MOVE_HEADERS);
+    await writes.send(sheets);
+    values = [MOVE_HEADERS].concat(values.slice(1));
+  }
+  const missing = MOVE_HEADERS.filter((h) => h !== 'Notes' && headerCol(values, h) < 0);
+  if (missing.length) throw new ManageError(`The ${MOVES_TAB} tab has no ${missing.join(', ')} column.`);
+  return { props: tabs.get(MOVES_TAB), values };
+}
+
+// input: { from, to, rp, notes }. pockets: movePockets() as of now.
+async function saveMove(sheets, input, pockets) {
+  const b = input || {};
+  const find = (name, side) => {
+    const p = (pockets || []).find((x) => key(x.name) === key(name));
+    if (!p) throw new ManageError(tidy(name) ? `"${tidy(name)}" isn't a running envelope.` : `Pick where the money goes ${side}.`);
+    return p;
+  };
+  const from = find(b.from, 'from');
+  const to = find(b.to, 'to');
+  if (from === to) throw new ManageError('Pick two different places.');
+  const raw = typeof b.rp === 'number' ? b.rp : parseRupiah(b.rp);
+  const rp = Math.round(raw);
+  if (!(rp > 0)) throw new ManageError('Type an amount to move.');
+  if (rp > from.balance) throw new ManageError(`${from.name} only has ${formatRupiah(Math.max(0, from.balance))} left.`, 409);
+  const notes = tidy(b.notes).slice(0, 200);
+  const date = isoFromDay(jakartaToday());
+
+  const { props, values } = await openMovesTab(sheets);
+  const filled = ['From', 'To', 'Rp'].map((h) => headerCol(values, h));
+  let last = 1;
+  for (let i = 1; i < values.length; i += 1) if (filled.some((c) => tidy(values[i][c]))) last = i + 1;
+  const rowNumber = last + 1;
+  await ensureRows(sheets, props, rowNumber);
+  // USER_ENTERED, so the date lands as a date. Text that Sheets could read
+  // as a formula, number or date keeps its text through an apostrophe.
+  const text = (s) => (/^[=+\-@'0-9.,(]/.test(s) ? `'${s}` : s);
+  const cells = { Date: date, From: text(from.name), To: text(to.name), Rp: rp, Notes: text(notes) };
+  const data = MOVE_HEADERS.filter((h) => headerCol(values, h) >= 0)
+    .map((h) => ({ range: `${quote(MOVES_TAB)}!${columnLetter(headerCol(values, h))}${rowNumber}`, values: [[cells[h]]] }));
+  await sheets.spreadsheets.values.batchUpdate({
+    spreadsheetId: process.env.SHEET_ID,
+    requestBody: { valueInputOption: 'USER_ENTERED', data },
+  });
+  return { ok: true, move: { rowNumber, date, from: from.name, to: to.name, rp, notes } };
+}
+
+// input: { rowNumber, original: { date, from, to, rp } }, as the page showed
+// it; a row that no longer matches is refused.
+async function deleteMove(sheets, input) {
+  const b = input || {};
+  const o = b.original || {};
+  const { tabs, env, mv } = await loadEnvelopeTabs(sheets);
+  const cName = headerCol(env, 'Envelope');
+  const names = cName < 0 ? [] : env.slice(1).map((r) => tidy(r[cName])).filter(Boolean);
+  const move = parseMoveRows(mv, names).moves.find((m) => m.rowNumber === Number(b.rowNumber));
+  const same = move && move.date === o.date && key(move.from) === key(o.from) && key(move.to) === key(o.to) && move.rp === Number(o.rp);
+  if (!same) throw new ManageError('That move changed in the sheet since this page loaded. Reload and try again.', 409);
+  await deleteRows(sheets, tabs.get(MOVES_TAB).sheetId, [move.rowNumber]);
+  const { day, ...deleted } = move;
+  return { ok: true, deleted };
 }
 
 function findOverride(ov, envelope, month) {
@@ -742,5 +866,7 @@ module.exports = {
   deleteEnvelope,
   saveOverride,
   deleteOverride,
+  saveMove,
+  deleteMove,
   GROUP_COLOURS,
 };

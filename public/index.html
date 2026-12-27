@@ -21,6 +21,7 @@
 <link rel="stylesheet" href="/shared/responsive.css" />
 <link rel="stylesheet" href="/shared/bottom-nav.css" />
 <link rel="stylesheet" href="/shared/push.css" />
+<link rel="stylesheet" href="/shared/envelope-move.css" />
 <style>
   :root {
     color-scheme: light dark;
@@ -319,6 +320,19 @@
   }
   .he-env { padding: 12px 0 0; }
   .he-env + .he-env { border-top: 1px solid var(--line); margin-top: 12px; }
+  /* A running envelope opens Move money (shared/envelope-move.js). */
+  button.he-env { display: block; width: 100%; background: none; border: 0; border-radius: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  button.he-env:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .he-foot { position: relative; margin-top: 12px; padding-top: 10px; min-height: 42px; border-top: 1px solid var(--line); }
+  .he-foot[hidden] { display: none; }
+  .card .he-moves { margin: 0; padding: 0; border: 0; }
+  .he-moves[hidden] { display: none; }
+  .he-moves summary { display: inline-block; min-height: 32px; line-height: 32px; font-size: 0.8rem; }
+  .he-moves summary::before { content: '▸ '; }
+  .he-moves[open] summary::before { content: '▾ '; }
+  .he-moves summary::-webkit-details-marker { display: none; }
+  .he-moves summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .he-move { position: absolute; right: 0; top: 10px; }
   .he-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   .he-name { font-weight: 600; font-size: 0.95rem; }
   .he-bal { font-weight: 700; font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--accent); white-space: nowrap; }
@@ -412,6 +426,12 @@
       <a class="he-manage" href="/manage" aria-label="Manage envelopes and categories">Manage<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
     </div>
     <div id="he-body"></div>
+    <!-- Move money between envelopes / the weekly budget, and this pay
+         cycle's moves with Undo (shared/envelope-move.js). -->
+    <div class="he-foot" id="he-foot" hidden>
+      <details class="he-moves" id="he-moves"><summary id="he-moves-summary"></summary><ul class="evm-list" id="he-moves-list"></ul></details>
+      <button type="button" class="hm-add-line he-move" id="he-move">Move money</button>
+    </div>
   </div>
 
   <!-- WS8: Where it went -- this week's spending by category, from the
@@ -479,6 +499,7 @@
   <script src="/shared/bottom-nav.js"></script>
   <script src="/shared/keyboard-nav.js"></script>
   <script src="/shared/push.js"></script>
+  <script src="/shared/envelope-move.js"></script>
   <script>
     function formatIDR(value) {
       return Money.full(value);
@@ -607,12 +628,13 @@
         renderToday(w.left < 0 ? null : w);
         const carry = w.carryIn ? ` · ${w.carryIn > 0 ? '+' : '−'}${formatIDR(Math.abs(w.carryIn))} rolled over` : '';
         metaEl.textContent = `${range} · ${days}`;
-        subEl.textContent = `of ${formatIDR(w.available)}${carry}`;
+        const moved = w.moved ? ` · ${w.moved > 0 ? '+' : '−'}${formatIDR(Math.abs(w.moved))} moved` : '';
+        subEl.textContent = `of ${formatIDR(w.available)}${carry}${moved}`;
       }
 
       renderBoost(w);
       renderSpreadExpenses(w);
-      renderEnvelopes(data.envelopes);
+      renderEnvelopes(data.envelopes, data.pockets);
 
       renderWeekTxns(w);
 
@@ -776,7 +798,9 @@
       }
     }
 
-    function renderEnvelopes(env) {
+    let pockets = [];
+    let cycleMoves = [];
+    function renderEnvelopes(env, pocketList) {
       const card = document.getElementById('he-card');
       const body = document.getElementById('he-body');
       const cycleEl = document.getElementById('he-cycle');
@@ -785,6 +809,8 @@
       card.hidden = false;
       cycleEl.innerHTML = env.cycle ? cycleLabel(env.cycle) : '';
       const list = env.envelopes || [];
+      pockets = pocketList || [];
+      const movable = EnvelopeMove.canMove(pockets);
       const parts = list.map((e) => {
         if (!e.active) {
           return `<div class="he-env"><div class="he-row"><span class="he-name">${escapeHtml(e.name)}</span><span class="he-off">off · ${escapeHtml(e.inactiveReason || '')}</span></div></div>`;
@@ -798,15 +824,26 @@
         const sinking = e.kind === 'Sinking' && e.amountNeeded
           ? `<div class="he-meta">${formatIDR(Math.max(0, e.balance))} of ${formatIDR(e.amountNeeded)} for ${escapeHtml(monthName(e.neededBy))}${e.monthsLeft > 0 ? ` · ${e.monthsLeft} payday${e.monthsLeft === 1 ? '' : 's'} left` : ''}</div>`
           : '';
-        return `<div class="he-env">
+        const tag = movable ? `button type="button" data-pocket="${escapeHtml(e.name)}" aria-label="${escapeHtml(`${e.name}, ${formatIDR(e.balance)}: move money`)}"` : 'div';
+        return `<${tag} class="he-env">
           <div class="he-row"><span class="he-name">${escapeHtml(e.name)}</span><span class="he-bal${over ? ' neg' : ''}">${formatIDR(e.balance)}</span></div>
           <div class="he-bar${over ? ' over' : ''}" role="img" aria-label="${escapeHtml(`${e.name}: spent ${formatIDR(e.spent)} of ${formatIDR(avail)}`)}"><span style="width:${(used * 100).toFixed(1)}%"></span></div>
           ${sinking}
-        </div>`;
+        </${movable ? 'button' : 'div'}>`;
       });
       if (!list.length) parts.push('<div class="he-off" style="margin-top:10px">No envelopes yet. Add one on the Envelopes tab.</div>');
       const warn = (env.warnings || []).slice(0, 3).map((w) => `<div class="he-warn">${escapeHtml(w)}</div>`).join('');
       body.innerHTML = parts.join('') + warn;
+
+      cycleMoves = (env.moves || []).filter((m) => m.inCycle);
+      const n = cycleMoves.length;
+      document.getElementById('he-foot').hidden = !movable && !n;
+      document.getElementById('he-move').hidden = !movable;
+      const det = document.getElementById('he-moves');
+      det.hidden = !n;
+      if (!n) det.open = false;
+      document.getElementById('he-moves-summary').textContent = `${n} move${n === 1 ? '' : 's'}`;
+      document.getElementById('he-moves-list').innerHTML = EnvelopeMove.listHTML(cycleMoves);
     }
 
     // ---- WS8: Where it went card ----
@@ -978,6 +1015,15 @@
         document.getElementById('hm-debt-meta').innerHTML = `<span class="error">${escapeHtml(err.message)}</span>`;
       }
     }
+
+    // Move money: the button, or a tap on an envelope. The week and the debt
+    // card (last week, your pace) both count moves.
+    const afterMove = () => { loadWeek(); loadDebt(); };
+    document.getElementById('he-card').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pocket], #he-move');
+      if (btn) EnvelopeMove.open({ pockets, pocket: btn.dataset.pocket, onSaved: afterMove });
+    });
+    EnvelopeMove.bindList(document.getElementById('he-moves-list'), () => cycleMoves, afterMove);
 
     function refreshHome() {
       loadWeek();
