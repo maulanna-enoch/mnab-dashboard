@@ -68,7 +68,8 @@
   .mg-tag.off { border-color: var(--warn); color: var(--warn); }
   .mg-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
   .mg-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .mg-sum div { font-size: 0.72rem; color: var(--muted); }
+  /* Amounts sit on the cell's bottom edge, so they stay level when one label wraps. */
+  .mg-sum div { display: flex; flex-direction: column; justify-content: space-between; font-size: 0.72rem; color: var(--muted); }
   .mg-sum strong { display: block; font-size: 0.95rem; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
   .mg-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
   .mg-warn { font-size: 0.78rem; color: var(--warn); margin-top: 8px; }
