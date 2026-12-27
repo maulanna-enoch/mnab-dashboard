@@ -68,9 +68,13 @@
   .mg-tag.env { border-color: var(--blue); color: var(--blue-text); }
   .mg-tag.off { border-color: var(--warn); color: var(--warn); }
   .mg-chev { width: 16px; height: 16px; color: var(--dim); flex: none; }
-  .mg-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .mg-sum div { font-size: 0.72rem; color: var(--muted); }
-  .mg-sum strong { display: block; font-size: 0.95rem; color: var(--text); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .mg-sum div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 0.88rem; color: var(--muted); }
+  .mg-sum div:first-child { padding-top: 0; }
+  .mg-sum div:last-child { padding-bottom: 0; }
+  .mg-sum div + div { border-top: 1px solid var(--line); }
+  .mg-sum strong { font-size: 0.95rem; font-weight: 600; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mg-sum .main { color: var(--text); font-weight: 600; }
+  .mg-sum .main strong { font-size: 1.15rem; font-weight: 700; }
   .mg-note { font-size: 0.78rem; color: var(--muted); margin: 0 4px; line-height: 1.5; }
   .mg-warn { font-size: 0.78rem; color: var(--warn); margin-top: 8px; }
   .mg-empty { padding: 20px 4px; text-align: center; color: var(--muted); font-size: 0.9rem; }
@@ -342,7 +346,7 @@
     const rows = list.map((e, i) => {
       const what = e.kind === 'Sinking'
         ? `${rp(e.amountNeeded)} by ${esc(ymLabel(e.neededBy) || '?')}`
-        : `${rp(e.monthlyRp)} / month`;
+        : rp(e.monthlyRp);
       const tags = [
         e.kind === 'Sinking' ? '<span class="mg-tag">Sinking fund</span>' : '',
         !e.active ? `<span class="mg-tag off">Off${e.inactiveReason && e.inactiveReason !== 'switched off' ? ' · ' + esc(e.inactiveReason) : ''}</span>` : '',
@@ -363,17 +367,17 @@
         <div class="mg-amt">${rp(o.rp)}</div>${ICON.chev}</button>`).join('');
     const warn = (env.warnings || []).map((w) => `<div class="mg-warn">${esc(w)}</div>`).join('');
     return `
+      <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
+      <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-panel">
         <div class="mg-sum">
           <div>Day-to-day / month<strong>${rp(env.dayToDayMonthly)}</strong></div>
           <div>Envelopes this cycle<strong>${rp(env.envelopeFunding)}</strong></div>
-          <div>Weekly allowance<strong>${rp(env.weeklyAllowance)}</strong></div>
+          <div class="main">Weekly allowance<strong>${rp(env.weeklyAllowance)}</strong></div>
         </div>
         ${env.dayToDaySet ? '' : '<div class="mg-warn">daytoday_monthly_rp isn\'t set, so envelope money comes on top of the weekly allowance.</div>'}
         ${warn}
       </div>
-      <div class="mg-h2"><span>Envelopes</span><button class="mg-add" data-act="newEnvelope">+ Add envelope</button></div>
-      <section class="mg-panel list" id="mg-env-list" aria-label="Envelopes">${rows || '<div class="mg-empty">No envelopes yet.</div>'}</section>
       <div class="mg-h2"><span>One-off amounts</span><button class="mg-add" data-act="newOverride" ${list.length ? '' : 'disabled'}>+ Add</button></div>
       <section class="mg-panel list" aria-label="One-off amounts">${ovRows || '<div class="mg-empty">None. Use one to fund an envelope differently for a single pay cycle, e.g. more groceries in the Lebaran month.</div>'}</section>
       <div class="mg-h2"><span>Moves</span><button class="mg-add" data-act="moveMoney" ${EnvelopeMove.canMove(env.pockets) ? '' : 'disabled'}>Move money</button></div>
