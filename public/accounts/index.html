@@ -577,6 +577,7 @@
   <div class="rc-sheet" style="border-radius:16px; margin: 0 16px;">
     <div class="rc-sheet-title" id="modal-title" style="margin-bottom:8px;"></div>
     <p class="sub" id="modal-message" style="white-space:pre-line; line-height:1.5;"></p>
+    <button class="btn btn-primary btn-block" id="modal-extra-btn" style="display:none; margin-top:16px;"></button>
     <div class="rc-actions-row" style="margin-top:16px;">
       <button class="btn btn-ghost" id="modal-cancel-btn" style="display:none;">Cancel</button>
       <button class="btn btn-primary" id="modal-ok-btn">OK</button>
@@ -662,7 +663,15 @@
   // confirm/danger action, so tabbing through quickly (or Escape, which
   // routes through the same close()) can't accidentally trigger a
   // destructive action on a stray Enter.
-  function showAlert(message, title) {
+  // A dialog's optional extra action, full width above its buttons:
+  // { label, run }. Hidden without one.
+  function setModalExtra(extra, close) {
+    const btn = document.getElementById('modal-extra-btn');
+    btn.style.display = extra ? '' : 'none';
+    btn.textContent = extra ? extra.label : '';
+    btn.onclick = extra ? () => { close(); extra.run(); } : null;
+  }
+  function showAlert(message, title, opts) {
     document.getElementById('modal-title').textContent = title || 'Notice';
     document.getElementById('modal-message').textContent = message;
     document.getElementById('modal-cancel-btn').style.display = 'none';
@@ -672,6 +681,8 @@
     const overlay = document.getElementById('modal-overlay');
     const dismiss = () => { ModalA11y.close(overlay); overlay.classList.remove('open'); };
     okBtn.onclick = dismiss;
+    setModalExtra(opts && opts.extra, dismiss);
+    okBtn.className = opts && opts.extra ? 'btn btn-ghost' : 'btn btn-primary';
     overlay.classList.add('open');
     ModalA11y.open(overlay, { focus: okBtn, onClose: dismiss });
   }
@@ -690,6 +701,7 @@
     const close = () => { ModalA11y.close(overlay); overlay.classList.remove('open'); modalHotkeys = null; };
     cancelBtn.onclick = close;
     okBtn.onclick = () => { close(); onConfirm(); };
+    setModalExtra(opts.extra, close);
     overlay.classList.add('open');
     ModalA11y.open(overlay, { focus: cancelBtn, onClose: close });
   }
@@ -2067,7 +2079,13 @@
     // -- mirrors the server's paymentIdKind), so converted / linked pairs
     // say they KEEP the original entries rather than delete them.
     const d = SwipeActions.describePayment(txn);
-    if (d.split) { showAlert(SwipeActions.SPLIT_LEG_NOTE, 'Part of a split'); return; }
+    // Clearing only concerns this account's side, so it's offered on every
+    // leg, a split's included.
+    const extra = {
+      label: ClearedToggle.isCleared(txn) ? 'Mark uncleared' : 'Mark cleared',
+      run: () => list.toggleCleared(txn),
+    };
+    if (d.split) { showAlert(SwipeActions.SPLIT_LEG_NOTE, 'Part of a split', { extra }); return; }
     const what = d.cardPayment ? 'card payment' : 'transfer between two accounts';
     const outcome = d.keep.length === 2
       ? 'Undoing it unpairs the two entries -- both stay, as normal, separate transactions.'
@@ -2078,8 +2096,8 @@
       `"${Money.payee(txn.payee)}" is one leg of a ${what}. ${outcome}`,
       () => doUndoPayment(txn),
       d.cardPayment
-        ? { title: 'Card payment', confirmLabel: 'Undo Payment', cancelLabel: 'Close', danger: true }
-        : { title: 'Transfer', confirmLabel: 'Undo Transfer', cancelLabel: 'Close', danger: true }
+        ? { title: 'Card payment', confirmLabel: 'Undo Payment', cancelLabel: 'Close', danger: true, extra }
+        : { title: 'Transfer', confirmLabel: 'Undo Transfer', cancelLabel: 'Close', danger: true, extra }
     );
   }
   async function doUndoPayment(txn) {
@@ -2252,8 +2270,8 @@
 
   // The transaction list and table: shared/txn-list.js, the same as the
   // Transactions page, minus the Account column and filter. Card-payment
-  // legs (linked pairs) are locked: no inline edit or bulk select, and
-  // opening one offers Undo instead.
+  // legs (linked pairs) are locked: no inline edit, bulk select only to clear
+  // or confirm, and opening one offers Mark cleared and Undo instead.
   const list = TxnList.mount(document.getElementById('txl-root'), {
     load: loadDetailRows,
     urlState: false,

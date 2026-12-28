@@ -17,9 +17,11 @@
  *   showAccount     Account column, filter and card meta (default true).
  *   budget          weekly budget in the strip on a budget week (default true).
  *   layoutKey       localStorage key for the table's columns.
- *   locked(t)       one leg of a linked pair: no inline edit, no bulk
- *                   select; opening it calls openLocked(t), and the swipe
- *                   delete calls undoLocked(t).
+ *   locked(t)       one leg of a linked pair: no inline edit, and with one
+ *                   selected the bulk bar only offers Clear / Unclear /
+ *                   Confirm; opening it calls openLocked(t), and the swipe
+ *                   delete calls undoLocked(t). Clearing is never locked:
+ *                   each leg clears on its own account.
  *   cardBits(t)     extra bits for a card's meta line (array of HTML).
  *   rowClass(t, view)  extra classes for a card ('card') or table row ('table').
  *   onCleared(txn, info)  after a single-row clear flips (ClearedToggle).
@@ -217,8 +219,15 @@
     }
 
     // Locked rows: see opts.locked above.
-    const LOCKED_CHECK_TITLE = "Card payment legs can't be bulk-edited -- use this row's own undo option";
     function isLocked(t) { return !!(t && o.locked(t)); }
+    // Bulk actions that are safe on a locked row: they only touch its own
+    // Cleared / Pending cells. The rest would change or delete one leg and
+    // leave its partner behind, so they're hidden while one is selected.
+    const LOCKED_BULK_OK = ['clear', 'unclear', 'confirm'];
+    function guardLocked(action) {
+      if (LOCKED_BULK_OK.includes(action.key)) return action;
+      return { ...action, when: (txns) => !txns.some(isLocked) && (!action.when || action.when(txns)) };
+    }
     // Opens a row: the page's menu for a locked row, else the Add/Edit form.
     function openRow(txn) {
       if (isLocked(txn) && o.openLocked) o.openLocked(txn);
@@ -1108,7 +1117,7 @@
       const todayStr = TransactionForm.todayISO();
       const rows = txtSortRows(sourceList);
       txtUpdateSortIndicators();
-      txtVisibleRowNumbers = rows.filter((t) => !isLocked(t)).map((t) => t.rowNumber);
+      txtVisibleRowNumbers = rows.map((t) => t.rowNumber);
       txtUpdateSelectAllCheckbox();
 
       if (!TXN_WIDE.matches) {
@@ -1165,8 +1174,7 @@
         // with { action: 'confirmPending' } instead of resending the row.
         const pendingHtml = t.pending ? '<button type="button" class="txt-confirm-btn" title="Confirm this pending transaction" aria-label="Confirm">✓</button>' : '';
         // A locked row (one leg of a linked pair, opts.locked) has no inline
-        // edit and no bulk select: its checkbox shows disabled, and the
-        // pencil opens the page's own menu for it (opts.openLocked).
+        // edit: the pencil opens the page's own menu for it (opts.openLocked).
         const locked = isLocked(t);
         const editable = locked ? '' : 'txt-editable';
         const rowClasses = [
@@ -1176,9 +1184,7 @@
           o.rowClass ? o.rowClass(t, 'table') : '',
         ].filter(Boolean).join(' ');
         const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
-        const checkHtml = locked
-          ? `<input type="checkbox" class="blk-check" disabled title="${LOCKED_CHECK_TITLE}" />`
-          : `<input type="checkbox" class="blk-check txt-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
+        const checkHtml = `<input type="checkbox" class="blk-check txt-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
         const openTitle = locked ? (o.lockedTitle ? o.lockedTitle(t) : 'Options') : 'Open full editor';
         return `
           <tr data-row="${t.rowNumber}" class="${rowClasses}">
@@ -1223,12 +1229,10 @@
         // the mobile card list's .txn-row), but the checkbox click shouldn't
         // fall through to anything else on the row either way.
         const checkboxEl = row.querySelector('.txt-row-check');
-        if (checkboxEl) { // none on a locked row
-          checkboxEl.addEventListener('click', (e) => e.stopPropagation());
-          checkboxEl.addEventListener('change', () => {
-            toggleRowSelection(rowNumber); // syncs the mobile card list's checkbox too
-          });
-        }
+        checkboxEl.addEventListener('click', (e) => e.stopPropagation());
+        checkboxEl.addEventListener('change', () => {
+          toggleRowSelection(rowNumber); // syncs the mobile card list's checkbox too
+        });
 
         // Instant: flips on mouse-down, saves in the background
         // (shared/cleared-toggle.js), no refetch or re-render.
@@ -1954,7 +1958,7 @@
           setLstHighlight(lstKbdHighlightIndex - 1);
         } else if (e.key.toLowerCase() === 's') {
           const txn = lstCurrentHighlightedTxn();
-          if (!txn || isLocked(txn)) return; // locked rows can't be selected
+          if (!txn) return;
           e.preventDefault();
           const rowNumber = txn.rowNumber;
           toggleRowSelection(rowNumber);
@@ -1996,7 +2000,7 @@
         setTxtHighlight(txtKbdHighlightIndex - 1);
       } else if (e.key.toLowerCase() === 's') {
         const txn = txtCurrentHighlightedTxn();
-        if (!txn || isLocked(txn)) return; // locked rows can't be selected
+        if (!txn) return;
         e.preventDefault();
         const rowNumber = txn.rowNumber;
         toggleRowSelection(rowNumber);
@@ -2456,7 +2460,7 @@
         KindUI.bulkAction,
         CategoryUI.bulkAction,
         TxnMatch.bulkAction(formatIDR),
-      ],
+      ].map(guardLocked),
       onAction: bulkOnAction,
       // Cheap post-clear redraw (see shared/bulk-actions.js's comment on
       // `refresh`) -- no refetch, just re-renders from the `transactions`
@@ -2608,9 +2612,7 @@
         : '';
       const checkedAttr = BulkSelect.isSelected(t.rowNumber) ? 'checked' : '';
       const locked = isLocked(t);
-      const checkHtml = locked
-        ? `<input type="checkbox" class="blk-check" disabled title="${LOCKED_CHECK_TITLE}" />`
-        : `<input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
+      const checkHtml = `<input type="checkbox" class="blk-check txn-row-check" data-row="${t.rowNumber}" ${checkedAttr} />`;
       const rowInner = `
           <label class="blk-row-check-wrap">${checkHtml}</label>
           <div class="txn-row-main">
@@ -2754,7 +2756,7 @@
       // "select all" scope, deliberately the Upcoming/Pending-filtered
       // `visible` list (this view's own idea of "currently shown"), not the
       // table's further-filtered txtVisibleRowNumbers.
-      lstVisibleRowNumbers = visible.filter((t) => !isLocked(t)).map((t) => t.rowNumber);
+      lstVisibleRowNumbers = visible.map((t) => t.rowNumber);
       lstUpdateSelectAllLink();
 
       if (TXN_WIDE.matches) {
@@ -2918,6 +2920,7 @@
       reload: (opts2) => loadTransactions(opts2),
       handleSaved,
       reset,
+      toggleCleared,
       render: () => renderList(),
       rows: () => transactions,
       listEl: document.getElementById('list'),
