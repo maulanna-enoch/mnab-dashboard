@@ -433,6 +433,26 @@ async function extendLoanBill(sheets, oldId, newId) {
   return data.length;
 }
 
+// Ending a bill switches off the rows that would have carried it on at a new
+// amount: take their IDs off linked loans. A loan linked to nothing else
+// keeps its link. Returns how many rows changed.
+async function dropLoanBills(sheets, dropIds) {
+  const { values, col } = await loadLog(sheets);
+  if (col.billId < 0) return 0;
+  const drop = new Set(dropIds.flatMap(parseBillIds));
+  const data = [];
+  for (let i = 1; i < values.length; i += 1) {
+    const ids = parseBillIds((values[i] || [])[col.billId]);
+    const kept = ids.filter((id) => !drop.has(id));
+    if (!kept.length || kept.length === ids.length) continue;
+    data.push({ range: `'${STEALS_TAB}'!${columnLetter(col.billId)}${i + 1}`, values: [[kept.join(', ')]] });
+  }
+  if (data.length) {
+    await sheets.spreadsheets.values.batchUpdate({ spreadsheetId: process.env.SHEET_ID, requestBody: { valueInputOption: 'RAW', data } });
+  }
+  return data.length;
+}
+
 // Payback rows matching an investment Buy (investments.js), which keeps no
 // row reference: same source account, date and amount. Rows logged from
 // /investments first. Each is { rowNumber, steal } for saveSteal / deleteSteal.
@@ -463,4 +483,5 @@ module.exports = {
   deleteSteal,
   findPaybacks,
   extendLoanBill,
+  dropLoanBills,
 };

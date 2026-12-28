@@ -167,7 +167,7 @@ async function actionCycle(req, res) {
 
 // Registry writes (rules in api/_lib/bills-write.js), all POST:
 //   ?action=bill-add    { bill }                         -> { id, rowNumber, bill }
-//   ?action=bill-update { id, expected, bill, history? } -> { id, rowNumber, bill, split }
+//   ?action=bill-update { id, expected, bill | amount, scope?, from? } -> { id, rowNumber, bill, scope, from, split, pendingUpdated }
 //   ?action=bill-end    { id, expected, lastMonth }      -> { id, rowNumber, endsMonth, active }
 // bill: { kind, name, sof, amount, dayOfMonth, starts, ends | payments,
 // category, remarks }. expected: what the page showed ({ name, sof, amount,

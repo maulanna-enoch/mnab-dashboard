@@ -19,12 +19,19 @@
 // a range with a filtered out row"), which the row above often is.
 //
 // EDIT finds the row by its IB ID, never by row number, and refuses (409)
-// when the row no longer holds what the page showed. A new amount applies
-// "from this month": the old row ends the month before, a new row (new ID)
-// carries the new amount from then on, so past cycles keep what was owed.
-// "This month" moves to the first month from now with no transaction for
-// the bill yet (the auto-copy may already have put this month's in).
-// history: 'all' overwrites the amount in place instead (a typo fix).
+// when the row no longer holds what the page showed. A new amount has a scope:
+//   from  (default) from month `from` on: the old row ends the month before,
+//         a new row (new ID) carries the new amount, so past cycles keep
+//         what was owed. `from` defaults to the first month without a real
+//         payment (openMonths() in ./bills-page.js) and can't be earlier.
+//   once  the next payment only: just its auto-insert row changes.
+//   all   overwrites the amount in place (a typo fix).
+// InstallmentsBills.gs copies the next payment into transactions up to a
+// month early (Pending, "Auto-insert"). Those rows follow the change: they
+// get the new amount and, on a split, the new row's ID, which is also what
+// stops the next auto-copy from inserting the payment again. Confirmed,
+// split or bank-imported rows are never touched. Registry and transactions
+// cells go in one values.batchUpdate.
 //
 // END sets Ends to the last month that's charged. Ending before Starts (a
 // bill that never ran) unticks is_active instead, since an Ends before
@@ -50,7 +57,8 @@
 // kind when it gets a real Ends (the fallback reads Ends' year).
 
 const { ManageError, getTabs, readTab, columnLetter } = require('./manage');
-const { extendLoanBill } = require('./steals');
+const { extendLoanBill, dropLoanBills } = require('./steals');
+const { openMonths, autoInsertsFrom, occurrenceMonth, continuationOf } = require('./bills-page');
 const { fetchCategoryRows, fetchTransactionRows, installmentRowFromCells } = require('./sheets');
 const {
   KIND_CASH_BILL, KIND_CARD_BILL, KIND_INSTALLMENT, BILL_KINDS,
@@ -106,7 +114,7 @@ function accountList(values) {
 }
 
 // Page input -> clean bill. Throws ManageError.
-function cleanBill(input, { accounts, categories }) {
+function cleanBill(input, { accounts, categories }, { blankStarts = false } = {}) {
   const i = input || {};
   const kind = normalizeBillKind(i.kind);
   if (!kind) throw new ManageError(`Kind should be one of: ${BILL_KINDS.join(', ')}.`);
@@ -122,8 +130,9 @@ function cleanBill(input, { accounts, categories }) {
   const amount = parseAmount(i.amount);
   const dayOfMonth = parseWhole(i.dayOfMonth, 'Day of month', 1, 31);
 
+  // A bill that never had a Starts ("since forever") can stay that way.
   const starts = parseMonth(i.starts);
-  if (!starts) throw new ManageError('Starts should be a month.');
+  if (!starts && !(blankStarts && !tidy(i.starts) && kind !== KIND_INSTALLMENT)) throw new ManageError('Starts should be a month.');
 
   let ends = null;
   let payments = null;
@@ -133,7 +142,7 @@ function cleanBill(input, { accounts, categories }) {
   } else if (tidy(i.ends)) {
     ends = parseMonth(i.ends);
     if (!ends) throw new ManageError('Ends should be a month.');
-    if (ends < starts) throw new ManageError('Ends can\'t be before Starts.');
+    if (starts && ends < starts) throw new ManageError('Ends can\'t be before Starts.');
   }
 
   let category = null;
@@ -274,7 +283,7 @@ function billCells(ctx, bill, { id, starts, ends, active = true }) {
     [COL.amount, bill.amount],
     [COL.active, active],
     [COL.ends, ends ? monthSerial(ends) : ''],
-    [COL.starts, monthSerial(starts)],
+    [COL.starts, starts ? monthSerial(starts) : ''],
     [COL.months, payments],
     [COL.remarks, bill.remarks ? textCell(bill.remarks) : ''],
     [COL.day, bill.dayOfMonth],
@@ -399,50 +408,149 @@ async function addBill(sheets, body) {
 
 const formulaCols = (row) => new Set(row.map((v, c) => (isFormulaCell(v) ? c : -1)).filter((c) => c >= 0));
 
-// First month from `from` on with no transaction for this bill yet.
-async function firstOpenMonth(billId, from) {
-  const txns = await fetchTransactionRows();
-  const charged = new Set(txns
-    .filter((t) => t.billId && key(t.billId) === key(billId) && t.date instanceof Date)
-    .map((t) => monthOf(t.date)));
-  let m = from;
-  while (charged.has(m)) m = addMonths(m, 1);
-  return m;
+// The Kind a row has, or for a blank one what it reads as (2099 = bill).
+function kindOfRow(ctx, row) {
+  const kindCol = ctx.colFor('Kind', true);
+  const onCard = (ctx.accounts.find((a) => key(a.name) === key(row[COL.sof])) || {}).credit;
+  return normalizeBillKind(row[kindCol])
+    || (cellMonth(row[COL.ends]) && !endsMonthOf(row[COL.ends]) ? (onCard ? KIND_CARD_BILL : KIND_CASH_BILL) : KIND_INSTALLMENT);
+}
+
+// The bill as the sheet holds it, with another amount (a save that only
+// changes the amount sends no other field).
+function billFromRow(ctx, rowNumber, amount) {
+  const row = ctx.raw[rowNumber - 1] || [];
+  const r = installmentRowFromCells(row);
+  const kind = kindOfRow(ctx, row);
+  const starts = r.startDate ? monthOf(r.startDate) : null;
+  const ends = isOpenEndDate(r.endDate) ? null : monthOf(r.endDate);
+  if (kind === KIND_INSTALLMENT && (!starts || !ends)) throw new ManageError('This installment has no Starts or Ends. Open Edit bill and set them first.');
+  if (!r.dayOfMonth) throw new ManageError('This bill has no day of month. Open Edit bill and set it first.');
+  const categoryCol = ctx.colFor('Category', false);
+  return {
+    kind,
+    name: tidy(r.name),
+    sof: tidy(r.sof),
+    amount: parseAmount(amount),
+    dayOfMonth: r.dayOfMonth,
+    starts,
+    ends,
+    category: categoryCol >= 0 ? tidy(row[categoryCol]) || null : null,
+    remarks: r.remarks,
+  };
+}
+
+// Rows that carry this one on at a new amount, in order ({ rowNumber,
+// starts }): same name and account, each starting the month after the one
+// before ends. The page shows them as one bill, so they're kept in step: a
+// rename or a new account goes to all of them, this row can't be stretched
+// over the next one (both would count), and ending the bill switches them off.
+function laterRows(ctx, rowNumber) {
+  const kindIdx = ctx.header.findIndex((h) => key(h) === 'kind');
+  const rows = ctx.raw.slice(1).map((r) => installmentRowFromCells(r || [], { kindIdx }));
+  const out = [];
+  let r = rows[rowNumber - 2];
+  while (r && out.length < rows.length) {
+    r = continuationOf(r, rows);
+    if (r) out.push({ rowNumber: rows.indexOf(r) + 2, starts: monthOf(r.startDate) });
+  }
+  return out;
+}
+
+// This bill's transactions, and where its Bill ID column is.
+async function billTransactions(sheets, ctx, id) {
+  const [txns, head] = await Promise.all([
+    fetchTransactionRows(),
+    sheets.spreadsheets.values.get({ spreadsheetId: ctx.spreadsheetId, range: 'transactions!1:1', valueRenderOption: 'UNFORMATTED_VALUE' }),
+  ]);
+  const header = ((head.data.values || [])[0] || []).map(tidy);
+  return { list: txns.filter((t) => t.billId && key(t.billId) === key(id)), idCol: header.indexOf('Source ID') };
+}
+
+// Amount | Expense | Income | Total (G:J) of an auto-insert row, plus its
+// Bill ID when the new amount lives on another registry row.
+function autoInsertData(rows, amount, idCol, newId) {
+  const data = [];
+  rows.forEach((t) => {
+    data.push({ range: `transactions!G${t.rowNumber}:J${t.rowNumber}`, values: [[amount, amount, 0, amount]] });
+    if (newId && idCol >= 0) data.push({ range: `transactions!${columnLetter(idCol)}${t.rowNumber}`, values: [[newId]] });
+  });
+  return data;
 }
 
 // ── edit ────────────────────────────────────────────────────────────────────
 // body: { id, expected: { name, sof, amount, starts, ends, dayOfMonth },
-// bill: { …as add… }, history?: 'all' }. Returns { id, rowNumber, bill,
-// split: null | { id, rowNumber, from } }.
+// bill: { …as add… } | amount (only the amount changes),
+// scope?: 'from' | 'once' | 'all', from?: 'YYYY-MM' }. history: 'all' is the
+// old name for scope 'all'. Returns { id, rowNumber, bill, scope, from,
+// split: null | { id, rowNumber, from }, pendingUpdated, loanLinkFailed? }. scope is null
+// when the amount didn't change.
 async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) {
   const b = body || {};
+  const scope = b.scope || (b.history === 'all' ? 'all' : 'from');
+  if (!['from', 'once', 'all'].includes(scope)) throw new ManageError('Pick when the new amount applies.');
   const ctx = await loadRegistry(sheets);
   const rowNumber = findRow(ctx, b.id);
   const row = ctx.values[rowNumber - 1] || [];
   checkUnchanged(ctx, rowNumber, b.expected);
   const id = tidy(row[ctx.header.findIndex((h) => key(h) === 'id')]);
-  const bill = cleanBill(b.bill, ctx);
+  const old = installmentRowFromCells(ctx.raw[rowNumber - 1] || []);
+  const bill = b.bill
+    ? cleanBill(b.bill, ctx, { blankStarts: !old.startDate })
+    : billFromRow(ctx, rowNumber, b.amount);
 
-  const dup = ctx.values.slice(1).find((r, i) => i + 2 !== rowNumber && r && key(r[COL.name]) === key(bill.name)
+  const dup = bill.starts && ctx.values.slice(1).find((r, i) => i + 2 !== rowNumber && r && key(r[COL.name]) === key(bill.name)
     && key(r[COL.sof]) === key(bill.sof) && cellMonth(r[COL.starts]) === bill.starts);
   if (dup) throw new ManageError(`${bill.name} on ${bill.sof} starting that month is already in the registry.`, 409);
 
   const keep = formulaCols(row);
-  const oldAmount = Math.round(Number(row[COL.amount]) || 0);
-  const active = row[COL.active] === true || key(row[COL.active]) === 'true';
+  const oldAmount = Math.round(old.amount);
+  const active = old.isActive;
+  const later = laterRows(ctx, rowNumber);
+  if (later.length && (!bill.ends || bill.ends >= later[0].starts)) {
+    throw new ManageError(`A new amount already starts in ${later[0].starts}. Change the end on that one.`);
+  }
+  const laterData = [];
+  if (tidy(old.name) !== bill.name || key(old.sof) !== key(bill.sof)) {
+    later.forEach((l) => laterData.push(...rowData(l.rowNumber, new Map([[COL.name, textCell(bill.name)], [COL.sof, bill.sof]]), { skipBlank: false })));
+  }
+  const inPlace = (amount) => [...laterData, ...rowData(rowNumber, billCells(ctx, { ...bill, amount }, { starts: bill.starts, ends: bill.ends, active }), { skipBlank: false, keep })];
 
-  // Amount from this month: split when the new amount would otherwise
-  // rewrite months already behind us.
-  let from = null;
-  if (bill.amount !== oldAmount && b.history !== 'all') {
-    from = await firstOpenMonth(id, bill.starts > today ? bill.starts : today);
-    if (from <= bill.starts || (bill.ends && from > bill.ends)) from = null; // nothing to keep, or nothing left
+  // An amount-only save at the usual amount still goes on: it undoes a one-off.
+  if (bill.amount === oldAmount && b.bill) {
+    await writeValues(sheets, ctx, inPlace(bill.amount));
+    return { id, rowNumber, bill, scope: null, from: null, split: null, pendingUpdated: 0 };
   }
 
-  if (!from) {
-    const cells = billCells(ctx, bill, { starts: bill.starts, ends: bill.ends, active });
-    await writeValues(sheets, ctx, rowData(rowNumber, cells, { skipBlank: false, keep }));
-    return { id, rowNumber, bill, split: null };
+  const { list, idCol } = await billTransactions(sheets, ctx, id);
+  // Which months are open is about the row as it was, within its new dates.
+  const span = { ...old, startDate: bill.starts ? new Date(`${bill.starts}-01T00:00:00Z`) : null, endDate: bill.ends ? new Date(`${bill.ends}-01T00:00:00Z`) : null };
+  const first = openMonths(span, list, today)[0] || null;
+
+  if (scope === 'all') {
+    const pending = autoInsertsFrom(old, list);
+    await writeValues(sheets, ctx, [...inPlace(bill.amount), ...autoInsertData(pending, bill.amount)]);
+    return { id, rowNumber, bill, scope, from: null, split: null, pendingUpdated: pending.length };
+  }
+
+  if (!first) throw new ManageError('Every payment of this bill is already made. Pick All months to correct the amount.');
+  const from = b.from === undefined || b.from === null || b.from === '' ? first : parseMonth(b.from);
+  if (!from) throw new ManageError('Pick when the new amount applies.');
+  if (from < first) throw new ManageError(`${from} has been paid or has passed since the page loaded. Reload and try again.`, 409);
+  if (bill.ends && from > bill.ends) throw new ManageError(`This bill ends in ${bill.ends}.`);
+
+  if (scope === 'once') {
+    const pending = autoInsertsFrom(old, list).filter((t) => occurrenceMonth(old, t) === from);
+    if (!pending.length) throw new ManageError(`The ${from} payment isn't in transactions yet, so there's nothing to change once.`, 409);
+    // A full edit still saves its other fields; the usual amount stays.
+    await writeValues(sheets, ctx, [...(b.bill ? inPlace(oldAmount) : []), ...autoInsertData(pending, bill.amount)]);
+    return { id, rowNumber, bill: { ...bill, amount: oldAmount }, once: bill.amount, scope, from, split: null, pendingUpdated: pending.length };
+  }
+
+  const pending = autoInsertsFrom(old, list, from);
+  if (bill.amount === oldAmount || (bill.starts && from <= bill.starts)) { // no earlier month to keep
+    await writeValues(sheets, ctx, [...inPlace(bill.amount), ...autoInsertData(pending, bill.amount)]);
+    return { id, rowNumber, bill, scope, from, split: null, pendingUpdated: pending.length };
   }
 
   // Old row: everything new except the amount, ending the month before.
@@ -451,8 +559,10 @@ async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) 
   const newCells = billCells(ctx, bill, { id: newId, starts: from, ends: bill.ends, active: true });
   const made = await makeRow(sheets, ctx);
   await writeValues(sheets, ctx, [
+    ...laterData,
     ...rowData(rowNumber, oldCells, { skipBlank: false, keep }),
     ...rowData(made.rowNumber, newCells, { skipBlank: true, formulas: made.formulas }),
+    ...autoInsertData(pending, bill.amount, idCol, newId),
   ]);
   // A loan repaid by this bill keeps its payments (api/_lib/loans.js). The
   // bill is already saved, so a failure here is only reported.
@@ -462,7 +572,7 @@ async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) 
   } catch (err) {
     loanLinkFailed = !err.setupNeeded; // no Steals tab: nothing to link
   }
-  return { id, rowNumber, bill, split: { id: newId, rowNumber: made.rowNumber, from }, loanLinkFailed };
+  return { id, rowNumber, bill, scope, from, split: { id: newId, rowNumber: made.rowNumber, from }, pendingUpdated: pending.length, loanLinkFailed };
 }
 
 // ── end ─────────────────────────────────────────────────────────────────────
@@ -484,9 +594,7 @@ async function endBill(sheets, body) {
   // Write Kind too: a row with none is read by Ends' year (2099 = bill), so
   // a real Ends would turn an old bill into an installment.
   const kindCol = ctx.colFor('Kind', true);
-  const onCard = (ctx.accounts.find((a) => key(a.name) === key(row[COL.sof])) || {}).credit;
-  const kindValue = normalizeBillKind(row[kindCol])
-    || (cellMonth(row[COL.ends]) && !endsMonthOf(row[COL.ends]) ? (onCard ? KIND_CARD_BILL : KIND_CASH_BILL) : KIND_INSTALLMENT);
+  const kindValue = kindOfRow(ctx, row);
   const cells = new Map([[kindCol, kindValue]]);
   const neverRan = starts && last < starts;
   if (neverRan) {
@@ -495,8 +603,21 @@ async function endBill(sheets, body) {
     cells.set(COL.ends, monthSerial(last));
     if (kindValue === KIND_INSTALLMENT && starts) cells.set(COL.months, monthsBetween(starts, last) + 1);
   }
-  await writeValues(sheets, ctx, rowData(rowNumber, cells, { skipBlank: false, keep: formulaCols(row) }));
-  return { id, rowNumber, endsMonth: neverRan ? null : last, active: !neverRan };
+  const later = laterRows(ctx, rowNumber);
+  const off = later.flatMap((l) => rowData(l.rowNumber, new Map([[COL.active, false]]), { skipBlank: false }));
+  await writeValues(sheets, ctx, [...rowData(rowNumber, cells, { skipBlank: false, keep: formulaCols(row) }), ...off]);
+  // Rows switched off before they ran repay nothing: off the loan, or its
+  // schedule would go on counting them (api/_lib/loans.js).
+  let loanLinkFailed = false;
+  if (later.length) {
+    const idCol = ctx.header.findIndex((h) => key(h) === 'id');
+    try {
+      await dropLoanBills(sheets, later.map((l) => tidy((ctx.values[l.rowNumber - 1] || [])[idCol])));
+    } catch (err) {
+      loanLinkFailed = !err.setupNeeded;
+    }
+  }
+  return { id, rowNumber, endsMonth: neverRan ? null : last, active: !neverRan, loanLinkFailed };
 }
 
 module.exports = {
