@@ -221,6 +221,54 @@ function matchAround(txnsByBill, r, date, today = null) {
   return { done, pending: pendingRows.length > 0, pendingRows, scheduled };
 }
 
+// A row InstallmentsBills.gs put in ahead of the due date and nobody has
+// confirmed, split or matched yet: only a forecast, so a new amount may
+// rewrite it. Anything else (a Pending bank email linked to the bill, a
+// split row) is a real charge and is never touched.
+function isAutoInsert(t) {
+  return !!t.isPending && t.type === 'Expense' && !t.isTransfer && !t.paymentId && !t.inboxId && !t.isReconciled
+    && /^auto-insert/i.test(String(t.notes || '').trim());
+}
+
+// The month ('YYYY-MM') of the occurrence a transaction is nearest to.
+const occurrenceMonth = (r, t) => monthOf(nearestCharge(t.date, r.dayOfMonth));
+
+// A bill's auto-insert rows for occurrences from `from` on (all: no `from`).
+// `list`: the bill's own transactions.
+function autoInsertsFrom(r, list, from = null) {
+  return list.filter((t) => t.date && isAutoInsert(t) && (!from || occurrenceMonth(r, t) >= from));
+}
+
+// The first `count` months a new amount can still apply to: from `from` on,
+// inside the row's Starts..Ends, with no real payment for that occurrence.
+// An auto-insert row doesn't count as paid: the auto-copy adds it up to a
+// month early, and counting it pushed every new amount a month too far.
+const OPEN_MONTHS_SCAN = 36;
+function openMonths(r, list, from, count = 1) {
+  const row = { ...r, dayOfMonth: r.dayOfMonth || 1 };
+  const real = list.filter((t) => t.date).map((t) => ({ ...t, isPending: isAutoInsert(t) }));
+  const starts = r.startDate ? monthOf(r.startDate) : null;
+  const ends = isOpenEndDate(r.endDate) ? null : monthOf(r.endDate);
+  const out = [];
+  let m = starts && starts > from ? starts : from;
+  for (let i = 0; i < OPEN_MONTHS_SCAN && out.length < count; i += 1, m = addMonths(m, 1)) {
+    if (ends && m > ends) break;
+    const [y, mm] = m.split('-').map(Number);
+    if (!assignedPayments(real, row, clampedDay(y, mm - 1, row.dayOfMonth)).length) out.push(m);
+  }
+  return out;
+}
+
+// The row that carries `r` on with a new amount: same name and account,
+// starting the month after `r` ends (what updateBill() writes).
+function continuationOf(r, rows) {
+  if (isOpenEndDate(r.endDate)) return null;
+  const next = addMonths(monthOf(r.endDate), 1);
+  return rows.find((x) => x !== r && x.isActive && x.startDate && monthOf(x.startDate) === next
+    && sameName(x.name, r.name) && sameName(x.sof, r.sof)
+    && (x.kind === KIND_INSTALLMENT) === (r.kind === KIND_INSTALLMENT)) || null;
+}
+
 // A Pending row in the shape /api/transactions-list returns, so the page can
 // hand it straight to TransactionForm.open() as an edit.
 function editableTxn(t) {
@@ -272,7 +320,7 @@ function baseItem(r, thisMonth) {
   return item;
 }
 
-function withPayment(item, r, match) {
+function withPayment(item, r, match, due) {
   if (match.done.length) {
     const paid = match.done.reduce((s, t) => s + (Number(t.amount) || 0), 0);
     item.paidAmount = paid;
@@ -281,6 +329,12 @@ function withPayment(item, r, match) {
   } else {
     item.awaitingConfirm = match.pending;
     if (match.pendingRows && match.pendingRows.length) item.payTxn = editableTxn(match.pendingRows[0]);
+    // A one-off amount for this payment sits on its auto-insert row.
+    const auto = (match.pendingRows || []).find((t) => isAutoInsert(t) && +nearestCharge(t.date, r.dayOfMonth) === +due);
+    if (auto && auto.amount > 0 && Math.abs(auto.amount - r.amount) >= MISMATCH_TOLERANCE) {
+      item.usualAmount = r.amount;
+      item.amount = auto.amount;
+    }
     if (match.scheduled && match.scheduled.length) {
       // Dated ahead: Pay opens that row (dated today) rather than adding a
       // second payment; a still-Pending row, if any, takes precedence.
@@ -434,7 +488,7 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
   cashRows.forEach((r) => {
     const due = r.dayOfMonth ? dueDateInCycle(r.dayOfMonth, cycle) : null;
     if (!due || !countsInMonth(r, monthOf(due), c)) return;
-    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(c.txnsByBill, r, due, c.today));
+    const item = withPayment(baseItem(r, monthOf(due)), r, matchAround(c.txnsByBill, r, due, c.today), due);
     item.type = 'bill';
     item.dueDate = iso(due);
     item.status = dueStatus(due, today, item.paidAmount !== undefined);
@@ -626,11 +680,41 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
     const item = baseItem(r, thisMonth);
     const list = r.id ? ctx.txnsByBill.get(String(r.id).trim().toUpperCase()) || [] : [];
     item.lastCharged = list.reduce((m, t) => { const x = monthOf(t.date); return !m || x > m ? x : m; }, null);
+    // For the amount choices: the next two months without a payment, and
+    // whether the first one's auto-insert row is there to hold a one-off.
+    item.openMonths = openMonths(r, list, thisMonth, 2);
+    item.canOnce = !!item.openMonths.length && autoInsertsFrom(r, list).some((t) => occurrenceMonth(r, t) === item.openMonths[0]);
     return item;
   };
-  const fromCash = cashRows.filter(listed).map(commitmentItem).sort(byDay);
+  // A changed amount is two registry rows but one bill: the later row hangs
+  // off the current one as `next`. The figures shown (last month, payments,
+  // what's left) cover both; rowEndsMonth / rowTotalMonths keep the row's
+  // own, which edits need.
+  const asBills = (rows) => {
+    const list = rows.filter(listed);
+    const items = new Map(list.map((r) => [r, commitmentItem(r)]));
+    const later = new Set();
+    list.slice().sort((a, b) => (a.startDate || 0) - (b.startDate || 0)).reverse().forEach((r) => {
+      const cont = continuationOf(r, list);
+      if (!cont || later.has(cont)) return;
+      later.add(cont);
+      const item = items.get(r);
+      const n = items.get(cont);
+      item.next = n;
+      item.rowEndsMonth = item.endsMonth;
+      item.endsMonth = n.endsMonth;
+      if (r.kind === KIND_INSTALLMENT) {
+        item.rowTotalMonths = item.totalMonths;
+        item.totalMonths = (item.totalMonths || 0) + (n.totalMonths || 0);
+        item.paymentsLeft = (item.paymentsLeft || 0) + (n.paymentsLeft || 0);
+        item.remainingTotal = (item.remainingTotal || 0) + (n.remainingTotal || 0);
+      }
+    });
+    return list.filter((r) => !later.has(r)).map((r) => items.get(r)).sort(byDay);
+  };
+  const fromCash = asBills(cashRows);
   const onCards = cards.map((card) => {
-    const items = rowsOnCard(card).filter(listed).map(commitmentItem).sort(byDay);
+    const items = asBills(rowsOnCard(card));
     return {
       card: card.name,
       statementDueDay: card.statementDueDay,
@@ -674,10 +758,15 @@ function buildBillsPage({ registry, txns, accounts, salary, today, cycleOffset =
     if (!counts(r, monthOf(r.endDate))) return; // e.g. an installment missing Starts, or switched off early
     const ends = lastPaidMonth(r);
     if (ends < thisMonth || ends > horizon) return;
+    // Carried on at a new amount: only a decrease frees anything, and only
+    // the difference (no id: the bill itself doesn't end).
+    const cont = continuationOf(r, registry);
+    const amount = cont ? r.amount - cont.amount : r.amount;
+    if (cont && amount <= 0) return;
     if (!groups.has(ends)) groups.set(ends, { endsMonth: ends, freedFrom: addMonths(ends, 1), amount: 0, items: [] });
     const g = groups.get(ends);
-    g.amount += r.amount;
-    g.items.push({ id: r.id, name: r.name, kind: r.kind, sof: r.sof, amount: r.amount });
+    g.amount += amount;
+    g.items.push({ id: cont ? null : r.id, name: r.name, kind: r.kind, sof: r.sof, amount, lower: !!cont });
   });
   let freed = 0;
   const dropOff = Array.from(groups.values())
@@ -712,6 +801,10 @@ module.exports = {
   buildCycle,
   dueDateInCycle,
   statementLag,
+  openMonths,
+  autoInsertsFrom,
+  occurrenceMonth,
+  continuationOf,
   paidOffFor,
   paidOffKey,
   buildBillsPage,
