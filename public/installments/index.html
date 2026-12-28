@@ -337,7 +337,13 @@
   .pk-sheet .pk-two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pk-sheet .pk-two .pk-input { min-width: 0; }
   #commitments li.tappable { cursor: pointer; }
-  .pk-check { display: flex; align-items: center; gap: 8px; margin: -4px 0 12px; color: var(--muted); font-size: 0.85rem; }
+  /* When a new amount applies (both edit sheets). */
+  .ib-when[hidden] { display: none; }
+  .ib-when small { min-height: 1.2em; }
+  .ib-later { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; margin: 0 0 14px; padding: 8px 14px; background: var(--bg); border: none; border-radius: 12px; color: var(--text); font: inherit; font-size: 0.85rem; text-align: left; cursor: pointer; }
+  .ib-later span:last-child { color: var(--muted); }
+  /* An amount you can tap to change. */
+  .amt-edit { background: none; border: none; margin: -8px 0; padding: 8px 0; color: inherit; font: inherit; white-space: nowrap; cursor: pointer; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
   /* Installment progress (Commitments): grey while 3+ payments are left,
      green for the last two (same rule as Outlook's Almost there rings). */
   .ib-prog { display: block; height: 4px; border-radius: 999px; background: var(--track); overflow: hidden; margin-top: 6px; max-width: 220px; }
@@ -673,6 +679,14 @@
       return `<span class="w${i.status === 'due-soon' ? ' soon' : ''}">in ${d}d</span>`;
     }
 
+    // A bill's amount, tappable to change it (not on past cycles, statements
+    // or bills no longer on Commitments).
+    function amountHtml(i, amount) {
+      const can = i.id && cycleWhen !== 'past' && commitmentsById.has(i.id);
+      if (!can) return esc(formatIDR(amount));
+      return `<button type="button" class="amt-edit" data-amount-of="${esc(i.id)}"${i.usualAmount || i.status === 'inserted' ? ` data-shown="${esc(String(amount))}"` : ''} data-month="${esc(String(i.dueDate || i.chargeDate || '').slice(0, 7))}" aria-label="Change ${esc(i.name)}, ${esc(formatIDR(amount))}">${esc(formatIDR(amount))}</button>`;
+    }
+
     function cycleRow(i) {
       const key = pickKey(i);
       const paid = i.status === 'paid';
@@ -689,13 +703,14 @@
         meta = [MONTHS[Number(String(i.statementMonth).slice(5)) - 1], i.estimated ? `closes ${dm(i.closeDate)}` : '',
           n ? `${n} bill${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
         if (!paid && i.paidAmount) flags.push(`${formatIDR(i.paidAmount)} of ${formatIDR(i.amount)} paid so far`);
-        const lines = (i.contents || []).map((c) => `<div><span>${esc(c.name)}${c.status === 'expected' ? ' <span class="x">· expected</span>' : ''}</span><span>${esc(formatIDR(c.onStatement !== undefined ? c.onStatement : c.amount))}</span></div>`);
+        const lines = (i.contents || []).map((c) => `<div><span>${esc(c.name)}${c.status === 'expected' ? ' <span class="x">· expected</span>' : ''}</span><span>${amountHtml(c, c.onStatement !== undefined ? c.onStatement : c.amount)}</span></div>`);
         if (i.estimated) lines.unshift(`<div><span class="x">Charged so far</span><span>${esc(formatIDR(i.chargedSoFar))}</span></div>`);
         if (lines.length) inside = `<div class="cy-inside"${cycleOpen.has(key) ? '' : ' hidden'}>${lines.join('')}</div>`;
       } else {
         title = i.name;
         tag = '<span class="tag cash">Cash</span>';
         meta = [i.sof, installmentMeta(i)].filter(Boolean).join(' · ');
+        if (i.usualAmount) meta += ` · usually ${formatIDR(i.usualAmount)}`;
         if (i.mismatch) flags.push(`Paid ${formatIDR(i.paidAmount)}, registry says ${formatIDR(i.amount)}`);
         if (i.scheduledDate) flags.push(`Payment scheduled ${dm(i.scheduledDate)}`);
       }
@@ -712,7 +727,7 @@
         <div class="cy-main">${lead}${dateBlock}
           <div class="cy-n"><div class="cy-name">${tag}<span class="n">${esc(title)}</span></div></div>
           <div class="cy-m">${metaHtml}${flags.map((f) => `<div class="flag">${esc(f)}</div>`).join('')}</div>
-          <div class="cy-a">${i.estimated && !paid ? '~' : ''}${esc(formatIDR(shownAmount(i)))}</div>
+          <div class="cy-a">${i.estimated && !paid ? '~' : ''}${amountHtml(i, shownAmount(i))}</div>
           <div class="cy-w">${whenTag(i)}</div><div class="cy-p">${payButton(i)}</div>
         </div>${inside}</div>`;
     }
@@ -846,6 +861,12 @@
       savePicks(cycleStart, [...picked]);
     }
     document.getElementById('cycle-list').addEventListener('click', (e) => {
+      const amt = e.target.closest('[data-amount-of]');
+      if (amt) {
+        const item = commitmentsById.get(amt.dataset.amountOf);
+        if (item) openAmountSheet(item, amt.dataset.month, Number(amt.dataset.shown) || item.amount);
+        return;
+      }
       const tick = e.target.closest('[data-pick]');
       if (tick) {
         const on = tick.getAttribute('aria-checked') !== 'true';
@@ -1038,9 +1059,10 @@
       const meta = [i.dayOfMonth ? `day ${i.dayOfMonth}` : 'no day set', i.startsMonth ? `starts ${monthLabel(i.startsMonth)}` : '', installmentMeta(i),
         i.endsMonth ? `ends ${monthLabel(i.endsMonth)}` : '',
         i.remainingTotal !== null && i.remainingTotal !== undefined ? `${formatIDR(i.remainingTotal)} left` : ''].filter(Boolean).join(' · ');
-      if (i.id) commitmentsById.set(i.id, i);
+      for (let x = i; x; x = x.next) if (x.id) commitmentsById.set(x.id, x);
+      const next = i.next ? `<div class="meta">${esc(formatIDR(i.next.amount))} from ${esc(monthLabel(i.next.startsMonth || i.next.start))}</div>` : '';
       return `<li${i.id ? ` data-bill-id="${esc(i.id)}" class="tappable"` : ''}><div class="row"><div><div class="name">${esc(i.name)}${lastPill(i)}</div><div class="meta">${esc(i.kind)} · ${esc(meta)}</div>${installmentBar(i)}</div>
-        <div class="right"><div class="amt">${formatIDR(i.amount)}</div></div></div></li>`;
+        <div class="right"><div class="amt">${formatIDR(i.amount)}</div>${next}</div></div></li>`;
     }
 
     function statementHistory(list) {
@@ -1158,7 +1180,7 @@
     }
     function nextDrop(g, today) {
       const days = Math.max(0, daysUntil(today, g.freedFrom));
-      const what = g.items.length === 1 ? `${g.items[0].name} ends` : `${g.items.length} installments end`;
+      const what = g.items.length === 1 ? `${g.items[0].name} ${g.items[0].lower ? 'gets lower' : 'ends'}` : `${g.items.length} installments end`;
       return `<div class="ol-next"><div><div class="k">Next drop · ${esc(MONTHS[Number(g.freedFrom.slice(5)) - 1])}</div>
         <div class="w">${esc(what)} · −${esc(short(g.amount))}/mo</div></div>
         <div class="d"><b>${days}</b><span>day${days === 1 ? '' : 's'}</span></div></div>`;
@@ -1452,8 +1474,8 @@
         cycleCache = new Map([[p.cycle.offset, p.cycle]]);
         cycleRequest += 1;
         renderNotices(p);
+        renderCommitments(p.commitments); // first: the cycle's amounts look bills up
         renderCycle(p.cycle);
-        renderCommitments(p.commitments);
         renderOutlook(p);
         renderPaidOff(p.outlook.paidOff, p.today);
         // ?celebrate=<key>[,<key>…] (Home's banner, the paid-off push) plays those;
@@ -1476,8 +1498,8 @@
     // (rules in api/_lib/bills-write.js). Card bills list credit cards only,
     // cash bills everything else, installments any account. Edits send what
     // the page showed (`expected`) so a row changed in the sheet meanwhile is
-    // refused rather than overwritten. A new amount applies from this month
-    // unless "Fix past months too" is ticked.
+    // refused rather than overwritten. A new amount asks when it applies
+    // (whenChoices): from the first month not paid yet by default.
     const KINDS = ['Cash bill', 'Card bill', 'Installment'];
     let formData = null; // { accounts, categories }, loaded on first open
     const commitmentsById = new Map(); // id -> commitments item, per render
@@ -1508,6 +1530,107 @@
       return (by - ay) * 12 + (bm - am);
     }
 
+    // When a new amount applies. Months come from the server's openMonths:
+    // the first two without a payment. `month` (the cycle row tapped) takes
+    // the second slot when it's later than the first. "Only" needs the
+    // payment's auto-insert row to hold the one-off amount.
+    function whenChoices(item, month) {
+      const mon = (ym) => MONTHS[Number(ym.slice(5)) - 1];
+      const first = item.openMonths[0];
+      const ends = rowEnds(item);
+      const second = month && first && month > first && (!ends || month <= ends) ? month : item.openMonths[1];
+      const old = formatIDR(item.amount);
+      const list = [first, second].filter(Boolean).map((m) => ({
+        scope: 'from', from: m, label: `From ${mon(m)}`,
+        hint: item.start && m <= item.start ? '' : `${old} until ${PageKit.monthLabel(plusMonths(m, -1))}`,
+      }));
+      if (first && item.canOnce) list.push({ scope: 'once', from: first, label: `Only ${mon(first)}`, hint: ends === first ? '' : `${old} from ${PageKit.monthLabel(plusMonths(first, 1))}` });
+      if (!(first && item.start && first <= item.start)) list.push({ scope: 'all', label: 'All months', hint: `${old} replaced everywhere` });
+      const at = list.findIndex((c) => c.scope === 'from' && c.from === month);
+      return { list, at: Math.max(0, at) };
+    }
+    function whenHtml(choices) {
+      const { esc: e } = PageKit;
+      return `<div class="pk-field ib-when" id="ib-when" hidden><span>Applies</span>
+        <div class="pk-seg" role="radiogroup" aria-label="Applies">${choices.list.map((c, k) => `<button type="button" role="radio" data-when="${k}" aria-checked="${k === choices.at}">${e(c.label)}</button>`).join('')}</div>
+        <small id="ib-when-hint"></small></div>`;
+    }
+    // Shows the choices once the amount differs. Returns () => { scope, from }.
+    function wireWhen(el, current, choices) {
+      const box = el.querySelector('#ib-when');
+      let at = choices.at;
+      const show = () => {
+        box.querySelectorAll('[data-when]').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.when) === at)));
+        box.querySelector('#ib-when-hint').textContent = choices.list[at].hint;
+      };
+      box.querySelectorAll('[data-when]').forEach((b) => b.addEventListener('click', () => { at = Number(b.dataset.when); show(); }));
+      const input = el.querySelector('#ib-amount');
+      const toggle = () => {
+        const n = Number(PageKit.digits(input.value));
+        box.hidden = !n || n === Number(current);
+      };
+      input.addEventListener('input', toggle);
+      show();
+      return () => ({ scope: choices.list[at].scope, from: choices.list[at].from });
+    }
+    // The registry row's own last month / payments (a bill with a new amount
+    // coming shows both rows' together).
+    function rowEnds(item) { return item.rowEndsMonth !== undefined ? item.rowEndsMonth : item.endsMonth; }
+    function expectedOf(item) {
+      return { name: item.name, sof: item.sof, amount: item.amount, starts: item.start, ends: rowEnds(item), dayOfMonth: item.dayOfMonth };
+    }
+    function savedText(r) {
+      const on = r.from ? PageKit.monthLabel(r.from) : '';
+      if (r.scope === 'once') return `${formatIDR(r.once)} for ${on} only`;
+      if (r.scope === 'from') return `${formatIDR(r.bill.amount)} from ${on}`;
+      return `Saved ${r.bill.name}`;
+    }
+    // A new amount moves the bill to a new ID: its ticks go with it.
+    function movePicks(r) {
+      if (!r.split) return;
+      const moved = [...picked].map((k) => {
+        const m = /^b:(.+)\|(\d{4}-\d{2})-\d{2}$/.exec(k);
+        return m && m[1] === r.id && m[2] >= r.split.from ? k.replace(m[1], r.split.id) : k;
+      });
+      picked = new Set(moved);
+      savePicks(cycleStart, moved);
+    }
+
+    // Tap an amount in Cycle: just the amount and when it applies.
+    // `shown` is what this payment is set to: a one-off differs from the
+    // bill's usual amount, and starts on "Only".
+    function openAmountSheet(item, month, shown) {
+      const { esc: e, sheet } = PageKit;
+      const choices = whenChoices(item, month);
+      if (shown !== item.amount && month === item.openMonths[0]) {
+        const k = choices.list.findIndex((c) => c.scope === 'once');
+        if (k >= 0) choices.at = k;
+      }
+      sheet.open(`
+        <h2 id="pk-sheet-title">${e(item.name)}</h2>
+        <label class="pk-field"><span>Amount / month</span><input class="pk-input" id="ib-amount" inputmode="numeric" data-amount value="${e(PageKit.fmtAmount(String(shown)))}" /></label>
+        ${whenHtml(choices)}
+        <div class="pk-form-error" role="alert"></div>
+        <div class="pk-actions"><button type="button" class="pk-btn ghost" id="ib-full">Edit bill</button><span class="grow"></span>
+          <button type="button" class="pk-btn ghost" data-close>Cancel</button>
+          <button type="button" class="pk-btn primary" id="ib-save">Save</button>
+        </div>`, '#ib-amount');
+      const el = sheet.el;
+      el.querySelector('#ib-amount').select();
+      const when = wireWhen(el, shown, choices);
+      el.querySelector('#ib-full').addEventListener('click', () => openBillSheet(item));
+      const save = el.querySelector('#ib-save');
+      save.addEventListener('click', () => sheet.busy(save, async () => {
+        const amount = PageKit.digits(sheet.val('#ib-amount'));
+        if (Number(amount) === Number(shown)) { sheet.close(); return; }
+        const r = await PageKit.postJson('/api/installments-summary?action=bill-update', { id: item.id, expected: expectedOf(item), amount, ...when() });
+        movePicks(r);
+        sheet.close();
+        PageKit.toast(savedText(r));
+        load();
+      }));
+    }
+
     // item: a Commitments item to edit, or null to add.
     async function openBillSheet(item) {
       const { esc: e, sheet } = PageKit;
@@ -1518,7 +1641,8 @@
       let kind = KINDS[0];
       if (editing) kind = KINDS.includes(item.kind) ? item.kind : (isCredit(item.sof) ? 'Card bill' : 'Cash bill');
       const payments = editing && item.kind === 'Installment'
-        ? (item.totalMonths || (item.start && item.endsMonth ? monthsFromTo(item.start, item.endsMonth) + 1 : '')) : '';
+        ? (item.start && rowEnds(item) ? monthsFromTo(item.start, rowEnds(item)) + 1 : '') : '';
+      const choices = editing ? whenChoices(item) : null;
 
       const groups = [];
       const byGroup = {};
@@ -1536,11 +1660,12 @@
           <label class="pk-field"><span>Amount / month</span><input class="pk-input" id="ib-amount" inputmode="numeric" data-amount placeholder="0" value="${editing ? e(fmt(item.amount)) : ''}" /></label>
           <label class="pk-field"><span>Day of month</span><input class="pk-input" id="ib-day" type="number" inputmode="numeric" min="1" max="31" value="${editing && item.dayOfMonth ? item.dayOfMonth : ''}" /></label>
         </div>
-        ${editing ? '<label class="pk-check" id="ib-history-field" hidden><input type="checkbox" id="ib-history" /> <span>Fix past months too</span></label>' : ''}
+        ${editing ? whenHtml(choices) : ''}
+        ${editing && item.next ? `<button type="button" class="ib-later" id="ib-next"><span>From ${e(PageKit.monthLabel(item.next.start))}: ${e(formatIDR(item.next.amount))}</span><span>Edit</span></button>` : ''}
         <label class="pk-field"><span>Paid from</span><select class="pk-input" id="ib-sof"></select></label>
         <div class="pk-two">
           <label class="pk-field"><span>Starts</span><input class="pk-input" id="ib-starts" type="month" value="${editing ? e(item.start || '') : thisMonth()}" /></label>
-          <label class="pk-field" id="ib-ends-field"><span>Ends</span><input class="pk-input" id="ib-ends" type="month" value="${editing && item.kind !== 'Installment' ? e(item.endsMonth || '') : ''}" /><small>Optional</small></label>
+          <label class="pk-field" id="ib-ends-field"><span>Ends</span><input class="pk-input" id="ib-ends" type="month" value="${editing && item.kind !== 'Installment' ? e(rowEnds(item) || '') : ''}" /><small>Optional</small></label>
           <label class="pk-field" id="ib-payments-field" hidden><span>Payments</span><input class="pk-input" id="ib-payments" type="number" inputmode="numeric" min="1" max="120" placeholder="12" value="${payments}" /><small id="ib-last"></small></label>
         </div>
         <label class="pk-field"><span>Category</span><select class="pk-input" id="ib-category">${catOptions}</select></label>
@@ -1592,15 +1717,9 @@
       el.querySelector('#ib-starts').addEventListener('input', showLast);
       setKind(kind);
 
-      const expected = editing ? {
-        name: item.name, sof: item.sof, amount: item.amount, starts: item.start, ends: item.endsMonth, dayOfMonth: item.dayOfMonth,
-      } : null;
-      if (editing) {
-        const hist = el.querySelector('#ib-history-field');
-        el.querySelector('#ib-amount').addEventListener('input', () => {
-          hist.hidden = Number(PageKit.digits(sheet.val('#ib-amount'))) === Number(item.amount);
-        });
-      }
+      const expected = editing ? expectedOf(item) : null;
+      const when = editing ? wireWhen(el, item.amount, choices) : null;
+      if (editing && item.next) el.querySelector('#ib-next').addEventListener('click', () => openBillSheet(item.next));
 
       const save = el.querySelector('#ib-save');
       save.addEventListener('click', () => sheet.busy(save, async () => {
@@ -1620,9 +1739,10 @@
         let msg;
         if (editing) {
           const body = { id: item.id, expected, bill };
-          if (el.querySelector('#ib-history').checked) body.history = 'all';
+          if (Number(bill.amount) !== Number(item.amount)) Object.assign(body, when());
           const r = await PageKit.postJson('/api/installments-summary?action=bill-update', body);
-          msg = r.split ? `New amount from ${PageKit.monthLabel(r.split.from)} (${r.split.id})` : `Saved ${r.bill.name}`;
+          movePicks(r);
+          msg = savedText(r);
         } else {
           const r = await PageKit.postJson('/api/installments-summary?action=bill-add', { bill });
           msg = `Added ${r.bill.name} (${r.id})`;
@@ -1641,7 +1761,7 @@
       el.querySelector('#ib-end-open').addEventListener('click', () => {
         const now = thisMonth();
         let last = item.lastCharged && item.lastCharged >= now ? item.lastCharged : plusMonths(now, -1);
-        if (item.endsMonth && last > item.endsMonth) last = item.endsMonth;
+        if (rowEnds(item) && last > rowEnds(item)) last = rowEnds(item);
         el.querySelector('#ib-end-month').value = last;
         main.hidden = true;
         endBox.hidden = false;
@@ -1675,7 +1795,8 @@
       const li = ev.target.closest('li[data-bill-id]');
       if (!li || ev.target.closest('details')) return;
       const item = commitmentsById.get(li.dataset.billId);
-      if (item) openBillSheet(item);
+      // Paid up at the old amount: what's left to edit is the next one.
+      if (item) openBillSheet(item.next && !item.openMonths.length ? item.next : item);
     });
 
     TransactionForm.mount(document.getElementById('txf-root'), {
