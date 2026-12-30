@@ -428,6 +428,11 @@
       if (btn) btn.style.display = isAvailable(action) ? '' : 'none';
     });
 
+    // The selection changed under an open input / choices row and its action
+    // no longer applies: back to the buttons.
+    const pending = state.options.actions.find((x) => x.key === state.pendingAction);
+    if (pending && !isAvailable(pending)) closeInputRow();
+
     // Net total across every selected row -- expenses and income negate
     // each other (issue #78) rather than summing absolute values, so a
     // selection with one +100k income and one -40k expense reads as a net
