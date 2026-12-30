@@ -45,7 +45,7 @@
 
 const { activeInMonth, inDateRange, committedInMonth, isOpenEndDate, monthOf, addMonths, totalMonths, installmentNumber,
   KIND_INSTALLMENT } = require('./bills');
-const { statementsFor, isCreditCardType, STATEMENT_CLOSE_DAY, STATUS_OPEN, STATUS_BILLED, STATUS_PAID } = require('./statements');
+const { statementsFor, isCreditCardType, isCovered, STATEMENT_CLOSE_DAY, STATUS_OPEN, STATUS_BILLED, STATUS_PAID } = require('./statements');
 
 const PAYROLL_DAY = 25;
 const DUE_SOON_DAYS = 3;
@@ -190,7 +190,7 @@ function assignedPayments(list, r, date) {
       }
       if (!cands.length) return;
       cands.sort((a, b) => Math.abs(t.date - occ[a]) - Math.abs(t.date - occ[b]) || a - b);
-      const open = cands.find((i) => paid[i] < r.amount - MISMATCH_TOLERANCE);
+      const open = cands.find((i) => !isCovered(paid[i], r.amount));
       const i = open !== undefined ? open : cands[0];
       paid[i] += Number(t.amount) || 0;
       got[i].push(t);
@@ -325,7 +325,8 @@ function withPayment(item, r, match, due) {
     const paid = match.done.reduce((s, t) => s + (Number(t.amount) || 0), 0);
     item.paidAmount = paid;
     item.paidDate = iso(match.done.map((t) => t.date).sort((a, b) => b - a)[0]);
-    item.mismatch = Math.abs(paid - r.amount) >= MISMATCH_TOLERANCE;
+    // Short by a few rupiah is just paid (isCovered); overpaid still shows.
+    item.mismatch = !isCovered(paid, r.amount) || paid - r.amount >= MISMATCH_TOLERANCE;
   } else {
     item.awaitingConfirm = match.pending;
     if (match.pendingRows && match.pendingRows.length) item.payTxn = editableTxn(match.pendingRows[0]);
@@ -538,7 +539,7 @@ function buildCycle({ registry, txns, accounts, today, offset = 0, ctx = null })
         expectedAmount: isOpen ? expectedAmount : undefined,
         estimated,
         paidAmount: s.paid,
-        remaining: Math.max(0, Math.round((amount - s.paid) * 100) / 100),
+        remaining: s.status === STATUS_PAID ? 0 : Math.max(0, Math.round((amount - s.paid) * 100) / 100),
         dueDate: s.dueDate,
         closeDate: s.closeDate,
         status: s.status === STATUS_PAID ? STATUS_PAID_ITEM

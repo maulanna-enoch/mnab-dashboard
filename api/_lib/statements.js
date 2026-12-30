@@ -15,9 +15,10 @@
 //   payments = C's Transfer Income legs with Month = M
 //   amount   = charges, paid = payments
 // The statement closes on the 12th of M. Before that it's still "open";
-// after it, it's "billed" until payments cover it (paid >= amount - 0.5,
-// the project's whole-statement-only rule), then "paid". An amount of 0.5
-// or less after closing is "none" (nothing owed, or the card is in credit).
+// after it, it's "billed" until payments cover it (isCovered(): in full, or
+// short by less than UNDERPAID_LENIENCY), then "paid" with nothing
+// remaining. An amount of 0.5 or less after closing is "none" (nothing
+// owed, or the card is in credit).
 //
 // The due date comes from an optional "Statement Due Day" column on
 // Accounts (a day of month, typed by hand): the first such day after the
@@ -30,6 +31,9 @@
 
 const STATEMENT_CLOSE_DAY = 12;
 const PAID_TOLERANCE = 0.5;
+// A bill or statement short by less than this many rupiah counts as paid,
+// once something has actually been paid. Also used by bills-page.js.
+const UNDERPAID_LENIENCY = 10;
 
 const STATUS_OPEN = 'open';
 const STATUS_BILLED = 'billed';
@@ -86,6 +90,12 @@ function round2(n) {
   return Math.round(n * 100) / 100;
 }
 
+// Do payments adding up to `paid` settle `amount`?
+function isCovered(paid, amount) {
+  const short = round2(amount - paid);
+  return short <= PAID_TOLERANCE || (paid > 0 && short < UNDERPAID_LENIENCY);
+}
+
 // One card's statement for one month. `today` is a Jakarta-day Date.
 function statementFor(rows, { card, month, today, dueDay = null }) {
   let charges = 0;
@@ -110,7 +120,7 @@ function statementFor(rows, { card, month, today, dueDay = null }) {
   let status;
   if (today <= closeDate) status = STATUS_OPEN;
   else if (amount <= PAID_TOLERANCE) status = STATUS_NONE;
-  else if (paid >= amount - PAID_TOLERANCE) status = STATUS_PAID;
+  else if (isCovered(paid, amount)) status = STATUS_PAID;
   else status = STATUS_BILLED;
 
   return {
@@ -118,7 +128,7 @@ function statementFor(rows, { card, month, today, dueDay = null }) {
     month,
     amount,
     paid,
-    remaining: round2(Math.max(0, amount - paid)),
+    remaining: status === STATUS_PAID ? 0 : round2(Math.max(0, amount - paid)),
     status,
     closeDate: isoDay(closeDate),
     dueDate: dueDate ? isoDay(dueDate) : null,
@@ -148,6 +158,7 @@ module.exports = {
   STATUS_PAID,
   STATUS_NONE,
   isCreditCardType,
+  isCovered,
   dueDateFor,
   shiftMonthKey,
   statementFor,
