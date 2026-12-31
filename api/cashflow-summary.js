@@ -112,6 +112,7 @@ const {
   fetchStealsRows,
   fetchStealsLog,
   fetchTransactionSteals,
+  fetchInstallmentRows,
   fetchBudgetContext,
   saveSetting,
   getWriteSheetsClient,
@@ -126,6 +127,8 @@ const { computeAllowance, MAX_BACK: ALLOWANCE_MAX_BACK } = require('./_lib/allow
 const manage = require('./_lib/manage');
 const steals = require('./_lib/steals');
 const { withTransactionSteals } = require('./_lib/txn-steals');
+const { applyLoans, isLoanType, parseBillIds, chargeDates, LOAN_TYPES } = require('./_lib/loans');
+const { KIND_INSTALLMENT } = require('./_lib/bills');
 const widget = require('./_lib/widget');
 
 async function actionSettings(req, res) {
@@ -166,6 +169,19 @@ async function actionSettingsSave(req, res) {
   }
 }
 
+// The Steals form's list of installments a loan can be linked to: the ones
+// still running, plus any a loan already has. `loanRow` = that loan's row.
+function loanInstallments(billRows, logRows, today) {
+  const taken = new Map();
+  logRows.filter((r) => isLoanType(r.type) && String(r.direction).toLowerCase() === 'steal')
+    .forEach((r) => parseBillIds(r.billId).forEach((id) => taken.set(id, r.rowNumber)));
+  return billRows.filter((b) => b.id && b.kind === KIND_INSTALLMENT).map((b) => {
+    const dates = chargeDates(b);
+    const id = String(b.id).toUpperCase();
+    return { id, name: b.name, sof: b.sof, amount: b.amount, active: b.isActive, dates, loanRow: taken.get(id) || null };
+  }).filter((b) => b.dates.length && (b.loanRow || (b.active && b.dates[b.dates.length - 1] >= today)));
+}
+
 async function actionSteals(req, res) {
   const q = req.query || {};
   if (q.date && !/^\d{4}-\d{2}-\d{2}$/.test(String(q.date))) {
@@ -173,7 +189,7 @@ async function actionSteals(req, res) {
     return;
   }
   const today = q.date ? String(q.date) : isoFromDay(jakartaToday());
-  const [stealLog, { values }, txSteals] = await Promise.all([fetchStealsLog(), fetchSettings(), fetchTransactionSteals()]);
+  const [stealLog, { values }, txSteals, billRows] = await Promise.all([fetchStealsLog(), fetchSettings(), fetchTransactionSteals(), fetchInstallmentRows()]);
   // Flagged transactions (api/_lib/txn-steals.js) join the log as steals.
   const log = stealLog || (txSteals.length ? { rows: [], columns: {} } : null);
   if (log) log.rows = log.rows.concat(txSteals);
@@ -183,6 +199,8 @@ async function actionSteals(req, res) {
     types: steals.STEAL_TYPES,
     directions: steals.STEAL_DIRECTIONS,
     reserveTypes: steals.RESERVE_TYPES,
+    loanTypes: LOAN_TYPES,
+    installments: loanInstallments(billRows, stealLog ? stealLog.rows : [], today),
     holeStartDate: values.hole_start_date || null,
     updatedAt: new Date().toISOString(),
   };
@@ -190,14 +208,19 @@ async function actionSteals(req, res) {
     res.status(200).json({ ...base, tabFound: false, rows: [], columns: {}, summary: null, sources: [] });
     return;
   }
+  // Loans: their installments become paybacks (api/_lib/loans.js).
+  const state = applyLoans(log.rows, billRows, { today });
   const opts = { today, startDate: values.hole_start_date || null };
   const sources = [...new Set(log.rows.map((r) => r.source).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   res.status(200).json({
     ...base,
     tabFound: true,
     columns: log.columns,
-    rows: steals.registryRows(log.rows, opts),
-    summary: steals.summarizeSteals(log.rows, opts),
+    rows: steals.registryRows(state.rows, opts),
+    loans: state.loans,
+    unlinkedLoans: state.unlinked,
+    loanWarnings: state.warnings,
+    summary: steals.summarizeSteals(state.rows, opts),
     sources,
   });
 }
@@ -351,8 +374,8 @@ async function actionDebt(req, res) {
     fetchStealsRows(),
   ]);
   // Flagged transactions are steals too (api/_lib/txn-steals.js).
-  const stealsRows = withTransactionSteals(logRows, ctx.stealRows);
   const { settings: values, settingsWarnings, rows: txRows, billRows, isCardRow, dayToDayFor } = ctx;
+  const { rows: stealsRows, loans, warnings: loanWarnings } = applyLoans(withTransactionSteals(logRows, ctx.stealRows), billRows, { today });
 
   let week = null;
   try {
@@ -363,7 +386,7 @@ async function actionDebt(req, res) {
   }
 
   const result = projectDebt(
-    { settings: values, stealsRows, billRows, isCardRow, week, today, dayToDayFor },
+    { settings: values, stealsRows, loans, loanWarnings, billRows, isCardRow, week, today, dayToDayFor },
     {
       months: q.months !== undefined ? parseInt(q.months, 10) : undefined,
       paceWeeks: q.pace !== undefined ? parseInt(q.pace, 10) : undefined,

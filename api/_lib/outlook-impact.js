@@ -9,7 +9,9 @@
 //               minus without it, at its largest over the months they
 //               differ, * 12 / 52. null when the boost is off or the end gives
 //               nothing (e.g. it ended before freed_bills_since_date).
-//   soonerDays  days the estimated debt-free date moves earlier because of
+//   soonerDays  days the date the hole is paid back from what's left
+//               (restDate; loans follow their own installments) moves
+//               earlier because of
 //               the end (api/_lib/debt.js projectDebt, both runs with the
 //               same hole, settings and timing; the run without the end
 //               keeps paying the bill and loses its share of the boost).
@@ -32,7 +34,7 @@ function dayNumber(iso) {
 }
 
 // inputs: { settings, stealsRows, billRows, isCardRow, billsFor,
-//           dayToDayFor, today ('YYYY-MM-DD') }
+//           dayToDayFor, today ('YYYY-MM-DD'), loans (applyLoans()) }
 // groups: [[id, …], …] registry IDs (IB-n).
 function endImpacts(inputs, groups) {
   const s = inputs.settings || {};
@@ -41,6 +43,7 @@ function endImpacts(inputs, groups) {
     stealsRows: inputs.stealsRows,
     billRows: inputs.billRows,
     isCardRow: inputs.isCardRow,
+    loans: inputs.loans,
     today: inputs.today,
     dayToDayFor: inputs.dayToDayFor,
   };
@@ -72,15 +75,15 @@ function endImpacts(inputs, groups) {
     }
     if (best > 0) result.weekly = Math.round(best / WEEKS_PER_MONTH);
 
-    if (plan && plan.estimatedDate) {
+    if (plan && plan.restDate) {
       const dayToDayKept = typeof inputs.dayToDayFor === 'function'
         ? (m) => inputs.dayToDayFor(m) - freedNow.forBillMonth(m) + freedKept.forBillMonth(m)
         : undefined;
       const alt = projectDebt({ ...debtInputs, billRows: keptRows, dayToDayFor: dayToDayKept }, opts);
-      result.debtFreeWith = plan.estimatedDate;
-      if (alt.plan && alt.plan.estimatedDate) {
-        result.debtFreeWithout = alt.plan.estimatedDate;
-        result.soonerDays = dayNumber(alt.plan.estimatedDate) - dayNumber(plan.estimatedDate);
+      result.debtFreeWith = plan.restDate;
+      if (alt.plan && alt.plan.restDate) {
+        result.debtFreeWithout = alt.plan.restDate;
+        result.soonerDays = dayNumber(alt.plan.restDate) - dayNumber(plan.restDate);
       }
     }
     return result;

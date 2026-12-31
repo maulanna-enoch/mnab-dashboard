@@ -1580,6 +1580,7 @@
       return { name: item.name, sof: item.sof, amount: item.amount, starts: item.start, ends: rowEnds(item), dayOfMonth: item.dayOfMonth };
     }
     function savedText(r) {
+      if (r.loanLinkFailed) return `Saved as ${r.split.id}. Add it to the loan in Steals.`;
       const on = r.from ? PageKit.monthLabel(r.from) : '';
       if (r.scope === 'once') return `${formatIDR(r.once)} for ${on} only`;
       if (r.scope === 'from') return `${formatIDR(r.bill.amount)} from ${on}`;
@@ -1781,7 +1782,7 @@
         try {
           const r = await PageKit.postJson('/api/installments-summary?action=bill-end', { id: item.id, expected, lastMonth: sheet.val('#ib-end-month') });
           sheet.close();
-          PageKit.toast(r.endsMonth ? `${item.name} ends ${PageKit.monthLabel(r.endsMonth)}` : `${item.name} removed from bills`);
+          PageKit.toast(r.loanLinkFailed ? 'Ended. Check the linked loan in Steals.' : r.endsMonth ? `${item.name} ends ${PageKit.monthLabel(r.endsMonth)}` : `${item.name} removed from bills`);
           load();
         } catch (e2) {
           err.textContent = e2.message;

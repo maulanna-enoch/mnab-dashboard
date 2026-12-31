@@ -910,7 +910,7 @@ async function fetchStealsLog(sheetsClient) {
   // Due Date is optional (WS8 push reminders); older tabs don't have it.
   const col = {
     date: idx('date'), direction: idx('direction'), type: idx('type'), source: idx('source'), amount: idx('amount'),
-    fee: idx('fee'), reason: idx('reason'), notes: idx('notes'), dueDate: idx('due date'),
+    fee: idx('fee'), reason: idx('reason'), notes: idx('notes'), dueDate: idx('due date'), billId: idx('bill id'),
   };
   if (col.date < 0 || col.direction < 0 || col.type < 0 || col.amount < 0) {
     throw new Error('The "Steals" tab is missing a Date, Direction, Type or Amount column.');
@@ -937,6 +937,7 @@ async function fetchStealsLog(sheetsClient) {
     reason: text(col.reason, row),
     notes: text(col.notes, row),
     dueDate: col.dueDate >= 0 ? isoFromSerial(row[col.dueDate]) : null,
+    billId: text(col.billId, row), // a loan's installment (api/_lib/loans.js)
   })).filter((r) => r.direction || r.amount);
   return {
     rows,

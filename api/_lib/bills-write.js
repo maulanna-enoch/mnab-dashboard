@@ -57,6 +57,7 @@
 // kind when it gets a real Ends (the fallback reads Ends' year).
 
 const { ManageError, getTabs, readTab, columnLetter } = require('./manage');
+const { extendLoanBill, dropLoanBills } = require('./steals');
 const { openMonths, autoInsertsFrom, occurrenceMonth, continuationOf } = require('./bills-page');
 const { fetchCategoryRows, fetchTransactionRows, installmentRowFromCells } = require('./sheets');
 const {
@@ -482,7 +483,7 @@ function autoInsertData(rows, amount, idCol, newId) {
 // bill: { …as add… } | amount (only the amount changes),
 // scope?: 'from' | 'once' | 'all', from?: 'YYYY-MM' }. history: 'all' is the
 // old name for scope 'all'. Returns { id, rowNumber, bill, scope, from,
-// split: null | { id, rowNumber, from }, pendingUpdated }. scope is null
+// split: null | { id, rowNumber, from }, pendingUpdated, loanLinkFailed? }. scope is null
 // when the amount didn't change.
 async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) {
   const b = body || {};
@@ -563,7 +564,15 @@ async function updateBill(sheets, body, { today = currentJakartaMonth() } = {}) 
     ...rowData(made.rowNumber, newCells, { skipBlank: true, formulas: made.formulas }),
     ...autoInsertData(pending, bill.amount, idCol, newId),
   ]);
-  return { id, rowNumber, bill, scope, from, split: { id: newId, rowNumber: made.rowNumber, from }, pendingUpdated: pending.length };
+  // A loan repaid by this bill keeps its payments (api/_lib/loans.js). The
+  // bill is already saved, so a failure here is only reported.
+  let loanLinkFailed = false;
+  try {
+    await extendLoanBill(sheets, id, newId);
+  } catch (err) {
+    loanLinkFailed = !err.setupNeeded; // no Steals tab: nothing to link
+  }
+  return { id, rowNumber, bill, scope, from, split: { id: newId, rowNumber: made.rowNumber, from }, pendingUpdated: pending.length, loanLinkFailed };
 }
 
 // ── end ─────────────────────────────────────────────────────────────────────
@@ -594,9 +603,21 @@ async function endBill(sheets, body) {
     cells.set(COL.ends, monthSerial(last));
     if (kindValue === KIND_INSTALLMENT && starts) cells.set(COL.months, monthsBetween(starts, last) + 1);
   }
-  const off = laterRows(ctx, rowNumber).flatMap((l) => rowData(l.rowNumber, new Map([[COL.active, false]]), { skipBlank: false }));
+  const later = laterRows(ctx, rowNumber);
+  const off = later.flatMap((l) => rowData(l.rowNumber, new Map([[COL.active, false]]), { skipBlank: false }));
   await writeValues(sheets, ctx, [...rowData(rowNumber, cells, { skipBlank: false, keep: formulaCols(row) }), ...off]);
-  return { id, rowNumber, endsMonth: neverRan ? null : last, active: !neverRan };
+  // Rows switched off before they ran repay nothing: off the loan, or its
+  // schedule would go on counting them (api/_lib/loans.js).
+  let loanLinkFailed = false;
+  if (later.length) {
+    const idCol = ctx.header.findIndex((h) => key(h) === 'id');
+    try {
+      await dropLoanBills(sheets, later.map((l) => tidy((ctx.values[l.rowNumber - 1] || [])[idCol])));
+    } catch (err) {
+      loanLinkFailed = !err.setupNeeded;
+    }
+  }
+  return { id, rowNumber, endsMonth: neverRan ? null : last, active: !neverRan, loanLinkFailed };
 }
 
 module.exports = {

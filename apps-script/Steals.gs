@@ -26,6 +26,10 @@
  *              redemption fee). Optional
  *   Reason     why it was needed
  *   Notes
+ *   Bill ID    loans only: the installment that repays it, an IB-n code from
+ *              installmentsbills ("IB-3, IB-9" when an amount change split the
+ *              bill). See `Steals Loans` below. On a Payback it marks an extra
+ *              payment on that loan
  *   Month      formula, don't type here: the pay cycle of Date (see above)
  *
  * `Steals Summary` (formulas only, rebuilt by this menu item)
@@ -38,9 +42,10 @@
  *   Trend: "✓ Zero", "✓ Lower", "✗ Not lower", "— First cycle"; the current
  *   (unfinished) cycle says "✓ On track" or "✗ Already ≥ last cycle".
  *   The streak counts finished cycles only.
- *   Owed to Future counts reserve types only (STEALS_CONFIG.reserveTypes:
- *   reksadana, savings, loans): what was taken out of a reserve and not put
- *   back yet. A credit card cash advance or paylater is left out. Paying
+ *   Owed to Future counts savings taken and not put back yet
+ *   (STEALS_CONFIG.reserveTypes) plus loans not repaid yet
+ *   (STEALS_CONFIG.loanTypes). A credit card cash advance or paylater is
+ *   left out. Paying
  *   that bill next month isn't a Payback (next month's income is paying
  *   for it), so it would never come off the total.
  *
@@ -60,6 +65,16 @@
  *   formulas name columns by letter: if a column of transactions or
  *   Splits moves, run this menu item again.
  *
+ * `Steals Loans` (one formula, rebuilt by this menu item)
+ *   A loan with a Bill ID is paid back by its installment, so its paybacks
+ *   aren't logged by hand: STEALS_LOAN_PAYBACKS() below lists them, one row
+ *   per payment, past and future (the summary counts the ones up to today).
+ *   Principal per payment = loan amount / payments from the loan's date to
+ *   the bill's Ends. A hand-logged Payback with the loan's Source and no
+ *   Bill ID is one of those installments, so it's listed again as a
+ *   negative amount and cancels out. Mirrors api/_lib/loans.js: change both
+ *   together.
+ *
  * Uses headerIndexMap() and ensureColumn() from Reconcile.gs
  * (apps-script/Reconciliations.gs), so it must live in the same Apps Script
  * project. Wired to the Finances menu in that file's onOpen().
@@ -74,6 +89,9 @@ const STEALS_CONFIG = {
   transactionsSheet: 'transactions',
   splitsSheet: 'Splits',
   stealColumn: 'Steal',
+  // Paybacks of linked loans (see `Steals Loans` above).
+  loansSheet: 'Steals Loans',
+  billsSheet: 'installmentsbills',
   directions: ['Steal', 'Payback'],
   types: [
     'Penarikan RD/Tbgn',
@@ -81,14 +99,19 @@ const STEALS_CONFIG = {
     'Pinjaman',
     'Lainnya',
   ],
-  // Types counted in Owed to Future: reserves you draw down and can refill
-  // with a Payback. Must be names from `types`.
+  // Types counted in Owed to Future. Must be names from `types`, and match
+  // RESERVE_TYPES (api/_lib/debt.js) and LOAN_TYPES (api/_lib/loans.js).
+  // reserveTypes: savings, put back from what's left of the salary.
+  // loanTypes: repaid by an installment in installmentsbills.
   reserveTypes: [
     'Penarikan RD/Tbgn',
   ],
+  loanTypes: [
+    'Pinjaman',
+  ],
   // Log columns in the order a new tab gets them. An existing tab is matched
   // by header name, so reordering columns later is fine.
-  logHeaders: ['Date', 'Direction', 'Type', 'Source', 'Amount', 'Fee', 'Reason', 'Notes', 'Month'],
+  logHeaders: ['Date', 'Direction', 'Type', 'Source', 'Amount', 'Fee', 'Reason', 'Notes', 'Bill ID', 'Month'],
   moneyFormat: '#,##0',
   dateFormat: 'dd/mm/yyyy',
   monthFormat: 'mmm yyyy',
@@ -125,7 +148,8 @@ function setupSteals() {
 
   const log = steals_setupLog_(ss);
   const tx = steals_setupTx_(ss);
-  summary = steals_setupSummary_(ss, log, tx);
+  const loans = steals_setupLoans_(ss, log);
+  summary = steals_setupSummary_(ss, log, tx, loans);
 
   ui.alert('Steals from the Future',
     'Ready. Add one row per steal (or payback) in "' + STEALS_CONFIG.logSheet + '". "' +
@@ -277,8 +301,178 @@ function steals_txFormulas_(T, S) {
   };
 }
 
+/**
+ * Clears and rebuilds the `Steals Loans` tab. Returns the tab, or null when
+ * there's no installmentsbills tab or it has no ID column yet.
+ */
+function steals_setupLoans_(ss, log) {
+  const C = STEALS_CONFIG;
+  const bills = ss.getSheetByName(C.billsSheet);
+  if (!bills) return null;
+  const bc = headerIndexMap(bills);
+  if (!('ID' in bc)) return null;
+  let sheet = ss.getSheetByName(C.loansSheet);
+  if (sheet) sheet.clear();
+  else sheet = ss.insertSheet(C.loansSheet);
+  sheet.getRange('A1').setFormula(steals_loansFormula_(
+    steals_letters_(headerIndexMap(log)), steals_colLetter_(bc['ID'] + 1)));
+  const rows = sheet.getMaxRows() - 1;
+  sheet.getRange(2, 1, rows, 1).setNumberFormat(C.dateFormat);
+  sheet.getRange(2, 2, rows, 1).setNumberFormat(C.moneyFormat);
+  sheet.getRange(2, 5, rows, 1).setNumberFormat(C.monthFormat);
+  sheet.getRange(1, 1, 1, 5).setFontWeight('bold');
+  sheet.setFrozenRows(1);
+  sheet.getRange('A1').setNote('Installments that pay back the loans in Steals. One formula: ' +
+    'change the loan\'s Bill ID or the bill instead. Rebuilt by ' +
+    'Finances › Setup › Steals from the Future….');
+  return sheet;
+}
+
+/**
+ * The formula in `Steals Loans`!A1. Single columns, not whole tabs, so a
+ * volatile formula elsewhere in installmentsbills can't break it.
+ * installmentsbills: E Ends, F Starts and I Day of Month are fixed.
+ */
+function steals_loansFormula_(L, idLetter) {
+  const log = function (h) { return "'" + STEALS_CONFIG.logSheet + "'!$" + L[h] + '$2:$' + L[h]; };
+  const bill = function (c) { return "'" + STEALS_CONFIG.billsSheet + "'!$" + c + '$2:$' + c; };
+  return '=STEALS_LOAN_PAYBACKS(' + [log('Date'), log('Direction'), log('Type'), log('Source'), log('Amount'), log('Bill ID'),
+    bill(idLetter), bill('F'), bill('E'), bill('I')].join(', ') + ')';
+}
+
+/**
+ * Paybacks of the loans in Steals, worked out from their installments.
+ * Used by the Steals Loans tab; mirrors applyLoans() in api/_lib/loans.js.
+ * Every argument is one column, header left out.
+ *
+ * @return Date, Amount, Bill ID, Payment and Month (pay cycle), one row per payment.
+ * @customfunction
+ */
+function STEALS_LOAN_PAYBACKS(dates, directions, types, sources, amounts, billIds, ids, starts, ends, days) {
+  const header = ['Date', 'Amount', 'Bill ID', 'Payment', 'Month'];
+  const col = function (v) { return (Array.isArray(v) ? v : [[v]]).map(function (r) { return r[0]; }); };
+  const norm = function (s) { return String(s === null || s === undefined ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase(); };
+  const idsOf = function (v) {
+    const found = String(v === null || v === undefined ? '' : v).toUpperCase().match(/\bIB-\d+\b/g) || [];
+    return found.filter(function (x, i) { return found.indexOf(x) === i; });
+  };
+  const serial = steals_serial_;
+  const loanTypes = STEALS_CONFIG.loanTypes.map(norm);
+
+  const bills = {};
+  const bId = col(ids), bStart = col(starts), bEnd = col(ends), bDay = col(days);
+  bId.forEach(function (id, i) {
+    const key = idsOf(id)[0];
+    if (key) bills[key] = { start: serial(bStart[i]), end: serial(bEnd[i]), day: Number(bDay[i]) || 1 };
+  });
+
+  const cDir = col(directions), cType = col(types), cSrc = col(sources), cAmt = col(amounts), cBill = col(billIds);
+  const log = [];
+  col(dates).forEach(function (d, i) {
+    const date = serial(d);
+    const amount = Number(cAmt[i]) || 0;
+    if (!date || !(amount > 0) || loanTypes.indexOf(norm(cType[i])) < 0) return;
+    log.push({ date: date, dir: norm(cDir[i]), source: norm(cSrc[i]), amount: amount, ids: idsOf(cBill[i]) });
+  });
+
+  const byId = {};
+  let loans = [];
+  // Steals that share a bill are one loan.
+  const merge = function (g, x) {
+    g.amount += x.amount;
+    g.date = Math.min(g.date, x.date);
+    g.sources = g.sources.concat(x.sources);
+    x.ids.forEach(function (id) { byId[id] = g; if (g.ids.indexOf(id) < 0) g.ids.push(id); });
+  };
+  const loanOf = function (list) {
+    for (let i = 0; i < list.length; i++) if (byId[list[i]]) return byId[list[i]];
+    return null;
+  };
+  log.forEach(function (r) {
+    if (r.dir !== 'steal' || !r.ids.length) return;
+    const hits = loans.filter(function (x) { return r.ids.some(function (id) { return byId[id] === x; }); });
+    let g = loanOf(r.ids);
+    if (!g) {
+      if (!r.ids.some(function (id) { return bills[id]; })) return;
+      g = { id: r.ids[0], ids: [], amount: 0, date: r.date, sources: [], extras: [] };
+      loans.push(g);
+    }
+    merge(g, { amount: r.amount, date: r.date, sources: [r.source], ids: r.ids });
+    hits.forEach(function (x) { if (x !== g) merge(g, x); });
+    loans = loans.filter(function (x) { return x === g || hits.indexOf(x) < 0; });
+  });
+
+  // Payment dates: every month of the loan's bills, from the loan's date on.
+  const linked = loans.filter(function (g) {
+    const byMonth = {};
+    g.ids.forEach(function (id) {
+      const b = bills[id];
+      if (!b || !b.start || !b.end) return;
+      const s = steals_ymd_(b.start), e = steals_ymd_(b.end);
+      if (e.y >= 2099) return;
+      for (let k = s.y * 12 + s.m; k <= e.y * 12 + e.m; k++) {
+        const y = Math.floor(k / 12), m = k % 12;
+        const dim = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+        const at = steals_serialOf_(y, m, Math.min(dim, b.day));
+        if (at >= g.date) byMonth[k] = at;
+      }
+    });
+    g.dates = Object.keys(byMonth).map(function (k) { return byMonth[k]; }).sort(function (a, b) { return a - b; });
+    if (!g.dates.length) g.ids.forEach(function (id) { delete byId[id]; });
+    return g.dates.length > 0;
+  });
+
+  const cycleOf = function (at) {
+    const d = steals_ymd_(at);
+    return steals_serialOf_(d.y, d.m - (d.d < STEALS_CONFIG.cycleStartDay ? 1 : 0), 1);
+  };
+  const out = [];
+  log.forEach(function (r) {
+    if (r.dir !== 'payback') return;
+    const g = loanOf(r.ids);
+    if (g) { g.extras.push(r); return; }
+    if (r.ids.length) return;
+    const own = linked.filter(function (x) { return x.sources.indexOf(r.source) >= 0; })[0];
+    if (own) out.push([r.date, -r.amount, own.id, 'logged by hand', cycleOf(r.date)]);
+  });
+  linked.forEach(function (g) {
+    const per = Math.round(g.amount / g.dates.length);
+    const extras = g.extras.sort(function (a, b) { return a.date - b.date; });
+    let left = g.amount;
+    let e = 0;
+    g.dates.forEach(function (at, i) {
+      while (e < extras.length && extras[e].date <= at) { left -= extras[e].amount; e += 1; }
+      const amount = Math.max(0, i === g.dates.length - 1 ? left : Math.min(per, left));
+      if (amount > 0) out.push([at, amount, g.id, (i + 1) + ' of ' + g.dates.length, cycleOf(at)]);
+      left -= amount;
+    });
+  });
+  out.sort(function (a, b) { return a[0] - b[0]; });
+  return [header].concat(out.length ? out : [['', '', '', '', '']]);
+}
+
+/** A cell's date (Date, or serial number) as a whole serial number, or 0. */
+function steals_serial_(v) {
+  if (typeof v === 'number') return v > 0 ? Math.floor(v) : 0;
+  if (Object.prototype.toString.call(v) !== '[object Date]' || isNaN(v.getTime())) return 0;
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
+  const p = Utilities.formatDate(v, tz, 'yyyy-MM-dd').split('-').map(Number);
+  return steals_serialOf_(p[0], p[1] - 1, p[2]);
+}
+
+/** Year, 0-based month, day -> serial number (days since 30 Dec 1899). */
+function steals_serialOf_(y, m, d) {
+  return Math.round((Date.UTC(y, m, d) - Date.UTC(1899, 11, 30)) / 86400000);
+}
+
+/** Serial number -> { y, m (0-based), d }. */
+function steals_ymd_(serial) {
+  const d = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate() };
+}
+
 /** Clears and rebuilds the summary tab. Returns the sheet. */
-function steals_setupSummary_(ss, log, tx) {
+function steals_setupSummary_(ss, log, tx, loans) {
   const C = STEALS_CONFIG;
   let sheet = ss.getSheetByName(C.summarySheet);
   if (sheet) {
@@ -290,7 +484,7 @@ function steals_setupSummary_(ss, log, tx) {
   }
 
   const R = C.firstDataRow;
-  const f = steals_summaryFormulas_(steals_letters_(headerIndexMap(log)), R, !!tx);
+  const f = steals_summaryFormulas_(steals_letters_(headerIndexMap(log)), R, !!tx, !!loans);
   const typeCount = C.types.length;
   const lastCol = 8 + typeCount;
   const need = Math.max(lastCol, 6);
@@ -302,7 +496,7 @@ function steals_setupSummary_(ss, log, tx) {
   sheet.getRange('C1').setValue('Goal: every pay cycle lower than the one before.')
     .setFontColor('#666666').setFontStyle('italic');
   sheet.getRange('A2:F2').setValues([[
-    'This cycle', 'Last cycle', 'Status', 'Streak (cycles lower)', 'Owed to future (reserves)', 'Steals by cycle',
+    'This cycle', 'Last cycle', 'Status', 'Streak (cycles lower)', 'Owed to future', 'Steals by cycle',
   ]]).setFontColor('#666666').setFontSize(9);
   sheet.getRange('A3:F3').setFormulas([[f.kpiThis, f.kpiLast, f.kpiStatus, f.kpiStreak, f.kpiOwed, f.kpiSpark]])
     .setFontSize(13).setFontWeight('bold');
@@ -317,8 +511,8 @@ function steals_setupSummary_(ss, log, tx) {
     .setFontWeight('bold').setBackground('#f1f3f4').setWrap(true);
 
   sheet.getRange(R - 1, 7).setNote(
-    'Reserves taken and not put back yet, up to this cycle. Counts only: ' +
-      C.reserveTypes.join(', ') + '. Credit card cash advances and paylater are left out.');
+    'Savings and loans not paid back yet, up to this cycle. Counts only: ' +
+      C.reserveTypes.concat(C.loanTypes).join(', ') + '. Credit card cash advances and paylater are left out.');
 
   const row = [f.month, f.steals, f.delta, f.trend, f.paybacks, f.net, f.owed, f.fees];
   for (let i = 0; i < typeCount; i++) row.push(f.byType(steals_colLetter_(9 + i)));
@@ -359,10 +553,11 @@ function steals_setupSummary_(ss, log, tx) {
 /**
  * Builds every summary formula. `L` maps log header -> column letter; `R` is
  * the first data row of the cycle table; `withTx` adds the flagged
- * transactions on `Steals Tx` (steals of types[0]). Pure (no Sheet calls),
- * so it can be tested outside Apps Script.
+ * transactions on `Steals Tx` (steals of types[0]); `withLoans` the loan
+ * paybacks on `Steals Loans`. Pure (no Sheet calls), so it can be tested
+ * outside Apps Script.
  */
-function steals_summaryFormulas_(L, R, withTx) {
+function steals_summaryFormulas_(L, R, withTx, withLoans) {
   const log = "'" + STEALS_CONFIG.logSheet + "'!";
   const rng = function (h) { return log + '$' + L[h] + '$2:$' + L[h]; };
   const amt = rng('Amount'), dir = rng('Direction'), mon = rng('Month'),
@@ -370,10 +565,10 @@ function steals_summaryFormulas_(L, R, withTx) {
   const thisCycle = steals_cycleOf_('TODAY()');
   const col = function (c) { return c + R + ':' + c; };
   const A = col('A'), B = col('B'), C = col('C'), D = col('D'), E = col('E');
-  const reserves = '{' + STEALS_CONFIG.reserveTypes.map(function (t) {
+  const reserves = '{' + STEALS_CONFIG.reserveTypes.concat(STEALS_CONFIG.loanTypes).map(function (t) {
     return '"' + t.replace(/"/g, '""') + '"';
   }).join(', ') + '}';
-  // Reserve-type total for a direction, optionally only up to cycle m.
+  // Savings + loans total for a direction, optionally only up to cycle m.
   const reserveSum = function (direction, m) {
     return 'SUM(SUMIFS(' + amt + (m ? ', ' + mon + ', "<=" & ' + m : '') + ', ' +
       dir + ', "' + direction + '", ' + typ + ', ' + reserves + '))';
@@ -383,6 +578,12 @@ function steals_summaryFormulas_(L, R, withTx) {
   const txType = STEALS_CONFIG.types[0].replace(/"/g, '""');
   // Flagged transactions in cycle m (or up to it with "<=" & m); 0 without the tab.
   const txIn = function (m) { return withTx ? ' + SUMIFS(' + xAmt + ', ' + xMon + ', ' + m + ')' : ''; };
+  // Loan installments paid by today, in cycle m (or up to it with "<=" & m).
+  const ln = "'" + STEALS_CONFIG.loansSheet + "'!";
+  const loansIn = function (m) {
+    return withLoans ? 'SUMIFS(' + ln + '$B$2:$B, ' + ln + '$A$2:$A, "<=" & TODAY()' +
+      (m ? ', ' + ln + '$E$2:$E, ' + m : '') + ')' : '0';
+  };
   const stealsIn = function (m) { return 'SUMIFS(' + amt + ', ' + mon + ', ' + m + ', ' + dir + ', "Steal")' + txIn(m); };
   const months = withTx ? 'VSTACK(' + mon + ', ' + xMon + ')' : mon;
 
@@ -405,11 +606,11 @@ function steals_summaryFormulas_(L, R, withTx) {
       'IF(m = ' + thisCycle + ', IF(d < 0, "✓ On track", "✗ Already ≥ last cycle"), ' +
       'IF(d < 0, "✓ Lower", "✗ Not lower")))))))',
     paybacks:
-      '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + amt + ', ' + mon + ', m, ' + dir + ', "Payback"))))',
+      '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + amt + ', ' + mon + ', m, ' + dir + ', "Payback") + ' + loansIn('m') + ')))',
     net: '=MAP(' + A + ', ' + B + ', ' + E + ', LAMBDA(m, b, p, IF(m = "", "", b - p)))',
     owed:
       '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", ' +
-      reserveSum('Steal', 'm') + txIn('"<=" & m') + ' - ' + reserveSum('Payback', 'm') + ')))',
+      reserveSum('Steal', 'm') + txIn('"<=" & m') + ' - ' + reserveSum('Payback', 'm') + ' - ' + loansIn('"<=" & m') + ')))',
     fees: '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + fee + ', ' + mon + ', m))))',
     byType: function (c) {
       return '=MAP(' + A + ', LAMBDA(m, IF(m = "", "", SUMIFS(' + amt + ', ' + mon + ', m, ' +
@@ -425,7 +626,7 @@ function steals_summaryFormulas_(L, R, withTx) {
     kpiStreak:
       '=IFERROR(LET(t, FILTER(' + D + ', ISNUMBER(' + A + '), ' + A + ' < ' + thisCycle + '), ' +
       'n, ROWS(t), IFERROR(n - MAX(FILTER(SEQUENCE(n), LEFT(t, 1) <> "✓")), n)), 0)',
-    kpiOwed: '=' + reserveSum('Steal') + (withTx ? ' + SUM(' + xAmt + ')' : '') + ' - ' + reserveSum('Payback'),
+    kpiOwed: '=' + reserveSum('Steal') + (withTx ? ' + SUM(' + xAmt + ')' : '') + ' - ' + reserveSum('Payback') + ' - ' + loansIn(),
     kpiSpark:
       '=IFERROR(SPARKLINE(FILTER(' + B + ', ISNUMBER(' + A + ')), ' +
       '{"charttype", "column"; "color", "#c5221f"}), "")',

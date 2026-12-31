@@ -922,7 +922,8 @@
       }
       holeEl.textContent = formatIDR(data.hole.amount);
       holeEl.style.color = data.hole.amount > 0 ? 'var(--negative)' : 'var(--accent)';
-      pctEl.textContent = pctLabel(data.hole.pctOfSalary);
+      const parts = data.hole.loans ? `Savings ${Money.short(data.hole.savings)} · Loans ${Money.short(data.hole.loans)}` : '';
+      pctEl.textContent = [pctLabel(data.hole.pctOfSalary), parts].filter(Boolean).join(' · ');
 
       const rows = [];
       if (data.plan) {
@@ -930,6 +931,9 @@
           ? (data.hole.amount > 0 && data.plan.estimatedDate ? `~${longDay(data.plan.estimatedDate)}` : monthName(data.plan.debtFreeMonth))
           : `Not by ${monthName(data.inputs && data.inputs.horizonEnd)}`;
         rows.push(['Debt-free (on plan)', escapeHtml(free), '']);
+        if (data.hole.loans && data.hole.savings && data.plan.restDate && data.plan.restDate !== data.plan.estimatedDate) {
+          rows.push(['Savings put back', escapeHtml(`~${longDay(data.plan.restDate)}`), '']);
+        }
         if (data.lastWeek) {
           const mv = daysMoved(data.lastWeek.movedDays);
           const dev = data.lastWeek.deviation;
@@ -938,7 +942,9 @@
         }
         if (data.pace && data.pace.weeks) {
           const mv = daysMoved(data.pace.daysVsPlan);
-          const when = data.pace.debtFreeMonth ? monthName(data.pace.debtFreeMonth) : 'not in sight';
+          // With loans, the pace moves the savings date, not the last installment.
+          const paceMonth = data.hole.loans && data.pace.restDate ? data.pace.restDate.slice(0, 7) : data.pace.debtFreeMonth;
+          const when = paceMonth ? monthName(paceMonth) : 'not in sight';
           rows.push([`At your ${data.pace.weeks}-week pace`, `${escapeHtml(when)}${data.pace.daysVsPlan ? ` <span class="${mv.cls}">(${mv.text})</span>` : ''}`, '']);
         }
         if (data.plan.peakAfterThr && data.plan.peakAfterThr.amount > data.hole.amount) {
