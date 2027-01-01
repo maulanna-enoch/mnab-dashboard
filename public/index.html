@@ -822,7 +822,7 @@
         const used = avail > 0 ? Math.min(1, Math.max(0, e.spent) / avail) : (e.spent > 0 ? 1 : 0);
         const over = e.balance < 0;
         const sinking = e.kind === 'Sinking' && e.amountNeeded
-          ? `<div class="he-meta">${formatIDR(Math.max(0, e.balance))} of ${formatIDR(e.amountNeeded)} for ${escapeHtml(monthName(e.neededBy))}${e.monthsLeft > 0 ? ` · ${e.monthsLeft} payday${e.monthsLeft === 1 ? '' : 's'} left` : ''}</div>`
+          ? `<div class="he-meta">${formatIDR(Math.max(0, e.balance + (e.spentTotal || 0)))} of ${formatIDR(e.amountNeeded)} for ${escapeHtml(monthName(e.neededBy))}${e.monthsLeft > 0 ? ` · ${e.monthsLeft} payday${e.monthsLeft === 1 ? '' : 's'} left` : ''}</div>`
           : '';
         const tag = movable ? `button type="button" data-pocket="${escapeHtml(e.name)}" aria-label="${escapeHtml(`${e.name}, ${formatIDR(e.balance)}: move money`)}"` : 'div';
         return `<${tag} class="he-env">
