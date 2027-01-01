@@ -70,8 +70,11 @@
   const canMove = (pockets) => (pockets || []).length > 1;
 
   // What a Sinking fund asks for on each payday that's left, with `balance`
-  // in it (envelopes.js runEnvelope).
-  const perPayday = (s, balance) => Math.max(0, Math.ceil((s.amountNeeded - balance) / s.paydaysAfter));
+  // in it (envelopes.js sinkingMissing): money already spent from it counts.
+  const perPayday = (s, balance) => {
+    const spent = s.spentTotal || 0;
+    return Math.ceil(Math.max(0, Math.max(s.amountNeeded, spent) - (balance + spent)) / s.paydaysAfter);
+  };
 
   // From / To to start with.
   function startPair(pockets, tapped) {

@@ -30,8 +30,12 @@
 //     cycle "2026-11" = 25 Nov – 24 Dec. Each envelope is funded once per
 //     cycle, on its payday.
 //   - Funding: an override for that cycle if there is one; else Monthly Rp;
-//     for a Sinking fund, (Amount needed - balance) / paydays left before
-//     the Needed by month, never below 0, and 0 from Needed by on.
+//     for a Sinking fund, what's still missing / paydays left before the
+//     Needed by month, never below 0, and 0 from Needed by on. Missing =
+//     Amount needed - what's been put in so far (sinkingMissing()), so money
+//     already spent from the fund isn't asked for twice; once spending
+//     passes Amount needed, the spending is the amount to reach. Amount
+//     needed is one cost: the next one gets a fund of its own.
 //   - Spending: Variable lines (api/_lib/week.js variableLines(), so
 //     refunds count negative)
 //     whose category maps to an active envelope, dated on or after that
@@ -370,6 +374,14 @@ function parseMoveRows(values, envelopeNames) {
   return { moves, warnings };
 }
 
+// What a Sinking fund still has to be given. saved = everything put in so
+// far (funding + moves) = balance + spent. Spent early or not, it counts
+// towards the amount needed; an overspend is made up too. Same rule in
+// public/shared/envelope-move.js.
+function sinkingMissing(amountNeeded, balance, spentTotal) {
+  return Math.max(0, Math.max(amountNeeded, spentTotal) - (balance + spentTotal));
+}
+
 // What money can be moved between: the weekly budget (when it has an
 // allowance) and every running envelope, with what each holds now. The page
 // and the move-save check both use it.
@@ -385,7 +397,7 @@ function movePockets(summary, week) {
       balance: e.balance,
       // A Sinking fund's next paydays make up for a move: what the page
       // needs to say by how much.
-      ...(e.kind === KIND_SINKING ? { sinking: { amountNeeded: e.amountNeeded, neededBy: e.neededBy, paydaysAfter: Math.max(0, monthDiff(summary.cycle.month, e.neededBy) - 1) } } : {}),
+      ...(e.kind === KIND_SINKING ? { sinking: { amountNeeded: e.amountNeeded, spentTotal: e.spentTotal, neededBy: e.neededBy, paydaysAfter: Math.max(0, monthDiff(summary.cycle.month, e.neededBy) - 1) } } : {}),
     });
   });
   return out;
@@ -395,7 +407,7 @@ function movePockets(summary, week) {
 // movedBy: Map(cycle -> net Rp moved in) for this envelope.
 function runEnvelope(env, lines, overrides, currentCycle, movedBy) {
   const cycles = [];
-  if (!env.active || !env.startMonth) return { cycles, balance: 0 };
+  if (!env.active || !env.startMonth) return { cycles, balance: 0, spentTotal: 0 };
   const startDay = paydayOf(env.startMonth);
   const mine = lines.filter((l) => l.envelope === env.name && l.day >= startDay);
   const spentBy = new Map();
@@ -404,6 +416,7 @@ function runEnvelope(env, lines, overrides, currentCycle, movedBy) {
     spentBy.set(c, (spentBy.get(c) || 0) + l.amount);
   });
   let balance = 0;
+  let spentTotal = 0;
   for (let c = env.startMonth; monthDiff(c, currentCycle) >= 0; c = addMonths(c, 1)) {
     const carryIn = balance;
     const ov = overrides.get(`${norm(env.name)}|${c}`);
@@ -413,14 +426,15 @@ function runEnvelope(env, lines, overrides, currentCycle, movedBy) {
     else if (env.kind === KIND_MONTHLY) funded = env.monthlyRp;
     else {
       monthsLeft = monthDiff(c, env.neededBy);
-      funded = monthsLeft > 0 ? Math.max(0, Math.ceil((env.amountNeeded - balance) / monthsLeft)) : 0;
+      funded = monthsLeft > 0 ? Math.ceil(sinkingMissing(env.amountNeeded, balance, spentTotal) / monthsLeft) : 0;
     }
     const spent = spentBy.get(c) || 0;
     const moved = (movedBy && movedBy.get(c)) || 0;
     balance = carryIn + funded + moved - spent;
+    spentTotal += spent;
     cycles.push({ cycle: c, carryIn, funded, overridden: ov !== undefined, moved, spent, balance, monthsLeft });
   }
-  return { cycles, balance };
+  return { cycles, balance, spentTotal };
 }
 
 const MAX_MOVES_LISTED = 100;
@@ -632,6 +646,7 @@ function applyEnvelopes(inputs, options = {}) {
     const now = r.cycles[r.cycles.length - 1] || null;
     out.started = !!now;
     out.balance = r.balance;
+    out.spentTotal = r.spentTotal; // since the start, not just this cycle
     if (now) {
       Object.assign(out, {
         carryIn: now.carryIn,
