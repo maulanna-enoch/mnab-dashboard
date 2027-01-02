@@ -7,9 +7,9 @@
 // Lock Screen widgets have one tap area only, so tapping them refreshes.
 
 // ---- Fill these in -------------------------------------------------------
-const BASE_URL = 'https://mnab-dashboard.vercel.app';
+const BASE_URL = '';
 // Vercel → Settings → Deployment Protection → Protection Bypass for Automation
-const BYPASS = 'imqHqh0dfQwGjqwu9Up9cZSmLhONm31E';
+const BYPASS = '';
 // Only if you set WIDGET_TOKEN in Vercel; otherwise leave ''.
 const TOKEN = '';
 // -------------------------------------------------
