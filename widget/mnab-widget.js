@@ -9,10 +9,10 @@
 // ---- Fill these in -------------------------------------------------------
 const BASE_URL = 'https://mnab-dashboard.vercel.app';
 // Vercel → Settings → Deployment Protection → Protection Bypass for Automation
-const BYPASS = 'PASTE_VERCEL_BYPASS_SECRET_HERE';
+const BYPASS = 'imqHqh0dfQwGjqwu9Up9cZSmLhONm31E';
 // Only if you set WIDGET_TOKEN in Vercel; otherwise leave ''.
 const TOKEN = '';
-// ---------------------------------------------------------------------------
+// -------------------------------------------------
 
 // Mirrors shared/theme.css (dark value, light value).
 const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
@@ -541,8 +541,8 @@ async function build() {
   const family = config.widgetFamily || (args.queryParameters && args.queryParameters.size) || 'medium';
   const w = new ListWidget();
   const lock = family.startsWith('accessory');
-  // One tap area on small and Lock Screen widgets: make it refresh.
-  w.url = lock || family === 'small' ? REFRESH_URL : BASE_URL + '/';
+  // One tap area on small widgets: make it refresh.
+  w.url = family === 'small' ? REFRESH_URL : BASE_URL + '/';
   // Ask iOS to refresh in ~15 min; iOS decides the real timing.
   w.refreshAfterDate = new Date(Date.now() + 15 * 60 * 1000);
   if (!lock) {
